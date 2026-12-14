@@ -23,6 +23,24 @@ const vaniglia = (quantity: number, incoming: { quantity: number; orderCount: nu
 
 afterEach(() => { vi.clearAllMocks(); });
 
+describe('saldo e scadenze', () => {
+  it('mantiene separate quantità scadute, non scadute e senza data', async () => {
+    inventory.getIngredientAnswer.mockResolvedValue({ ...vaniglia(4.75), batches: {
+      expired: [{ quantityRemaining: 2000, unit: 'g', expiryDate: '2026-12-01' }],
+      valid: [{ quantityRemaining: 2, unit: 'kg', expiryDate: '2026-12-10' }],
+    } });
+    const lines = await stock.answer({ ingredientProductIds: [ID], breakdown: true }, ctx);
+    expect(lines).toContainEqual(expect.stringContaining('inclusi 2 kg con scadenza superata'));
+    expect(lines).toContainEqual(expect.stringContaining('non scaduti · 2 kg'));
+    expect(lines).toContainEqual(expect.stringContaining('0,75 kg non risulta una scadenza'));
+  });
+  it('non tratta un errore nella lettura dei lotti come zero scaduti', async () => {
+    inventory.getIngredientAnswer.mockResolvedValue(vaniglia(3));
+    const lines = await stock.answer({ ingredientProductIds: [ID], breakdown: true }, ctx);
+    expect(lines).toContain('Dettaglio dei lotti non disponibile.');
+  });
+});
+
 describe('inventory.waste — la soglia «più del saldo» guarda il saldo che la chat mostra', () => {
   it('saldo 0,0014 kg, scarto 0,0018 kg: la chat mostra 0,001 contro 0,002 e lo ferma, come prima', async () => {
     inventory.getIngredientAnswer.mockResolvedValue(vaniglia(0.0014));

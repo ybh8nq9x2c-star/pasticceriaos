@@ -4,6 +4,8 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as inventory from '@/modules/inventory/service';
+import { unitConversionFactor } from '@/modules/goods-receipts/units';
+import { formatQuantityFull } from '@/lib/units';
 import { formatDate, formatQty } from '../language';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
@@ -16,12 +18,12 @@ const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
 // Per intero va solo il saldo visto del conteggio, che `record_inventory_count` confronta senza tolleranza.
 const seen = (n: number) => Math.round(n * 1000) / 1000;
 
-export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
+export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boolean }> = {
   id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: legge la giacenza dal registro dei movimenti, con lotti e merce attesa.',
   service: 'inventory.getIngredientAnswer',
-  schema: z.object({ ingredientProductIds: z.array(uuid).min(1).max(8) }).strict(),
-  async answer({ ingredientProductIds }) {
+  schema: z.object({ ingredientProductIds: z.array(uuid).min(1).max(8), breakdown: z.boolean().optional() }).strict(),
+  async answer({ ingredientProductIds, breakdown }) {
     const lines: string[] = [];
     for (const id of ingredientProductIds) {
       const answer = await inventory.getIngredientAnswer(id);
@@ -45,6 +47,22 @@ export const stock: ReadAction<{ ingredientProductIds: string[] }> = {
       if (expiring) parts.push(`primo lotto in scadenza il ${formatDate(expiring.expiryDate)}`);
       if (answer.batches && answer.batches.expired.length > 0) parts.push(`${answer.batches.expired.length} lott${answer.batches.expired.length === 1 ? 'o scaduto' : 'i scaduti'} con residuo`);
       lines.push(`${parts.join(' · ')}.`);
+      if (breakdown || answer.batches?.expired.length) {
+        const lots = answer.batches;
+        if (!lots) { lines.push('Dettaglio dei lotti non disponibile.'); continue; }
+        const sum = (rows: typeof lots.valid) => rows.reduce((total, batch) =>
+          total + batch.quantityRemaining * (unitConversionFactor(batch.unit, answer.unit) ?? NaN), 0);
+        const expired = sum(lots.expired);
+        const valid = sum(lots.valid);
+        const other = answer.answer.quantity - valid - expired;
+        if (!Number.isFinite(other) || other < -1e-7) {
+          lines.push('I lotti non tornano con il saldo. Controlla le quantità in Magazzino.');
+          continue;
+        }
+        const full = (n: number) => `${formatQuantityFull(n)} ${answer.unit}`;
+        lines.push(`Nel saldo di oggi sono inclusi ${full(expired)} con scadenza superata. Lotti non scaduti · ${full(valid)}.`);
+        if (other > 1e-7) lines.push(`Per altri ${full(other)} non risulta una scadenza verificabile.`);
+      }
     }
     return lines;
   },

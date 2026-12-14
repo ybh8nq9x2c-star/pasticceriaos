@@ -14,8 +14,10 @@
 import 'server-only';
 import { BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { requireSession } from '@/modules/identity/service';
+import { z } from 'zod';
+import { needsOriginalFile } from './site-link';
 import { loadCatalog } from './catalog';
-import type { ActionContext, SourceMedia } from './contract';
+import { WRITERS, type ActionContext, type SourceMedia } from './contract';
 import { romeDay } from './language';
 import { summaryText, uncertainOutcome } from './render';
 import * as repo from './repository';
@@ -51,9 +53,7 @@ export type SiteOutcome =
   | { outcome: 'closed'; message: string };
 
 // Le pratiche già archiviate (receipts.practice) si possono invece confermare qui.
-const originalNeeded = (p: repo.ProposalRow) => p.source_event_id && [
-  'documents.archive_source', 'receipts.practice_open', 'receipts.receive_document', 'receipts.open_from_document',
-].includes(p.action_id);
+const originalNeeded = (p: repo.ProposalRow) => needsOriginalFile(p.action_id, !!p.source_event_id);
 const originalLabel = (p: repo.ProposalRow) => p.whatsapp_links?.channel === 'telegram' ? 'Telegram'
   : p.whatsapp_links?.channel === 'whatsapp' ? 'WhatsApp' : 'chat';
 
@@ -90,13 +90,44 @@ export async function listMyProposals(): Promise<SiteProposal[]> {
   return (await repo.listMemberProposals(session.userId, session.organizationId)).map(view);
 }
 
-async function own(id: string): Promise<{ proposal: repo.ProposalRow; role: string; contextFor: ContextFor }> {
-  const session = await requireSession();
+async function personalWrite(id: string, session: { userId: string; organizationId: string }) {
   const proposal = await repo.getProposal(id);
   // Solo chi l'ha aperta, nella sua organizzazione: una proposta altrui «non esiste».
-  if (!proposal || proposal.user_id !== session.userId || proposal.organization_id !== session.organizationId || proposal.kind !== 'write') {
-    throw new NotFoundError('Proposta');
+  return proposal?.user_id === session.userId && proposal.organization_id === session.organizationId && proposal.kind === 'write'
+    ? proposal : null;
+}
+
+export type LinkedProposal =
+  | { kind: 'open'; proposal: SiteProposal; changed: boolean; canWrite: boolean }
+  | { kind: 'notice' | 'receipt'; lines: string[] };
+
+const linkParams = z.object({ id: z.string().uuid(), revision: z.string().regex(/^\d{1,6}$/u) });
+
+/** Un vecchio link resta legato alla stessa riga anche quando esce dalle cinque ricevute recenti.
+ * La revisione nel link serve solo ad avvisare. L'azione richiede quella riletta e un tocco esplicito. */
+export async function readLinkedProposal(id: unknown, revision: unknown): Promise<LinkedProposal> {
+  const session = await requireSession();
+  const input = linkParams.safeParse({ id, revision });
+  const p = input.success ? await personalWrite(input.data.id, session) : null;
+  if (!p) return { kind: 'notice', lines: ['Proposta non disponibile. Controlla di aver aperto il link con lo stesso account della chat.'] };
+  if (p.status !== 'open' && p.status !== 'applying') {
+    return { kind: p.status === 'applied' ? 'receipt' : 'notice', lines: closedMessage(p).split('\n') };
   }
+  if (p.status === 'open' && !(Date.parse(p.expires_at) > Date.now())) {
+    return { kind: 'notice', lines: [CLOSED.expired!] };
+  }
+  if (p.pending || originalNeeded(p)) {
+    return { kind: 'notice', lines: [p.status === 'applying'
+      ? 'Conferma in corso. Controlla l’esito nella chat originale.'
+      : 'Riprendi la richiesta nella chat originale.'] };
+  }
+  return { kind: 'open', proposal: view(p), changed: p.revision !== Number(revision), canWrite: WRITERS.includes(session.role) };
+}
+
+async function own(id: string): Promise<{ proposal: repo.ProposalRow; role: string; contextFor: ContextFor }> {
+  const session = await requireSession();
+  const proposal = await personalWrite(id, session);
+  if (!proposal) throw new NotFoundError('Proposta');
   const now = new Date();
   const catalog = await loadCatalog();
   const contextFor: ContextFor = async (requestKey, sourceEventId): Promise<ActionContext> => ({
@@ -121,7 +152,9 @@ async function sourceOf(proposal: repo.ProposalRow, eventId: string | null): Pro
 export async function confirmFromSite(id: string, revision: number): Promise<SiteOutcome> {
   const { proposal, role, contextFor } = await own(id);
   if (originalNeeded(proposal) && (proposal.status === 'open' || proposal.status === 'applying')) {
-    return { outcome: 'closed', message: 'Riprendi la conferma nella chat con il file originale. La proposta è ancora disponibile.' };
+    if (proposal.status === 'applying') return { outcome: 'pending', message: 'Conferma in corso. Controlla l’esito nella chat con il file originale.' };
+    if (!(Date.parse(proposal.expires_at) > Date.now())) return { outcome: 'closed', message: CLOSED.expired! };
+    return { outcome: 'closed', message: 'Riprendi la conferma nella chat con il file originale.' };
   }
   if (proposal.status === 'applying') {
     // Conferma rimasta a metà (anche partita dalla chat): se ne verifica l'esito, senza un secondo effetto.

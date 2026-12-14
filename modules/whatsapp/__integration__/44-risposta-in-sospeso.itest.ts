@@ -2,7 +2,7 @@
 // nomina un'altra ricetta è una richiesta nuova: prima diventava la risposta (11/12: «nove dosi di torta al
 // cioccolato» → «Biscotti di Frolla · 9 dosi»; 6/12: «ho sfornato 2 croissant e 5 torte» → torta 2 infornate).
 import { beforeAll, describe, expect, it } from 'vitest';
-import { body, createWorld, type World } from './world';
+import { body, createWorld, titleId, verbId, type World } from './world';
 
 let w: World;
 beforeAll(async () => {
@@ -17,6 +17,37 @@ const cancelAll = async () => {
 };
 
 describe('domanda in sospeso e messaggio nuovo', () => {
+  const booking = 'Prenota 4 brioche per Luca Prova domani alle 10';
+
+  it('alla conferma della chiusura non resta una seconda domanda sugli avanzi', async () => {
+    await cancelAll();
+    const close = await w.chat.say('Chiudo il banco. Ho contato 6 brioche, ne butto 2 e ne conservo 4');
+    expect(body(close)).not.toMatch(/quanti pezzi sono avanzati/iu);
+    const saved = await w.chat.tap(verbId(close, 'confirm'));
+    expect(body(saved)).toMatch(/contati 6 · scartati 2 · restano a banco 4/iu);
+    const remaining = await w.db.from('whatsapp_proposals').select('action_id')
+      .eq('organization_id', w.orgId).eq('status', 'open');
+    expect(remaining.data).toEqual([]);
+    const next = await w.chat.say(booking);
+    expect(body(next)).toMatch(/Prenotazione di Luca Prova[\s\S]+10:00[\s\S]+4 Brioche/iu);
+    expect(body(next)).not.toMatch(/avanzi|avanzati|conservi/iu);
+  });
+
+  it('una lettura lascia aperta la chiusura, una nuova prenotazione supera i vecchi pulsanti', async () => {
+    await cancelAll();
+    await w.chat.say('Chiusura del banco');
+    expect(body(await w.chat.say('Quanto burro ho?'))).toMatch(/Burro/iu);
+    const destination = await w.chat.say('3 brioche');
+    const old = titleId(destination, 'Li butto');
+    const next = await w.chat.say(booking);
+    expect(body(next)).toMatch(/Prenotazione di Luca Prova/iu);
+    const stale = await w.chat.tap(old);
+    expect(body(stale)).toMatch(/superat/iu);
+    const remaining = await w.db.from('whatsapp_proposals').select('action_id')
+      .eq('organization_id', w.orgId).eq('status', 'open');
+    expect(remaining.data).toEqual([{ action_id: 'bookings.create' }]);
+  });
+
   it('un piano nuovo con un\'altra ricetta non risponde alla domanda aperta', async () => {
     await cancelAll();
     const q = await w.chat.say('domani 2 crostate e 3 cornetti vuoti');

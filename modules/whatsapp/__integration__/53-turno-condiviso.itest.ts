@@ -6,7 +6,7 @@ import { createCustomerOrder, changeCustomerOrderStatus } from '@/modules/custom
 import { getHomePulse } from '@/modules/reporting/pulse-service';
 import { readShift } from '@/modules/reporting/shift-service';
 import { myWork } from '../work-service';
-import { listMyProposals, confirmFromSite } from '../site';
+import { listMyProposals, confirmFromSite, readLinkedProposal } from '../site';
 import { practiceDdt } from '../__tests__/ddt-practice.fixture';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
 import { addMember, body, count, createWorld, linkTelegramChat } from './world';
@@ -80,7 +80,12 @@ describe('Passaggio del turno da Telegram al sito', () => {
     const tap = tgVerb(proposal, 'confirm');
     const before = await w.site(() => listMyProposals());
     expect(before).toHaveLength(1);
+    const fromChat = () => readLinkedProposal(before[0].id, String(before[0].revision));
+    expect(await w.site(fromChat)).toMatchObject({ kind: 'open', proposal: before[0], changed: false });
+    expect(await other.site(fromChat)).toMatchObject({ kind: 'notice' });
     expect((await w.site(() => confirmFromSite(before[0].id, before[0].revision))).outcome).toBe('applied');
+    expect(await w.site(fromChat)).toMatchObject({ kind: 'receipt' });
+    expect(await other.site(fromChat)).toMatchObject({ kind: 'notice' });
     expect(tgText(await tg.tap(tap))).toContain('Già fatto');
     const after = await other.site(() => readShift(day));
     expect(after.pending.map(a => a.order.id)).toEqual([id]);
@@ -109,6 +114,8 @@ describe('Passaggio del turno da Telegram al sito', () => {
     const tap = tgVerb(out, 'confirm');
     const [proposal] = await w.site(listMyProposals);
     expect(proposal.original).toBe('Telegram');
+    expect(tgText(out)).toContain('Il file originale è in questa chat');
+    expect(tgText(out)).not.toContain('coda=oggi&proposta=');
     expect((await w.site(() => confirmFromSite(proposal.id, proposal.revision))).outcome).toBe('closed');
     expect((await w.site(listMyProposals))[0]).toEqual(proposal);
     await tg.tap(tap);

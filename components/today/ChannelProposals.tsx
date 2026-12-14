@@ -12,13 +12,15 @@ import { useState, useTransition } from 'react';
 import { useRouter } from 'next/navigation';
 import { cancelProposalAction, confirmProposalAction, type ProposalActionResult } from '@/modules/whatsapp/site-actions';
 import type { SiteProposal } from '@/modules/whatsapp/site';
+import { receiptDestination } from '@/modules/whatsapp/site-link';
 
 type Closed = { tone: 'done' | 'info' | 'error'; lines: string[] };
 
 export function ReceiptLine({ line }: { line: string }) {
-  // La ricevuta può contenere testo dettato. Ricostruiamo solo la rotta interna autorizzata.
-  const id = line.trim().match(/^https?:\/\/[^/\s]+\/sales\/new\?ordine=([0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12})$/iu)?.[1];
-  return id ? <Link className="inline-flex min-h-[44px] items-center font-semibold text-primary link" href={`/sales/new?ordine=${id}`}>Verifica la vendita del ritiro</Link> : <>{line}</>;
+  const link = receiptDestination(line);
+  return link ? (
+    <>{link.prefix && `${link.prefix} `}<Link className="inline-flex min-h-[44px] items-center font-semibold text-primary link" href={link.href}>{link.label}</Link></>
+  ) : <>{line}</>;
 }
 
 function ProposalCard({ initial, onClosed, telegram, canWrite }: { initial: SiteProposal; onClosed: () => void; telegram?: string; canWrite: boolean }) {
@@ -58,8 +60,9 @@ function ProposalCard({ initial, onClosed, telegram, canWrite }: { initial: Site
       <p className="f0b-label font-bold text-primary">{proposal.status === 'applying' ? 'Conferma senza esito' : proposal.where === 'app' ? 'Bozza aperta nell’app' : 'Proposta dalla chat'}</p>
       <p className="break-words font-semibold">{proposal.title}</p>
       <ul className="space-y-1 text-ink-muted">
-        {proposal.lines.map((line, i) => <li key={i} className="break-words tabular-nums">{line}</li>)}
+        {proposal.lines.map((line, i) => <li key={i} className="break-words tabular-nums"><ReceiptLine line={line} /></li>)}
       </ul>
+      {proposal.notes.map((note, i) => <p key={i} className="break-words text-sm text-ink-muted">{note}</p>)}
       <div role="status" aria-live="polite" className="space-y-1">
         {notice && !closed && <p className="font-semibold text-warning-strong">{notice}</p>}
         {changed && !closed && <p className="font-semibold text-warning-strong">Il gestionale è cambiato dopo il riepilogo: questo è quello aggiornato.</p>}
@@ -71,7 +74,7 @@ function ProposalCard({ initial, onClosed, telegram, canWrite }: { initial: Site
         <div className="flex flex-wrap gap-2">
           {!canWrite ? <p>Il tuo profilo è in sola lettura. Rivolgiti al titolare per confermare.</p>
             : proposal.original ? <p className="font-semibold">
-              Conferma in {proposal.original} sul messaggio con il file originale.
+              {proposal.status === 'applying' ? 'Controlla l’esito' : 'Conferma'} in {proposal.original} sul messaggio con il file originale.
               {proposal.original === 'Telegram' && telegram && <a className="ml-2 inline-flex min-h-[44px] items-center text-primary link" href={telegram} target="_blank" rel="noopener noreferrer">Apri Telegram</a>}
             </p> :
           <button type="button" disabled={pending} onClick={() => act(confirmProposalAction)}
@@ -97,7 +100,7 @@ function ProposalCard({ initial, onClosed, telegram, canWrite }: { initial: Site
   );
 }
 
-export function ChannelProposals({ proposals, telegram, canWrite }: { proposals: SiteProposal[]; telegram?: string; canWrite: boolean }) {
+export function ChannelProposals({ proposals, telegram, canWrite, focused }: { proposals: SiteProposal[]; telegram?: string; canWrite: boolean; focused?: boolean }) {
   // Proposte chiuse da questa pagina: restano in elenco (con l'esito) anche quando la rilettura non le porta più,
   // nella posizione che avevano (stessa chiave → stesso componente, stesso esito).
   const [closedHere, setClosedHere] = useState<{ p: SiteProposal; at: number }[]>([]);
@@ -109,8 +112,8 @@ export function ChannelProposals({ proposals, telegram, canWrite }: { proposals:
   return (
     // data-open: proposte aperte nell'ultima lettura del server (dopo una conferma scende quando arriva la rilettura).
     <section aria-labelledby="channel-proposals-title" data-testid="channel-proposals" data-open={proposals.length} className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
-      <h2 id="channel-proposals-title" className="text-xl font-bold">Aperte in chat</h2>
-      <p className="text-ink-muted">Ogni conferma vale una volta sola. Se serve il file originale, torna alla chat indicata.</p>
+      <h2 id="channel-proposals-title" className={focused ? 'sr-only' : 'text-xl font-bold'}>{focused ? 'Riepilogo' : 'Aperte in chat'}</h2>
+      {!focused && <p className="text-ink-muted">Ogni conferma vale una volta sola. Se serve il file originale, torna alla chat indicata.</p>}
       <ul className="divide-y divide-divider">
         {shown.map((p, i) => <ProposalCard key={`${p.id}:${p.revision}:${p.status}`} initial={p} telegram={telegram} canWrite={canWrite} onClosed={closer(p, i)} />)}
       </ul>

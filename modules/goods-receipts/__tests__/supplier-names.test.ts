@@ -4,6 +4,16 @@ import { isPageMarker, matchSuppliers, ordinalOf, senderName, spokenSupplier, su
 const lines = (t: string) => t.split('\n');
 
 describe('mittente dal foglio', () => {
+  it.each([
+    'Mittente\nMolino Luna Blu\nDestinatario\nNegozio Srl',
+    'Mittente\tDestinatario\nMolino Luna Blu\tNegozio Srl',
+    'Destinatario | Fornitore\nNegozio Srl | Molino Luna Blu',
+  ])('mantiene il mittente senza forma societaria dopo il titolo del DDT · %s', header => {
+    expect(senderName(lines('Documento di trasporto\n' + header))).toBe('Molino Luna Blu');
+  });
+  it('non sposta la colonna del destinatario su un mittente assente', () => {
+    expect(senderName(lines('Mittente | Destinatario\nNegozio Srl'))).toBeNull();
+  });
   it('«1 di 1» prima della ragione sociale: la ragione sociale', () => {
     expect(senderName(lines('1 di 1\n\nFORNITURE DOLCIARIE ESEMPIO S.r.l.\nVia dei Fornitori 1 - 00000 Città Esempio (XX)\nP.IVA IT00000000000 - Tel. 000 0000000'))).toBe('FORNITURE DOLCIARIE ESEMPIO S.r.l.');
   });

@@ -26,7 +26,7 @@ import { listOrderAccounts } from '@/modules/customers/quote-service';
 import { getSalesRegime } from '@/modules/sales/analytics';
 import { pendingSales } from '@/modules/reporting/shift';
 import { ChannelProposals, ReceiptLine } from '@/components/today/ChannelProposals';
-import { listMyProposals } from '@/modules/whatsapp/site';
+import { listMyProposals, readLinkedProposal } from '@/modules/whatsapp/site';
 import { CauseQueue } from '@/components/today/CauseQueue';
 import { readDecisionQueue } from '@/modules/activity/queue-service';
 
@@ -42,12 +42,36 @@ function fmtTime(iso: string) {
   return new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 }
 
-export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ coda?: string }> }) {
-  const { coda } = await searchParams;
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ coda?: string; proposta?: string; revisione?: string }> }) {
+  const { coda, proposta, revisione } = await searchParams;
   if (coda === 'oggi') {
+    // Prima l’impronta, poi le righe. Così un cambio durante la lettura verrà rilevato da HomeLive.
+    const pulse = await getHomePulse(businessToday()).catch(() => null);
+    // Nel passaggio dalla chat non affiancare mai un altro pulsante di conferma,
+    // nemmeno se la riga indicata nel link non è più disponibile.
+    if (proposta !== undefined) {
+      const selected = await readLinkedProposal(proposta, revisione).catch(() => null);
+      return (
+        <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+          <PageHeader title={selected?.kind === 'receipt' ? 'Ricevuta' : 'Proposta dalla chat'} />
+          <HomeLive pulse={pulse} />
+          {!selected ? <p role="alert">Non riesco a leggere la proposta. Controlla l’esito in chat prima di riprovare.</p>
+            : selected.kind === 'open' ? (
+              <>
+                {selected.changed && <p role="alert" className="font-semibold text-warning-strong">Il riepilogo è cambiato da quando hai ricevuto il link. Controlla i dati aggiornati.</p>}
+                <ChannelProposals key={selected.proposal.id} proposals={[selected.proposal]} canWrite={selected.canWrite} focused />
+              </>
+            ) : (
+              <section role="status" className="space-y-2 break-words rounded-xl border border-border bg-surface-2 p-4">
+                {selected.lines.map((line, i) => <p key={i}><ReceiptLine line={line} /></p>)}
+              </section>
+            )}
+          <Link href="/activity?coda=oggi" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Tutte le proposte e le ricevute</Link>
+        </div>
+      );
+    }
     // Le proposte della chat non sono un requisito della coda: se il canale non risponde, la coda resta.
     // R5: le eccezioni arrivano raggruppate per causa (una causa, una correzione), dopo le proposte aperte.
-    const pulse = await getHomePulse(businessToday()).catch(() => null);
     const [{ focus, orgId, userId, canWrite, channel }, proposals, queue, work, sales] = await Promise.all([
       readTodayFocus({ channel: true }), listMyProposals().catch(() => null), readDecisionQueue(), myWork().catch(() => null),
       getSalesRegime().then(async r => r.regime === 'manual' ? pendingSales(await listOrderAccounts(undefined, 'delivered'), true).reverse() : []).catch(() => null),

@@ -72,10 +72,12 @@ export const create: WriteAction<CreatePayload, CreatePayload> = {
       requestKey: ctx.requestKey,
     });
     const order = await customers.getCustomerOrder(id);
+    const link = siteLink(`/customers/${order.id}`);
     return {
       lines: [
         `${replayed ? 'Prenotazione già salvata prima (non ripetuta)' : 'Prenotazione salvata'}: ${order.customerName}, ritiro ${formatDate(order.pickupDate, ctx.today)}${order.pickupTime ? ` alle ${order.pickupTime.slice(0, 5)}` : ''}.`,
         ...order.items.map((i) => `• ${formatQty(i.quantity)} ${i.description}`),
+        ...(link ? [link] : []),
       ],
       ...(order.totalAmount === null ? {} : { next: { actionId: 'bookings.balance', payload: { orderId: order.id } } }),
     };
@@ -144,6 +146,8 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     const lines = [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`];
     if (sale === 'manual') lines.push('Consegna registrata. Completa la vendita se manca ancora. Controlla a parte il saldo del cliente.', siteLink('/sales/new?ordine=' + orderId) ?? 'Apri la prenotazione sul sito per registrare la vendita.');
     if (sale === 'pos') lines.push('La vendita arriva dallo scontrino della cassa.');
+    const link = siteLink(`/customers/${order.id}`);
+    if (link) lines.push(link);
     return { lines, ...(sale && order.totalAmount !== null ? { next: { actionId: 'bookings.balance', payload: { orderId } } } : {}) };
   },
 };

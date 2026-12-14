@@ -8,7 +8,7 @@
 // con a catalogo solo «Cornetti») viene segnalato, non accorciato in silenzio.
 // Mai un abbinamento «al più simile»: per i fornitori è il divieto del canale.
 // =============================================================================
-import { fold, nearWord, sameWord, STOPWORDS, type Token } from './language';
+import { fold, nearWord, numberWord, sameWord, STOPWORDS, unitOf, type Token } from './language';
 
 export interface Ref {
   id: string;
@@ -112,10 +112,16 @@ export function findMentions<T extends Ref>(tokens: readonly Token[], refs: read
       const after = tokens[chosen.hit.end];
       if (chosen.hit.matched === chosen.parts.length && after?.kind === 'word' && QUALIFIER_LEAD.has(after.norm) && !skip.has(chosen.hit.end)) {
         const next = tokens[chosen.hit.end + 1];
+        // «Con tre dosi» precisa l’impasto. «Con tre cioccolati» resta una variante da verificare.
+        const quantity = next?.kind === 'word' && (numberWord(next.norm) !== null || /^mezz[oa]$/u.test(next.norm));
+        const measure = after.norm === 'con' && quantity && unitOf(tokens[chosen.hit.end + 2]?.norm ?? '')?.kind === 'batch';
+        const tail = tokens[chosen.hit.end + 2];
+        const time = after.norm === 'alle' && quantity && (!tail || tail.kind === 'punct'
+          || /^(?:di|e|oggi|domani|per|a|del|entro|invece|anziche|non)$/u.test(tail.norm));
         if (after.norm.startsWith('integral')) qualifier = after.raw;
         // «burro al Caseificio Alpi»: ciò che segue è un fornitore (o una data) già riconosciuto, non una caratteristica.
         // «crostata con quello che ho»: un pronome non è una caratteristica del prodotto.
-        else if (next?.kind === 'word' && !STOPWORDS.has(next.norm) && !skip.has(chosen.hit.end + 1) && !/^(?:quell[oaie]|quel|cio|quest[oaie]|quanto|tutt[oaie])$/u.test(next.norm) && !NOT_A_FLAVOUR.test(next.norm)) {
+        else if (!measure && !time && next?.kind === 'word' && !STOPWORDS.has(next.norm) && !skip.has(chosen.hit.end + 1) && !/^(?:quell[oaie]|quel|cio|quest[oaie]|quanto|tutt[oaie])$/u.test(next.norm) && !NOT_A_FLAVOUR.test(next.norm)) {
           // «senza zucchero», «alla crema»: una caratteristica che il nome a catalogo non ha.
           const longer = parts.some((p) => p.ref !== chosen!.ref && p.parts.length > chosen!.parts.length &&
             matchAt(tokens, i, p.parts, skip)?.matched === p.parts.length);

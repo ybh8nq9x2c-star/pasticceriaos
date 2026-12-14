@@ -3,7 +3,7 @@
 import type { Clause, InterpretContext, Outcome } from './interpret';
 import { buildFrame, type Frame, type RecipeRef } from './frames';
 import { guideReply } from './guide';
-import type { Quantity } from './language';
+import { fold, type Quantity } from './language';
 
 const ALLERGENS = 'production.allergens';
 const BASES = 'production.preparations';
@@ -32,6 +32,35 @@ export function laboratoryTurn(outcomes: Outcome[]) {
       o.said === guideReply('site.allergens') || o.said === guideReply('site.preparations');
     return false;
   });
+}
+
+/** Una correzione esplicita vale solo se identifica un singolo nome
+ * esatto. Non si scarta mai un codice lotto per consultare la ricetta. */
+export function correctedAllergy(raw: string, ctx: InterpretContext): Outcome | null {
+  const text = fold(raw);
+  if (!ALLERGY.test(text) || CHANGE.test(text) || LABEL.test(text)) return null;
+  const correction = /\b(?:per sbaglio|per errore|intendo|anzi|mi correggo|volevo dire)\b/u.exec(text);
+  const excluded = /[,;]\s*non (?:quella |dell[ao] |del |la |il )/u.exec(text);
+  const prefix = /^non .+?[,;]\s*(?:chiedo|intendo)\b/u.exec(text);
+  if (!correction && !excluded && !prefix) return null;
+  const clarify = () => ask('Per quale prodotto devo controllare gli allergeni? Scrivi il nome completo o il codice del lotto.', ALLERGENS);
+  if (/\b(?:lott[oi]|oggi|ieri|stamattina|(?:sl|l)-\d)|\[/u.test(text)) return clarify();
+  const target = excluded ? text.slice(0, excluded.index)
+    : prefix ? text.slice(prefix[0].length)
+      : text.slice(correction!.index + correction![0].length);
+  const words = target.replace(/[^\p{L}\d]+/gu, ' ').trim();
+  if (/\b(?:oppure|o|non|tranne|senza|con|altro|altra)\b/u.test(words)) return clarify();
+  const requested = words.replace(/\s+che allergeni ha$/u, '').replace(/^(?:(?:voglio|gli|che|quali|sono|allergen[ei]|della|dell|del|delle|di|la|il|ha|quella|nella|ricetta|per)\s+)+/u, '');
+  const matches = ctx.catalog.recipes.filter(r => {
+    const name = fold(r.name).replace(/[^\p{L}\d]+/gu, ' ').trim();
+    if (!name) return false;
+    if (requested === name) return true;
+    // «Crema al limone per sbaglio ... della catalana» riprende «crema».
+    const [noun, ...rest] = name.split(' ');
+    return rest.length > 0 && text.split(/\s+/u).includes(noun) && requested === rest.join(' ');
+  });
+  if (matches.length !== 1 || ctx.catalog.ingredients.some(i => fold(i.name) === requested)) return clarify();
+  return read(ALLERGENS, { recipeId: matches[0].id });
 }
 
 function subjects(c: Clause, ctx: InterpretContext) {

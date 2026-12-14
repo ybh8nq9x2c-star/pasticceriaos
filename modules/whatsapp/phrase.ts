@@ -19,9 +19,9 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
-import { PROTECTED_WORDS, fold, numberWord, unitOf } from './language';
+import { PROTECTED_WORDS, findClocks, findQuantities, fold, numberWord, tokenize, unitOf } from './language';
 import { commercialTurn } from './commercial';
-import { interpret, type InterpretContext, type Outcome } from './interpret';
+import { interpret, preserveOriginal, type InterpretContext, type Outcome } from './interpret';
 
 /** Oltre questa lunghezza non è una frase da riformulare: vale la risposta di oggi. */
 export const MAX_PHRASE_CHARS = 400;
@@ -145,6 +145,16 @@ const FORM_WORDS: ReadonlySet<string> = new Set([
   'arrivato', 'arrivata', 'arrivate', 'avanzati', 'avanzato', 'avanzata', 'prenotata', 'prenotate', 'prenotati', 'questo', 'questa',
 ]);
 
+// Conservare le singole cifre non basta. Un modello potrebbe scambiare l’ora
+// con i pezzi o il numero di riga con il peso. Confrontiamo i valori e il
+// significato che avranno quando la frase verrà riletta dall’interprete.
+function measuredValues(text: string): string {
+  const tokens = tokenize(text);
+  const amounts = findQuantities(tokens, new Set()).filter(q => q.unit)
+    .map(q => [q.amount, q.unit!.kind, q.unit!.unit ?? q.unit!.label].join('/')).sort();
+  return JSON.stringify([findClocks(tokens).map(c => c.time), amounts]);
+}
+
 /** null = la frase riscritta si può rileggere; altrimenti la ragione dello scarto (mai mostrata in chat). */
 export function checkPhrase(original: string, phrase: string, opts: { consultation?: boolean; context?: string } = {}): string | null {
   const said = new Set(wordsOf(original));
@@ -163,8 +173,13 @@ export function checkPhrase(original: string, phrase: string, opts: { consultati
   // Eccezione (solo `understand.ts`): un'ipotesi letta come consultazione («e se aggiungo…» → «riesco a fare…?»)
   // perde il «se» ma resta una domanda, e `keepsQuestion` lo verifica.
   for (const word of said) if (SENSE_WORDS.has(word) && !kept.has(word) && !(opts.consultation && word === 'se')) return 'senso_perso';
-  // Ogni cifra scritta resta: una quantità non si perde per strada (una consultazione non registra quantità).
-  for (const word of said) if (/\d/u.test(word) && !kept.has(word) && !opts.consultation) return 'cifra_persa';
+  // «54 brioche con tre dosi» non può diventare «54 brioche». Anche le quantità
+  // dettate a parole e le frazioni esplicite vanno conservate per le operazioni.
+  if (!opts.consultation) {
+    for (const word of said) if (/\d/u.test(word) && !kept.has(word)) return 'cifra_persa';
+    if (measuredValues(original) !== measuredValues(phrase)) return 'quantita_cambiata';
+    for (const word of said) if (numberWord(word) !== null && !/^(?:un|una|uno)$/u.test(word) && !kept.has(word)) return 'quantita_persa';
+  }
   return null;
 }
 
@@ -245,6 +260,9 @@ const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
  */
 export function rereadPhrase(stored: StoredPhrase, original: string, ctx: InterpretContext): Outcome[] | null {
   if (stored.outcome !== 'riformulata' || !stored.phrase) return null;
+  // Anche una riformulazione memorizzata prima dell'ultimo aggiornamento
+  // deve rispettare i vincoli e le quantità dell'originale.
+  if (preserveOriginal(original, interpret(original, ctx)) || checkPhrase(original, stored.phrase)) return null;
   const outcomes = interpret(stored.phrase, { today: ctx.today, catalog: ctx.catalog });
   if (commercialTurn(outcomes) || outcomes.every(blank)) return null;
   if ((stored.kind === 'domanda' || looksLikeQuestion(original)) && !keepsQuestion(outcomes)) return null;

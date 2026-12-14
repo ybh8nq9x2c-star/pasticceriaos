@@ -48,6 +48,23 @@ export const planView: ReadAction<{ date: string }> = {
   schema: z.object({ date: isoDate }).strict(),
   async answer({ date }, ctx) {
     const plan = await planForDate(date);
+    if (date < ctx.today) {
+      const day = formatDate(date, ctx.today);
+      const check = 'Controlla i movimenti in Magazzino prima di recuperare una dose. Se hai già scalato gli ingredienti a mano, evita un secondo scarico.';
+      if (!plan) return [`Non trovo un piano per ${day}. Non ho registrato nulla oggi.`, check];
+      const link = siteLink(`/production/${plan.id}`);
+      const open = plan.status === 'draft' || plan.status === 'in_progress';
+      return [
+        `Piano di ${day} (${PLAN_STATE[plan.status] ?? plan.status})`,
+        ...plan.items.map(i => {
+          const remaining = Math.max(0, doseSum(i.batchCount - i.postedBatchCount));
+          return `• ${i.recipeName} · piano ${batches(i.batchCount)} · registrate ${formatQuantityFull(i.postedBatchCount)}${open ? ` · da controllare ${formatQuantityFull(remaining)}` : ''}`;
+        }),
+        open ? 'Verifica le dosi effettivamente prodotte. Confermare tutto il piano può scaricare anche le altre dosi.' : 'Il piano è già chiuso.',
+        check,
+        link ? `Apri il piano · ${link}` : `Nell’app apri Produzione e scegli il piano di ${day}.`,
+      ];
+    }
     if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è ancora un piano di produzione.`];
     return [
       `Piano di ${formatDate(date, ctx.today)} (${PLAN_STATE[plan.status] ?? plan.status}):`,

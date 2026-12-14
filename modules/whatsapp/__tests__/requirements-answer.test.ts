@@ -27,7 +27,7 @@ vi.mock('@/modules/production/preparation-service', () => ({
 vi.mock('@/modules/sales/service', () => ({}));
 vi.mock('@/modules/sales/analytics', () => ({}));
 
-import { planSet, requirements } from '../handlers/production';
+import { planSet, planView, requirements } from '../handlers/production';
 import type { ActionContext } from '../contract';
 import { CATALOG, TODAY } from './fixtures';
 
@@ -62,6 +62,35 @@ beforeEach(() => {
   getPreparationPlan.mockImplementation(async (rows) => ({ steps: [], purchasing: rows }));
 });
 afterEach(() => { vi.unstubAllEnvs(); });
+
+describe('piano di un giorno passato', () => {
+  const date = '2026-12-01';
+  const previous = async () => {
+    const out = await planView.answer({ date }, ctx);
+    return (Array.isArray(out) ? out : out.lines).join('\n');
+  };
+  it('distingue piano e dosi registrate e apre soltanto quel piano', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', 'https://laboratorio.example.test');
+    const id = '11111111-1111-4111-8111-111111111111';
+    getPlanForDate.mockResolvedValue({ id, status: 'in_progress', items: [{ recipeName: 'Brioche', batchCount: 3, postedBatchCount: 1 }] });
+    const text = await previous();
+    expect(getPlanForDate).toHaveBeenCalledWith(date);
+    expect(text).toContain('Brioche · piano 3 dosi · registrate 1 · da controllare 2');
+    expect(text).toContain('https://laboratorio.example.test/production/' + id);
+    expect(text).toContain('secondo scarico');
+    expect(createPlan).not.toHaveBeenCalled();
+  });
+  it('nessun arretrato presunto su piano completato o assente', async () => {
+    vi.stubEnv('NEXT_PUBLIC_APP_URL', '');
+    getPlanForDate.mockResolvedValueOnce({ id: 'p', status: 'completed', items: [{ recipeName: 'Brioche', batchCount: 3, postedBatchCount: 3 }] })
+      .mockResolvedValueOnce(null);
+    const closed = await previous();
+    expect(closed).toContain('già chiuso');
+    expect(closed).not.toContain('da controllare');
+    expect(await previous()).toContain('Non trovo un piano');
+    expect(createPlan).not.toHaveBeenCalled();
+  });
+});
 
 describe('fabbisogno del piano con scorte in kg e dosi in grammi', () => {
   it('0,4 g con saldo zero e due dosi da 1,4 g con 2 g: entrambi mancano, e le quantità si leggono', async () => {

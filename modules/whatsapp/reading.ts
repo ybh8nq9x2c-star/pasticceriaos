@@ -30,7 +30,7 @@ import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
 import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
-import { matchSuppliers, senderName } from '@/modules/goods-receipts/supplier-names';
+import { matchSuppliers, senderName, unnamedSenderHeader } from '@/modules/goods-receipts/supplier-names';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
 import { resolveExactName, resolveSameName } from './resolve';
 
@@ -641,8 +641,10 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   // contiene per intero il nome.
   const sender = senderName(rawLines);
   const sameName = sender ? matchSuppliers(sender, catalog.suppliers).exact : [];
-  const top = rawLines.slice(0, 10).map((l) => fold(l));
-  const named = sameName.length > 0 ? sameName : catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
+  const top = unnamedSenderHeader(rawLines).map((l) => fold(l));
+  // Se il mittente è leggibile ma sconosciuto, un nome in un'altra colonna
+  // (per esempio quello del destinatario) non autorizza alcun collegamento.
+  const named = sender ? sameName : catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
   const supplier = named.length === 1 ? named[0] : null;
 
   return {

@@ -15,6 +15,7 @@ import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import type { OutMessage } from '../meta';
 import { acquiredNotice } from '../render';
+import { tgSummary } from './telegram-chat';
 import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type ColumnsDdt } from '../__tests__/ddt-columns.fixture';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
@@ -1058,7 +1059,7 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
   // Telegram acquisisce la foto e manda subito il riscontro (ADR 017), che WhatsApp simulato non ha: è il primo
   // messaggio di ogni foto ed è tolto dal confronto, che riguarda la risposta del motore.
   const answer = (out: Sent[]) => (out[0]?.text === acquiredNotice('image') ? out.slice(1) : out);
-  const tgTexts = (out: Sent[]) => answer(out).filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => neutral(m.text));
+  const tgTexts = (out: Sent[]) => tgSummary(answer(out)).filter((m, i) => !(i > 0 && m.buttons.length > 0 && /\nConfermi\?$/u.test(m.text))).map((m) => neutral(m.text));
   const same = (tg: Sent[], waOut: OutMessage[]) => expect(tgTexts(tg)).toEqual(waOut.map((m) => neutral(unmarked(m.body))));
   const tgTitles = (messages: Sent[]) => messages.flatMap((m) => m.buttons.map((b) => b.text));
 

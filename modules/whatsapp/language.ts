@@ -25,6 +25,8 @@ export interface Token {
   corrected?: boolean;
   /** Il segno non va perso nel carico di una base. */
   negative?: true;
+  /** «alle 10: 12 brioche» introduce un elenco. «alle 10:12» indica i minuti. */
+  listSeparator?: true;
 }
 
 export function fold(value: string): string {
@@ -80,8 +82,16 @@ const NUMBER_WORDS: Record<string, number> = {
 /** Articoli che sono anche numeri: contano come «1» solo davanti a un'unità o a un prodotto. */
 const ARTICLE_NUMBERS = new Set(['un', 'uno', 'una']);
 
+// Il dettato può scrivere il numero per esteso. Solo grafie esatte, mai per somiglianza.
+for (const tens of ['venti', 'trenta', 'quaranta', 'cinquanta', 'sessanta', 'settanta', 'ottanta', 'novanta']) {
+  for (const digit of ['uno', 'due', 'tre', 'quattro', 'cinque', 'sei', 'sette', 'otto', 'nove']) {
+    const root = digit === 'uno' || digit === 'otto' ? tens.slice(0, -1) : tens;
+    NUMBER_WORDS[root + digit] = NUMBER_WORDS[tens] + NUMBER_WORDS[digit];
+  }
+}
+
 export function numberWord(norm: string): number | null {
-  return norm in NUMBER_WORDS ? NUMBER_WORDS[norm] : null;
+  return Object.prototype.hasOwnProperty.call(NUMBER_WORDS, norm) ? NUMBER_WORDS[norm] : null;
 }
 export function isArticleNumber(norm: string): boolean {
   return ARTICLE_NUMBERS.has(norm);
@@ -111,13 +121,13 @@ const LEXICON = [
   'costo', 'costi', 'costa', 'costano', 'cambiato', 'aumentato', 'diminuito', 'speso', 'spesa', 'spese', 'spendiamo',
   'acquisti', 'decidere', 'sistemare', 'risolvere', 'sospeso', 'eccezioni', 'confermare', 'perche', 'mese', 'mesi',
   // «cosa manca?» diventava «cosa manda?» (una lettera da «manda») e non si capiva più.
-  'manca', 'mancano',
+  'manca', 'mancano', 'quando', 'pieno', 'piena', 'orari', 'accendo', 'turno', 'pesata', 'scarti',
   // Copertura delle ricette: «mi bastano gli ingredienti?», «cosa posso produrre?». «posso» era a una
   // lettera da «posto», «basta» da un nome a catalogo come «Pasta frolla».
   'basta', 'bastano', 'bastare', 'abbastanza', 'sufficienti', 'sufficiente', 'posso', 'possiamo', 'potrei', 'potremmo',
   'riesco', 'riusciamo', 'produrre', 'preparare', 'sfornare', 'infornare', 'serve', 'servono', 'copre', 'coprono', 'dose', 'dosi',
   // Punto 5, forno per le 7:30: la domanda e le risposte sui tempi restano se stesse.
-  'consegnare', 'consegna', 'consegne', 'forno', 'lievitazione', 'cottura', 'preparazione', 'minuti',
+  'consegnare', 'consegna', 'consegne', 'forno', 'lievitazione', 'cottura', 'preparazione', 'minuti', 'quarto', 'quarti',
   // Verbi e temi delle richieste che il canale RIFIUTA: devono restare riconoscibili,
   // mai «corretti» verso un'operazione ammessa («imposta» non diventa «importa»).
   'imposta', 'impostare', 'cambia', 'cambiare', 'modifica', 'modificare', 'crea', 'creare', 'elimina', 'cancella',
@@ -220,7 +230,8 @@ export function tokenize(text: string, vocabulary: ReadonlySet<string> = new Set
       const folded = fold(raw);
       const { norm, corrected } = correctWord(folded, vocabulary);
       tokens.push({ kind: 'word', raw, norm, corrected: corrected || undefined });
-    } else tokens.push({ kind: 'punct', raw, norm: raw === '\n' ? '.' : raw });
+    } else tokens.push({ kind: 'punct', raw, norm: raw === '\n' ? '.' : raw,
+      ...(raw === ':' && !/\d/u.test(source[match.index + 1] ?? '') ? { listSeparator: true as const } : {}) });
   }
   return tokens;
 }
@@ -372,14 +383,84 @@ export interface Quantity {
   raw: string;
 }
 
+/** Anche un orario non valido è distinto da un numero di pezzi. */
+export interface ClockMention {
+  start: number;
+  end: number;
+  time: string | null;
+}
+
+export function findClocks(tokens: readonly Token[]): ClockMention[] {
+  const found: ClockMention[] = [];
+  for (let i = 0; i < tokens.length; i++) {
+    const lead = tokens[i].norm;
+    if (tokens[i - 1]?.norm === 'rispetto') continue;
+    const bare = tokens[i].kind === 'num' && /^\d{1,2}$/u.test(lead)
+      && tokens[i + 1]?.norm === ':' && !tokens[i + 1].listSeparator && /^\d{2}$/u.test(tokens[i + 2]?.norm ?? '')
+      && !unitOf(tokens[i + 3]?.norm ?? '') && !referenceNumber(tokens, i);
+    const withArticle = (lead === 'per' || lead === 'entro') && tokens[i + 1]?.norm === 'le';
+    const direct = lead === 'alle' || lead === 'ore' || (lead === 'all' && tokens[i + 1]?.norm === 'una');
+    const at = bare ? i : withArticle ? i + 2 : direct ? i + 1 : -1;
+    if (at < 0 || !tokens[at]) continue;
+    const token = tokens[at];
+    if (withArticle && unitOf(tokens[at + 1]?.norm ?? '')) continue;
+    const joined = /^(\d{1,2})[.,](\d{2})$/u.exec(token.raw);
+    const numeric = /^\d{1,2}$/u.test(token.raw) ? token.value! : NaN;
+    const hour = joined ? Number(joined[1]) : token.kind === 'num' ? numeric : numberWord(token.norm);
+    if (hour === null || /^(?:previst\w*|attes[ei]|pianificat\w*|programmat\w*)$/u.test(tokens[at + 1]?.norm ?? '')) continue;
+    let end = at + 1;
+    let minute = joined ? Number(joined[2]) : 0;
+    if (!joined && tokens[end]?.norm === ':' && !tokens[end].listSeparator) {
+      minute = /^\d{2}$/u.test(tokens[end + 1]?.raw ?? '') ? tokens[end + 1].value! : NaN;
+      end += tokens[end + 1]?.kind === 'num' ? 2 : 1;
+    } else if (!joined && tokens[end]?.norm === 'e') {
+      const after = tokens[end + 1];
+      const tail = tokens[end + 2];
+      if (/^mezz[oa]$/u.test(after?.norm ?? '')) {
+        minute = 30;
+        end += 2;
+      } else if (after?.norm === 'un' && tail?.norm === 'quarto') {
+        minute = 15;
+        end += 3;
+      } else if (after?.norm === 'tre' && tail?.norm === 'quarti') {
+        minute = 45;
+        end += 3;
+      } else if (after && (!tail || tail.kind === 'punct' || tail.norm === 'minuti')) {
+        const said = after.kind === 'num' ? after.value : numberWord(after.norm);
+        if (said != null && Number.isInteger(said)) { minute = said; end += 2; }
+      }
+    }
+    const time = hour < 24 && minute < 60 && !token.negative
+      ? String(hour).padStart(2, '0') + ':' + String(minute).padStart(2, '0') : null;
+    found.push({ start: i, end, time });
+    i = end - 1;
+  }
+  return found;
+}
+
+// «Riga 2 del DDT 35, lotto 41» identifica tre riferimenti, nessuno dei quali è il peso.
+function referenceNumber(tokens: readonly Token[], at: number): boolean {
+  let i = at - 1;
+  // «Alle 10 invece delle 11» contiene un secondo orario escluso dalla richiesta.
+  if (tokens[i]?.norm === 'delle' && /^(?:invece|posto|anziche)$/u.test(tokens[i - 1]?.norm ?? '')) return true;
+  if (tokens[i]?.norm === ':') i--;
+  if (tokens[i]?.norm === '.') i--;
+  if (/^(?:n|nr|numero|num)$/u.test(tokens[i]?.norm ?? '')) i--;
+  if (!/^(?:riga|articolo|art|codice|cod|lotto|ddt|fattura|bolla|documento|pagina|pag)$/u.test(tokens[i]?.norm ?? '')) return false;
+  // «DDT 5 kg di burro» può iniziare dalla quantità, senza numero di documento.
+  return !unitOf(tokens[at + 1]?.norm ?? '');
+}
+
 /**
  * Quantità = numero (cifre o parole) + unità facoltativa. «e mezzo» aggiunge 0,5;
  * «mezzo chilo» vale 0,5. `skip` = indici già usati da date o nomi di catalogo.
  */
 export function findQuantities(tokens: readonly Token[], skip: ReadonlySet<number>): Quantity[] {
   const out: Quantity[] = [];
+  const clocks = new Set<number>();
+  for (const clock of findClocks(tokens)) for (let i = clock.start; i < clock.end; i++) clocks.add(i);
   for (let i = 0; i < tokens.length; i++) {
-    if (skip.has(i)) continue;
+    if (skip.has(i) || clocks.has(i)) continue;
     const t = tokens[i];
     let amount: number | null = null;
     if (t.kind === 'num') amount = t.value!;
@@ -395,7 +476,7 @@ export function findQuantities(tokens: readonly Token[], skip: ReadonlySet<numbe
         }
       }
     }
-    if (amount === null) continue;
+    if (amount === null || referenceNumber(tokens, i)) continue;
     let end = i + 1;
     let info: UnitInfo | null = null;
     let unitHole = false;
@@ -404,6 +485,9 @@ export function findQuantities(tokens: readonly Token[], skip: ReadonlySet<numbe
       if (after.kind === 'hole') { unitHole = true; end++; }
       else if (after.kind === 'word' && unitOf(after.norm)) { info = unitOf(after.norm); end++; }
     }
+    const before = tokens[i - 1]?.norm === ':' ? i - 2 : i - 1;
+    if (!info && !unitHole && /^dos[ei]$/u.test(tokens[before - 1]?.norm ?? '')
+        && /^(?:usat[ae]|impastat[ae])$/u.test(tokens[before]?.norm ?? '')) info = unitOf('dosi');
     // «un chilo e mezzo», «2 kg e mezzo»
     if (tokens[end]?.norm === 'e' && /^mezz[oa]$/u.test(tokens[end + 1]?.norm ?? '') && !skip.has(end + 1)) {
       amount += 0.5;

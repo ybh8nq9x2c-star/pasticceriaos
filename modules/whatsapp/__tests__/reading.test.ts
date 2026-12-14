@@ -8,6 +8,17 @@ const ddt = (rows: string[], header = 'BIANCHI LATTICINI - Ingrosso alimentare')
 ].join('\n');
 
 describe('lettura di un DDT', () => {
+  it('senza un mittente non abbina il solo destinatario presente in rubrica', () => {
+    expect(readDocument('Documento di trasporto\nMittente | Destinatario\n[illeggibile] | Molino Verdi\nDescrizione | UM | Quantità\nFarina | kg | 7', [], CATALOG).supplierId).toBeNull();
+  });
+  it.each([
+    'Mittente | Destinatario\nMolino Luna Blu | Molino Verdi',
+    'Mittente: Molino Luna Blu, Via del Mulino 8, Borgo Prova\nDestinatario: Molino Verdi',
+  ])('non collega il destinatario quando il mittente non è in anagrafica · %s', header => {
+    const result = readDocument('Documento di trasporto\n' + header + '\nDescrizione | UM | Quantità\nFarina | kg | 7', [], CATALOG);
+    expect(result.supplierSaid).toBe('Molino Luna Blu');
+    expect(result.supplierId).toBeNull();
+  });
   // Trascrizione VERA di mimo-v2.6-flash per la foto di un DDT sintetico (collaudo dal telefono,
   // 2026-12-02): tabella con «|», trattino prima del lotto, segnaposto inventato «[celeratura]».
   const REAL = [

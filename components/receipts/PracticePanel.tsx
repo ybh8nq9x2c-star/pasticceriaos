@@ -17,9 +17,10 @@ const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confer
 const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 7 });
 const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 
-export async function PracticePanel({ receiptId, documentId, canWrite }: { receiptId: string; documentId?: string; canWrite: boolean }) {
+export async function PracticePanel({ receiptId, documentId, canWrite, fromChat }: { receiptId: string; documentId?: string; canWrite: boolean; fromChat?: boolean }) {
   const practice = await loadPractice(receiptId, documentId).catch(() => null);
-  if (!practice?.document || !practice.lines.some((l) => l.read)) return null;
+  if (!practice?.document || !practice.lines.some((l) => l.read)) return fromChat
+    ? <p role="alert" id="pratica-in-chat" className="scroll-mt-24 text-warning-strong">Non riesco a leggere la pratica indicata nella chat. Controlla il documento prima di registrare il carico.</p> : null;
   const open = ['draft', 'expected', 'partial'].includes(practice.status);
   const read = practice.document.supplierRead;
   const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
@@ -34,7 +35,8 @@ export async function PracticePanel({ receiptId, documentId, canWrite }: { recei
     : null;
   const ddtLabel = `DDT${practice.number ? ` ${practice.number}` : ''}${practice.date ? ` del ${formatDateShort(practice.date)}` : ''}`;
   return (
-    <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="rounded-xl border border-border bg-surface-2 p-4 space-y-3">
+    <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="scroll-mt-24 rounded-xl border border-border bg-surface-2 p-4 space-y-3">
+      {fromChat && <p id="pratica-in-chat" className="scroll-mt-24 text-sm font-semibold text-ink-muted">DDT aperto dalla chat</p>}
       <h2 className="text-base font-semibold text-ink">
         Pratica del DDT{practice.number ? ` ${practice.number}` : ''}{practice.date ? ` del ${formatDateShort(practice.date)}` : ''} · letta da una foto
         {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}

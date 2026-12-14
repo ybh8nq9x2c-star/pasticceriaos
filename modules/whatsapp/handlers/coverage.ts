@@ -7,6 +7,7 @@
 import { doses as doseCount } from '@/modules/production/doses';
 import { z } from 'zod';
 import { formatQuantityFull } from '@/lib/units';
+import { unitConversionFactor } from '@/modules/goods-receipts/units';
 import * as production from '@/modules/production/service';
 import type { CoverageLine, RecipeCoverage } from '@/modules/production/coverage';
 import { formatQty } from '../language';
@@ -97,7 +98,22 @@ function sharedNote(shared: Awaited<ReturnType<typeof production.getRecipeCovera
 }
 
 interface CoverageItem { recipeId: string; batches: number; pieces?: number | null; piecesPerBatch?: number | null }
-interface CoveragePayload { items?: CoverageItem[]; ingredientProductIds?: string[] }
+interface CoveragePayload { items?: CoverageItem[]; ingredientProductIds?: string[]; weighing?: 'recipe' | 'g' | 'kg' }
+
+// Si usa il fabbisogno già calcolato dalla produzione. Anche senza il saldo
+// di un ingrediente si può leggerne la quantità prevista dalla distinta.
+function weights(c: RecipeCoverage, unit: NonNullable<CoveragePayload['weighing']>): string[] {
+  if (c.status === 'incomplete') return detail(c, undefined, []);
+  return [
+    `${c.recipeName} · pesata per ${doses(c.batches)}`,
+    ...c.lines.map(line => {
+      if (line.required === null) return `• ${line.ingredientName} · controlla l’unità nella ricetta.`;
+      const factor = unit === 'recipe' ? null : unitConversionFactor(line.unit, unit);
+      const amount = factor === null ? qty(line.required, line.unit) : qty(line.required * factor, unit);
+      return `• ${line.ingredientName} · ${amount}`;
+    }),
+  ];
+}
 
 function detail(c: RecipeCoverage, item: CoverageItem | undefined, focus: readonly string[]): string[] {
   if (c.status === 'incomplete') {
@@ -144,17 +160,19 @@ export const coverage: ReadAction<CoveragePayload> = {
     }).strict()).min(1).max(5).optional(),
     // «Ho abbastanza burro per le brioche?»: l'ingrediente nominato viene citato anche se basta.
     ingredientProductIds: z.array(uuid).min(1).max(5).optional(),
+    weighing: z.enum(['recipe', 'g', 'kg']).optional(),
   }).strict(),
-  async answer({ items, ingredientProductIds }) {
+  async answer({ items, ingredientProductIds, weighing }) {
     if (items) {
       const report = await production.getRecipeCoverage({ items: items.map((i) => ({ recipeId: i.recipeId, batches: i.batches })) });
-      const lines = report.recipes.flatMap((c) => detail(c, items.find((i) => i.recipeId === c.recipeId), ingredientProductIds ?? []));
+      const lines = report.recipes.flatMap((c) => weighing ? weights(c, weighing)
+        : detail(c, items.find((i) => i.recipeId === c.recipeId), ingredientProductIds ?? []));
       if (report.notFound.length > 0) {
         lines.push(report.recipes.length === 0
           ? 'Non trovo questa ricetta fra quelle attive della tua pasticceria.'
           : `${report.notFound.length === 1 ? 'Una ricetta' : `${report.notFound.length} ricette`} non ${report.notFound.length === 1 ? 'è' : 'sono'} fra quelle attive della tua pasticceria: non l${report.notFound.length === 1 ? 'a' : 'e'} ho valutat${report.notFound.length === 1 ? 'a' : 'e'}.`);
       }
-      if (report.recipes.length === 0) return lines;
+      if (report.recipes.length === 0 || weighing) return lines;
       return [...lines, ...sharedNote(report.shared), COVERAGE_BASIS];
     }
 

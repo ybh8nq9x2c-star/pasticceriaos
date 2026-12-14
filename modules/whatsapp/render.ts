@@ -4,6 +4,7 @@
 // al servizio di dominio: nessun testo libero di un modello.
 // =============================================================================
 import type { OutMessage } from './meta';
+import { needsOriginalFile, siteLink } from './site-link';
 
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
@@ -19,12 +20,21 @@ export function summaryText(title: string, lines: readonly string[], notes: read
 
 export function proposalMessage(args: {
   proposalId: string; revision: number; title: string; lines: readonly string[]; notes?: readonly string[]; confirmLabel: string; canFix: boolean;
+  channel?: ChannelName; actionId?: string; hasSource?: boolean;
 }): OutMessage {
   // «Annulla» come seconda scelta è ambiguo quando la conferma è già un annullamento.
   const cancel = /^annulla/iu.test(args.confirmLabel) ? 'Lascia stare' : 'Annulla';
+  // Il collegamento riapre una riga, mai il comando. Nessun dato del messaggio entra nell’indirizzo.
+  const original = needsOriginalFile(args.actionId ?? '', !!args.hasSource);
+  const url = args.channel === 'telegram' && !original
+    ? siteLink(`/activity?coda=oggi&proposta=${args.proposalId}&revisione=${args.revision}`)
+    : null;
+  const handoff = original
+    ? 'Il file originale è in questa chat. Conferma qui sul riepilogo.'
+    : url ? `Apri lo stesso riepilogo nell’app · ${url}` : null;
   return {
     type: 'buttons',
-    body: summaryText(args.title, args.lines, args.notes),
+    body: [summaryText(args.title, args.lines, args.notes), handoff].filter(Boolean).join('\n'),
     buttons: [
       { id: buttonId(args.proposalId, args.revision, 'confirm'), title: args.confirmLabel },
       ...(args.canFix ? [{ id: buttonId(args.proposalId, args.revision, 'fix'), title: 'Correggi' }] : []),

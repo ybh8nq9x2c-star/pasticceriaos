@@ -97,17 +97,23 @@ export const topProducts: ReadAction<{ from: string; to: string; label: string; 
   },
 };
 
-export const dayReceipts: ReadAction<{ day: string; label: string }> = {
+export const dayReceipts: ReadAction<{ day: string; label: string; reversals?: boolean }> = {
   id: 'sales.receipts', kind: 'read', domain: 'banco', roles: READERS,
   effects: 'Nessuno: gli scontrini di un giorno (ora, numero, importo, stato), con la copertura del giorno.',
   service: 'sales-analytics.listSalesForDay (sales_for_day)',
-  schema: z.object({ day: isoDate, label: z.string().max(80) }).strict(),
-  async answer({ day, label }, ctx) {
+  schema: z.object({ day: isoDate, label: z.string().max(80), reversals: z.boolean().optional() }).strict(),
+  async answer({ day, label, reversals }, ctx) {
     const [list, days, regime, basis] = await Promise.all([analytics.listSalesForDay(day, 12, 0), analytics.getSalesDaily(day, day), analytics.getSalesRegime(), vatBasis()]);
     const d = days[0];
     if (d.receipts === 0) return [`Scontrini di ${label} (${formatDate(day)}): nessuno ricevuto.`, `${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`, sourceLine(ctx, regime.regime)];
     const shown = list.slice(0, 10);
+    const reversed = shown.filter(s => s.status === 'reversed' || s.status === 'void');
     return [
+      ...(reversals ? [
+        reversed.length ? `Scontrini annullati tra quelli mostrati · ${reversed.length}.`
+          : 'Tra gli scontrini mostrati non risultano annulli.',
+        'Per verificare lo storno confronta numero e ora con lo scontrino della cassa.',
+      ] : []),
       `Scontrini di ${label} (${formatDate(day)}): ${d.receipts}, per ${euro(d.netAmount)} al netto degli annulli, ${basis}.`,
       ...shown.map((s) => `• ${time(s.soldAt)} · n. ${s.externalSaleId}${s.externalStoreId ? ` (cassa ${s.externalStoreId})` : ''} · ${s.totalAmount === null ? 'importo non comunicato' : euro(s.totalAmount)}${s.status === 'reversed' || s.status === 'void' ? ' · annullato' : ''}`),
       ...(d.receipts > shown.length ? [`…e altri ${d.receipts - shown.length}: l'elenco completo è nel sito, in Analytics → ${formatDate(day)}.`] : []),

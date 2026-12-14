@@ -272,12 +272,14 @@ export async function ReceiptNewView({
 export async function ReceiptDetailView({
   mode,
   id,
+  fromDocument,
   acquired,
   linesRead,
   alreadyAcquired,
 }: {
   mode: ReceiptMode;
   id: string;
+  fromDocument?: string;
   /** V2: arrivo dalla cattura (foto/PDF) → ricevuta di acquisizione. */
   acquired?: 'photo' | 'pdf';
   linesRead?: number;
@@ -307,6 +309,19 @@ export async function ReceiptDetailView({
   const archived = !!doc?.storagePath;
   // 100 — sessione di un ordine con più DDT: anche gli altri documenti, ognuno con la sua pratica e la sua foto.
   const otherDocs = mode === 'bakery' && doc ? await otherReceiptDocuments(receipt.id).catch(() => []) : [];
+  // La query sceglie fra i documenti del ricevimento già letti con la sessione.
+  // Non si passa mai un id preso dall'indirizzo a loadPractice o al comando di carico.
+  const practiceIds = mode === 'bakery' && doc ? [doc.id, ...otherDocs.map(d => d.id)] : [];
+  if (fromDocument !== undefined) {
+    const position = practiceIds.indexOf(fromDocument);
+    if (position === -1) return (
+      <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+        <p role="alert">Non riesco ad aprire il DDT indicato nel messaggio. Controlla il numero del documento prima di registrare il carico.</p>
+        <Link href={`${base}/${receipt.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Controlla il ricevimento</Link>
+      </div>
+    );
+    practiceIds.unshift(...practiceIds.splice(position, 1));
+  }
   // V5 — ricevuta di passaggio: cosa è entrato, cosa resta (residuo per riga
   // d'ordine con review.orderLineResidual), ordine avanzato, chi ha confermato.
   const hasPosted = receipt.lines.some((l) => l.qtyPosted > 0);
@@ -434,8 +449,10 @@ export async function ReceiptDetailView({
       {passage && <PassageReceipt model={passage} />}
 
       {/* 100 — pratica del DDT da una foto: le stesse righe e correzioni della chat. */}
-      {mode === 'bakery' && doc && <PracticePanel receiptId={receipt.id} canWrite={session.role !== 'viewer'} />}
-      {otherDocs.map((d) => <PracticePanel key={d.id} receiptId={receipt.id} documentId={d.id} canWrite={session.role !== 'viewer'} />)}
+      {practiceIds.map(docId => (
+        <PracticePanel key={docId} receiptId={receipt.id} documentId={docId === doc?.id ? undefined : docId}
+          fromChat={docId === fromDocument} canWrite={session.role !== 'viewer'} />
+      ))}
 
       {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
           e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}

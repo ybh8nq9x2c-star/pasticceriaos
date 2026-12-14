@@ -32,6 +32,23 @@ const answer = async (payload: Parameters<typeof coverage.answer>[0]) => (await 
 
 beforeEach(() => { getRecipeCoverage.mockReset(); });
 
+describe('pesata sulla distinta', () => {
+  it('scala ogni ingrediente anche se il saldo è ignoto', async () => {
+    serve([brioche], {});
+    const text = await answer({ items: [{ recipeId: brioche.id, batches: 3.5 }], weighing: 'recipe' });
+    expect(text).toContain('pesata per 3,5 dosi');
+    expect(text).toContain('Farina 00 · 3,5 kg');
+    expect(text).toContain('Burro · 1,75 kg');
+    expect(text).not.toContain('bastano');
+  });
+  it('converte i pesi su richiesta e conserva i pezzi', async () => {
+    serve([crostata], {});
+    const text = await answer({ items: [{ recipeId: crostata.id, batches: 2 }], weighing: 'g' });
+    expect(text).toContain('Farina 00 · 800 g');
+    expect(text).toContain('Uova · 6 pz');
+  });
+});
+
 describe('risposta: elenco delle ricette', () => {
   it('due ricette coperte una per una che insieme NON ci stanno: lo dice', async () => {
     serve([brioche, crostata], { farina: 10, burro: 0.6, uova: 12 });

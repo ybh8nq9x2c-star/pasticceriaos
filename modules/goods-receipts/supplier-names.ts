@@ -34,7 +34,7 @@ const TABLE_HEADER = { test: (line: string) => (line.match(COLUMN) ?? []).length
 function plausibleName(segment: string): boolean {
   const t = segment.trim();
   if (t.length < 3 || t.length > 120 || isPageMarker(t)) return false;
-  if (DOC_LABEL.test(t) || ADDRESS.test(t) || RECIPIENT.test(t)) return false;
+  if (DOC_LABEL.test(t) || ADDRESS.test(t) || RECIPIENT.test(t) || /\[.*?\]/u.test(t)) return false;
   if (/\d{3,}/u.test(t)) return false;
   return (t.match(/\p{L}/gu) ?? []).length >= 3;
 }
@@ -56,6 +56,7 @@ function nameWithForm(segment: string): string | null {
 export function senderName(lines: readonly string[]): string | null {
   const withForm: string[] = [];
   const plain: string[] = [];
+  let senderColumn: { index: number; columns: number } | null = null;
   let skipNext = false;
   let titled = false;
   for (const raw of lines.slice(0, 16)) {
@@ -63,6 +64,25 @@ export function senderName(lines: readonly string[]): string | null {
     if (!line) { skipNext = false; continue; }
     // L'intestazione della tabella degli articoli chiude l'intestazione del documento.
     if (TABLE_HEADER.test(line)) break;
+    // Anche dopo il titolo, «Mittente» può intestare una colonna. Allineare
+    // solo colonne esplicite e complete, mai scorrere sul destinatario.
+    const cells = line.split(/\s*\|\s*|\t+|\s{3,}/u).map(s => s.trim());
+    if (senderColumn) {
+      const { index, columns }: { index: number; columns: number } = senderColumn;
+      senderColumn = null;
+      const name = cells[index];
+      if (cells.length === columns && name && !RECIPIENT.test(name) && !SENDER_LABEL.test(name)) {
+        const found = nameWithForm(name) ?? (plausibleName(name) ? name : null);
+        if (found) return found;
+      }
+      if (columns > 1 || !RECIPIENT.test(line)) continue;
+    }
+    const label = cells.findIndex(s => SENDER_LABEL.test(s) && !s.replace(SENDER_LABEL, '').trim());
+    if (label >= 0 && (cells.length === 1 || cells.some(s => RECIPIENT.test(s)))) {
+      senderColumn = { index: label, columns: cells.length };
+      skipNext = false;
+      continue;
+    }
     const segments = line.split(/\s+[-–·]\s+|\s*\|\s*|\s{3,}|\t+/u).map((s) => s.trim()).filter(Boolean);
     const recipientLine = skipNext;
     skipNext = false;
@@ -76,6 +96,11 @@ export function senderName(lines: readonly string[]): string | null {
       }
       if (recipientLine || recipientFromHere) continue;
       const labeled = SENDER_LABEL.test(seg) ? seg.replace(SENDER_LABEL, '') : null;
+      if (labeled && labeled.includes(',')) {
+        const first = labeled.slice(0, labeled.indexOf(',')).trim();
+        const rest = labeled.slice(labeled.indexOf(',') + 1).trim();
+        if (plausibleName(first) && ADDRESS.test(rest.split(',')[0])) return first;
+      }
       const candidate = labeled ?? seg;
       const formed = nameWithForm(candidate);
       if (formed) { withForm.push(formed); continue; }
@@ -86,6 +111,16 @@ export function senderName(lines: readonly string[]): string | null {
     if (DOC_LABEL.test(line)) titled = true;
   }
   return (withForm[0] ?? plain[0] ?? null)?.slice(0, 200) ?? null;
+}
+
+/** Un nome nell'indirizzo di consegna non identifica il fornitore. */
+export function unnamedSenderHeader(lines: readonly string[]): string[] {
+  const header: string[] = [];
+  for (const line of lines.slice(0, 10)) {
+    if (TABLE_HEADER.test(line) || RECIPIENT.test(line)) break;
+    header.push(line);
+  }
+  return header;
 }
 
 /** Un nome già salvato (anche da una pratica di prima), se è davvero un nome: altrimenti null («non leggibile»). */

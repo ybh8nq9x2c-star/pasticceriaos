@@ -27,7 +27,7 @@ import type { PurchaseOrder } from '@/modules/ordering/types';
 import { matchSuppliers, spokenSupplier, supplierKey, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
-import { siteLink } from '../site-link';
+import { practiceLink, siteLink } from '../site-link';
 import { WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
 
 export const PRACTICE_OPEN = 'receipts.practice_open';
@@ -103,7 +103,7 @@ export function practiceOpenPayload(reading: {
 /** La pratica è chiusa: l'esito, senza pulsanti di conferma (mai un secondo carico). */
 async function alreadyReceived(receiptId: string, name: string, how: string, documentId?: string | null): Promise<PreviewResult<OpenResolved>> {
   const p = await loadPractice(receiptId, documentId);
-  const link = siteLink(`/receipts/${p.id}`);
+  const link = practiceLink(p.id, p.documentId);
   return {
     kind: 'done',
     message: [
@@ -271,7 +271,7 @@ async function applyOpen(resolved: OpenResolved, ctx: ActionContext) {
   const file = await ctx.source!.file();
   const archived = await archivePracticeDocument(resolved.document, file);
   const { outcome } = await receiving.receiveDeliveryNote({ ...resolved.command, documentId: archived.documentId }, ctx.requestKey);
-  const link = outcome.receiptId ? siteLink(`/receipts/${outcome.receiptId}`) : null;
+  const link = outcome.receiptId ? practiceLink(outcome.receiptId, archived.documentId) : null;
   return {
     lines: [
       `Pratica aperta: DDT${resolved.command.number ? ` ${resolved.command.number}` : ''} del ${dmy(resolved.command.date)} · ${resolved.command.lines.length} ${resolved.command.lines.length === 1 ? 'riga' : 'righe'}${resolved.supplierName ? ` · ${resolved.supplierName}` : ''}.`,
@@ -956,7 +956,7 @@ function missingPrices(p: PracticeState): PriceWrite[] {
 async function previewPractice(payload: PracticePayload, ctx: ActionContext): Promise<PreviewResult<PracticeResolved>> {
   const p = await loadPractice(payload.receiptId, payload.documentId);
   const name = `DDT${p.number ? ` ${p.number}` : ''}`;
-  const link = siteLink(`/receipts/${p.id}`);
+  const link = practiceLink(p.id, p.documentId);
   if (p.status === 'cancelled') return blocked(`La pratica del ${name} è stata annullata.`);
   const answer = payload.answer ?? null;
 
@@ -1012,7 +1012,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
 const BASIS: Record<string, string> = { as_document: 'come da DDT', stated: 'detta da te' };
 
 async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
-  const link = siteLink(`/receipts/${resolved.receiptId}`);
+  const link = practiceLink(resolved.receiptId, resolved.documentId);
   const next = { actionId: PRACTICE, payload: { receiptId: resolved.receiptId, documentId: resolved.documentId } };
   switch (resolved.kind) {
     case 'supplier': {

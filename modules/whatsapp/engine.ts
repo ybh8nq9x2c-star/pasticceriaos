@@ -32,7 +32,7 @@ import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
-import { amendFrame, answerPending, interpret, leavesOrderQuestion, type Outcome, type PreviousTopic } from './interpret';
+import { amendFrame, answerPending, interpret, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
@@ -721,7 +721,7 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
   };
 }
 
-const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'commercial', 'booking', 'check', 'sale', 'counter_close']);
+const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'commercial', 'booking', 'booking_ref', 'check', 'sale', 'counter_close', 'counter_waste']);
 const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
@@ -796,11 +796,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   }
   if (commercialMessage(body)) {
     const commercial = interpret(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
-    if (current && currentFrame?.kind === 'commercial' && current.kind === 'question' && commercialTurn(commercial)
-        && commercial.some(o => o.type === 'ask' || o.type === 'write')) {
-      await repo.transitionProposal(current.id, { status: 'open', revision: current.revision }, { status: 'superseded' });
-    }
-    await presentAll(turn, commercial, null);
+    await presentRequest(turn, commercial, open);
     return;
   }
   // Rettifica a un riepilogo di merce arrivata («del burro ne sono arrivati 8 kg», «riga 3: 8 kg»,
@@ -877,18 +873,26 @@ async function onText(turn: Turn, body: string): Promise<void> {
     const again = await freePhrase(turn, body);
     if (again) {
       turn.out.push(text(`Ho capito: «${again.phrase}»`));
-      await presentAll(turn, again.outcomes, null);
+      await presentRequest(turn, again.outcomes, open);
       return;
     }
   }
-  // Una richiesta nuova al posto della risposta («9 dosi di brioche» mentre chiedevo le dosi di Crostata): la domanda
-  // di prima si chiude, così il prossimo «1» o «2» non finisce su una voce che la persona ha lasciato.
-  // Solo se la richiesta nuova è sulle ricette come la domanda (piano, sfornato…): un messaggio su altro
-  // («da ordinare: 5 kg di burro» durante un arrivo) si serve da solo e la domanda resta aperta.
-  const waitingKind = (waiting?.pending as StoredPending | null)?.frame?.kind;
-  const newKinds = outcomes.flatMap((o) => o.type === 'write' ? [o.frame?.kind] : o.type === 'ask' ? [o.pending.frame.kind] : o.type === 'choice' ? o.options.map((x) => x.frame.kind) : []);
-  if (waiting && waiting.kind === 'question' && waitingKind && RECIPE_FRAMES.has(waitingKind) && newKinds.some((k) => k && RECIPE_FRAMES.has(k))) {
-    await repo.transitionProposal(waiting.id, { status: 'open', revision: waiting.revision }, { status: 'superseded' });
+  await presentRequest(turn, outcomes, open);
+}
+
+// Una nuova operazione sulle ricette supera le domande precedenti anche se la frase è stata
+// riformulata. Una lettura lascia aperta la domanda. Le correzioni e le conferme hanno vita propria.
+async function presentRequest(turn: Turn, outcomes: Outcome[], open: repo.ProposalRow[]): Promise<void> {
+  const newRecipe = outcomes.some(o => o.type === 'write' ? RECIPE_FRAMES.has(o.frame.kind)
+    : o.type === 'ask' ? RECIPE_FRAMES.has(o.pending.frame.kind)
+    : o.type === 'choice' && o.options.some(x => RECIPE_FRAMES.has(x.frame.kind)));
+  const newCommercial = commercialTurn(outcomes) && outcomes.some(o => o.type === 'ask' || o.type === 'write');
+  for (const old of open) {
+    if (old.kind !== 'question') continue;
+    const kind = (old.pending as StoredPending | null)?.frame?.kind;
+    if ((newRecipe && kind && RECIPE_FRAMES.has(kind)) || (newCommercial && kind === 'commercial')) {
+      await repo.transitionProposal(old.id, { status: 'open', revision: old.revision }, { status: 'superseded' });
+    }
   }
   await presentAll(turn, outcomes, null);
 }
@@ -979,7 +983,7 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
   const hasOpen = Boolean(waiting);
   const direct = interpret(body, interpretCtx);
   // Letture di lotto e carichi si basano sui nomi e sulle cifre originali, anche con Haiku attivo.
-  if (laboratoryTurn(direct) || waiting?.action_id === 'production.make_preparation') return false;
+  if (laboratoryTurn(direct) || waiting?.action_id === 'production.make_preparation' || preserveOriginal(body, direct)) return false;
 
   const signals = { openQuestion: Boolean(openQuestion), recentTopic: Boolean(previous) || topics.length > 0 || Boolean(lastAsk) };
   const needsStockChoice = direct.some((outcome) => outcome.type === 'choice'
@@ -1082,7 +1086,7 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
       return true;
     }
   }
-  if (decision.kind === 'present') { await presentAll(turn, decision.outcomes, null); return true; }
+  if (decision.kind === 'present') { await presentRequest(turn, decision.outcomes, open); return true; }
   if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
   if (decision.kind === 'answer' && waiting && await answer(turn, waiting, body)) return true;
   if ((claude.textMode === 'hybrid' || claude.textMode === 'haiku') && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
@@ -1747,6 +1751,7 @@ async function showPrepared(
         : proposalMessage({
           proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
           confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
+          channel: turn.deps.channel ?? 'whatsapp', actionId: draft.actionId, hasSource: !!sourceEventId,
         }));
     }
   }

@@ -11,6 +11,8 @@ import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
 import { acquiredNotice } from '../render';
+import { siteLink } from '../site-link';
+import { tgSummary } from './telegram-chat';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
 import { BENCH_START, BENCH_UNLINKED, handleTelegramUpdate } from '../telegram-updates';
@@ -217,7 +219,7 @@ describe('la stessa frase dettata e fotografata', () => {
     // Il riscontro dell'acquisizione (ADR 017) arriva prima della lettura; poi la risposta vera.
     expect(spoken[0].text).toBe(acquiredNotice('audio'));
     expect(spoken[1].text).toBe(`🎙️ «${PHRASE}»`);
-    expect(spoken[spoken.length - 1].text).toBe(typed[typed.length - 1].text);
+    expect(tgSummary(spoken).at(-1)?.text).toBe(tgSummary(typed).at(-1)?.text);
     expect(lastButtons(spoken).map((b) => b.text)).toEqual(lastButtons(typed).map((b) => b.text));
     await tg.tap(verb(spoken, 'confirm'));
     expect(await line(w, orderId)).toMatchObject({ ordered: 10, received: 8 });
@@ -531,7 +533,15 @@ describe('un solo interprete per i due canali', () => {
       const viaTelegram = await tg.say(phrase);
       // WhatsApp segna titolo e note con * e _ a inizio e fine riga; Telegram con grassetto e corsivo.
       const unmarked = (t: string) => t.split('\n').map((l) => l.replace(/^\*(.+)\*$/u, '$1').replace(/^_(.+)_$/u, '$1')).join('\n');
-      expect(viaTelegram.map((m) => m.text)).toEqual(viaWhatsapp.map((m) => unmarked(m.body)));
+      // Solo Telegram include il link alla propria proposta. L'id e la revisione devono
+      // coincidere con il pulsante di conferma della stessa risposta.
+      expect(viaTelegram.map((m) => m.text)).toEqual(viaWhatsapp.map((m, i) => {
+        const tap = viaTelegram[i]?.buttons.find((b) => b.callback_data.endsWith(':confirm'));
+        const [, id, revision] = tap?.callback_data.split(':') ?? [];
+        const link = tap && !viaTelegram[i].buttons.some((b) => b.callback_data.endsWith(':open'))
+          ? siteLink(`/activity?coda=oggi&proposta=${id}&revisione=${revision}`) : null;
+        return unmarked(m.body) + (link ? `\nApri lo stesso riepilogo nell’app · ${link}` : '');
+      }));
       const waButtons = viaWhatsapp.some((m) => m.type === 'buttons') ? buttonsOf(viaWhatsapp).buttons.map((b) => b.title) : [];
       const tgButtons = viaTelegram.some((m) => m.buttons.length > 0) ? lastButtons(viaTelegram).map((b) => b.text) : [];
       expect(tgButtons).toEqual(waButtons);

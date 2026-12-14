@@ -25,7 +25,7 @@ import { confirmFromSite, listMyProposals } from '../site';
 import { drainWebBackground, openWebThread, retryWebMessage, sendWebMessage, sweepWeb, uploadWebMedia, verifyWebOutcome, viewerKey, type WebDeps } from '../web';
 import { forSite } from '../web-thread';
 import type { WebAgentContext, WebMessage, WebResult, WebThread } from '../web-types';
-import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
+import { TelegramTestChat, tgSummary, tgText, tgVerb } from './telegram-chat';
 import { WEBM_OPUS_TONE_BASE64 } from '../__tests__/webm-opus.fixture';
 import { addMember, count, createWorld, linkTelegramChat, oggVoice, pdf, png, stockOf, type Chat, type Member, type MimoScript, type World } from './world';
 
@@ -188,7 +188,7 @@ describe('parità: stessa richiesta, stessi dati, stesso ruolo → stessa rispos
     const phrase = `il ${D.slice(8, 10)}/${D.slice(5, 7)} facciamo 40 brioche`;
     const a = await tg.say(phrase);
     const b = await owner.say(phrase);
-    expect(plain(text(b))).toBe(plain(tgText(a)));
+    expect(plain(text(b))).toBe(plain(tgText(tgSummary(a))));
     expect((b.at(-1)?.buttons ?? []).map((x) => x.title)).toEqual(a.at(-1)!.buttons.map((x) => x.text));
     expect(plain(text(await owner.tap(button(b, 'cancel'))))).toBe(plain(tgText(await tg.tap(tgVerb(a, 'cancel')))));
     expect(await plansOn(w, D)).toEqual([]);

@@ -40,7 +40,7 @@ const coverage = (day: string) => ({ actionId: 'bookings.coverage', payload: { d
 const quoteSelector = z.object({
   customerName: name.optional(), number: z.number().int().positive().optional(), id: uuid.optional(),
 }).strict();
-const quoteQuery = quoteSelector.extend({ open: z.boolean().optional() });
+const quoteQuery = quoteSelector.extend({ open: z.boolean().optional(), reviewOnly: z.boolean().optional() });
 type Selector = z.infer<typeof quoteSelector>;
 function quoteLabel(q: CustomerQuote) {
   return 'Preventivo ' + q.number + ' · ' + oneLine(q.customerName) + ' · ' + quoteState[q.status];
@@ -76,6 +76,12 @@ export const query: ReadAction<z.infer<typeof quoteQuery>> = {
     if (!rows.length) return [payload.open ? 'Nessun preventivo aperto.' : 'Non trovo un preventivo corrispondente.'];
     if (rows.length === 1) {
       const q = rows[0];
+      if (payload.reviewOnly) return [
+        quoteLabel(q), ...quoteDetails(q, ctx.today),
+        q.status === 'draft' ? 'Per cambiare porzioni o prezzo apri la bozza. Le modifiche non sono ancora salvate.'
+          : 'Questo preventivo non è più in bozza. Controlla la scheda prima di procedere.',
+        quoteLink(q.id),
+      ];
       const offers: ReadAnswer['offers'] = [];
       if (q.status === 'draft') {
         if (q.pickupDate >= ctx.today) offers.push({ label: 'Accetta preventivo', actionId: 'quotes.decide', payload: { id: q.id, accept: true } });
@@ -91,7 +97,7 @@ export const query: ReadAction<z.infer<typeof quoteQuery>> = {
       'Per i dettagli scrivi «Preventivo ' + rows[0].number + '».',
       link('Prenotazioni › Preventivi', '/customers/quotes'),
     ];
-    return { lines, offers: rows.slice(0, 3).map(q => ({ label: 'Preventivo ' + q.number, actionId: 'quotes.query', payload: { id: q.id } })) };
+    return { lines, offers: rows.slice(0, 3).map(q => ({ label: 'Preventivo ' + q.number, actionId: 'quotes.query', payload: { id: q.id, ...(payload.reviewOnly && { reviewOnly: true }) } })) };
   },
 };
 
@@ -212,7 +218,7 @@ function displayOrder(a: OrderAccount, today: string) {
 }
 const mayPlan = (a: OrderAccount, today: string) =>
   a.order.status !== 'cancelled' && a.order.status !== 'delivered' && a.order.pickupDate >= today;
-const balanceInput = bookingSelector.extend({ depositsOnly: z.boolean().optional(), unpaidOnly: z.boolean().optional() })
+const balanceInput = bookingSelector.extend({ depositsOnly: z.boolean().optional(), unpaidOnly: z.boolean().optional(), reviewOnly: z.boolean().optional() })
   .refine(s => chosen(s) || (!!s.date && !s.orderId && !s.customerName) || s.depositsOnly === true);
 export const balance: ReadAction<z.infer<typeof balanceInput>> = {
   id: 'bookings.balance', kind: 'read', domain: 'prenotazioni', roles: READERS, schema: balanceInput,
@@ -234,6 +240,7 @@ export const balance: ReadAction<z.infer<typeof balanceInput>> = {
           ' · ancora da versare sull’acconto ' + euro(missingDeposit(a))] : []),
         orderLink(o.id),
       ];
+      if (payload.reviewOnly) return [...lines, 'Ritiro e pagamenti invariati. Controlla la scheda prima di registrare una consegna o un incasso.'];
       const offers: ReadAnswer['offers'] = [];
       if (a.due && o.status !== 'cancelled') {
         if (missingDeposit(a) > 0 && missingDeposit(a) < a.due) {
@@ -257,7 +264,7 @@ export const balance: ReadAction<z.infer<typeof balanceInput>> = {
     ];
     return { lines, offers: rows.slice(0, 3).map((a, i) => ({
       label: ((i + 1) + ' · ' + oneLine(a.order.customerName)).slice(0, 20),
-      actionId: 'bookings.balance', payload: { orderId: a.order.id },
+      actionId: 'bookings.balance', payload: { orderId: a.order.id, ...(payload.reviewOnly && { reviewOnly: true }) },
     })) };
   },
 };

@@ -6,10 +6,27 @@
 // =============================================================================
 import { telegramUpdateSchema, type TelegramButton, type TelegramClient } from '@/modules/agent-capture/telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
+import { siteLink } from '../site-link';
 import type { ClaudeDeps } from '../claude';
 import type { Chat, MimoScript } from './world';
 
 export interface TelegramSent { chatId: number; text: string; buttons: TelegramButton[] }
+
+/** I confronti fra canali riguardano il riepilogo. Si toglie solo l’indirizzo
+ * esatto della proposta confermabile, dopo averne verificato id e revisione.
+ * Nei messaggi lunghi i pulsanti vengono consegnati nella parte successiva. */
+export function tgSummary<T extends Pick<TelegramSent, 'text' | 'buttons'>>(out: T[]): T[] {
+  return out.map((m, i) => {
+    if (!m.text.includes('Apri lo stesso riepilogo nell’app · ')) return m;
+    const buttons = m.buttons.length ? m.buttons : out[i + 1]?.buttons;
+    const tap = buttons?.find(b => b.callback_data.endsWith(':confirm'));
+    const [, id, revision] = tap?.callback_data.split(':') ?? [];
+    const link = tap && siteLink(`/activity?coda=oggi&proposta=${id}&revisione=${revision}`);
+    const suffix = `\nApri lo stesso riepilogo nell’app · ${link}`;
+    if (!link || !m.text.endsWith(suffix)) throw new Error('Il link deve indicare la stessa proposta e revisione del pulsante');
+    return { ...m, text: m.text.slice(0, -suffix.length) };
+  });
+}
 
 const CONFIG = { token: '730000001:sintetico-collaudo', apiUrl: 'http://127.0.0.1:1' };
 let nextUpdate = Math.floor(Math.random() * 1e9);

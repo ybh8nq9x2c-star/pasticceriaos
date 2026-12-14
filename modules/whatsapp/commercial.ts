@@ -297,16 +297,35 @@ function payments(text: string, ctx: InterpretContext): Outcome {
     ...(/^chi deve ancora pagare/iu.test(s) ? { unpaidOnly: true } : {}),
   });
   const match = /^(?:(?:mostra(?:mi)?|quanto è|qual è) (?:il |l['’])?)?(?:saldo|acconto|caparra|quanto (?:deve (?:ancora )?pagare|resta da pagare|resta da incassare|devo (?:ancora )?incassare|ha (?:già )?(?:pagato|versato)))(?: (?:della |per la )?prenotazione)?\s+(.+)$/iu.exec(s);
-  const name = match && customer(match[1]);
+  const name = match && customer(match[1].replace(/^(?:per )?(?:la )?torta di /iu, ''));
   if (name) return read('bookings.balance', { customerName: name, ...day });
   return explain(paymentHint);
 }
 
+// Il cliente è già atteso. Né un rinvio né un mancato ritiro sono una
+// nuova prenotazione, una consegna al magazzino o un incasso.
+function existingPickup(text: string): Outcome | null {
+  const t = fold(text);
+  if (!/\b(?:torta|ritir\w*|acconto|prenotazione|saldo)\b/u.test(t)) return null;
+  const review = /\b(?:non (?:si e presentat[oa]|e venut[oa]|e passat[oa]|ha ritirato)|mancato ritiro|rimast[oa] qui|rimane qui|rimasto in sospeso|rinvia\w*|sposta\w*|invece di oggi|in ritardo|fa tardi|risulta ancora pronta|gia passat[oa] a prendere|ripassa domani|torta (?:pronta )?consegnata|consegnato la torta|gia confermata|torta prenotata)\b/u.test(t);
+  if (!review) return null;
+  const named = /\b(?:torta(?: pronta| già confermata| prenotata)?|ritiro|prenotazione|saldo) di ([\p{L}.'’ -]+?)(?=,|[.?!]|$| (?:è|risulta|rimane|rimasta|non|per|va|alle|domani)(?:\s|$))/iu.exec(text)
+    ?? /^([\p{L}.'’ -]+?) (?:non |ritira |fa tardi|ha lasciato|è (?:già )?passat[ao])/iu.exec(text)
+    ?? /\b(?:torta pronta|acconto) a ([\p{L}.'’ -]+?)(?=,|[.?!]|$)/iu.exec(text);
+  const name = named && customer(named[1]);
+  return name ? read('bookings.balance', { customerName: name, reviewOnly: true })
+    : explain('Il ritiro e i pagamenti restano invariati. Apri Prenotazioni nel sito e cerca il cliente, oppure chiedimi «Saldo di» seguito dal nome.');
+}
+
 /** Opera prima della separazione delle frasi. Il dato monetario resta associato al suo cliente. */
 export function commercialIntent(raw: string, ctx: InterpretContext): Outcome | null {
-  if (!commercialMessage(raw)) return null;
   const text = clean(raw);
   const t = fold(text);
+  const pickup = existingPickup(text);
+  if (pickup) return pickup;
+  if (!commercialMessage(raw)) return null;
+  if (/\bsaldo\b/u.test(t) && ctx.catalog.ingredients.some(i => t.includes(fold(i.name)))
+      && !/\b(?:client\w*|pag\w*|ritir\w*|prenot\w*|incass\w*|accont\w*|preventiv\w*|euro)\b/u.test(t)) return null;
   if (/\b(?:magazzino|scorte|giacenz\w*|fornitor\w*|cassetto|fattur\w*|bonific\w*|ddt)\b/u.test(t) && !/\b(?:preventiv\w*|prenot\w*)\b/u.test(t)) return null;
   if (/\b(?:non|se|forse|potrei|esempio|dovrei|ricorda\w*|ipotizza\w*|simula\w*|oppure|circa|annulla|inaudibile|illeggibile)\b/u.test(t) ||
       /[−–+]|-\s*\d/u.test(raw.replace(/\b(?:\d{4}-\d\d-\d\d|p-\d+|[a-f\d]{8}-(?:[a-f\d]{4}-){3}[a-f\d]{12})\b/giu, ''))) {
@@ -324,7 +343,14 @@ export function commercialIntent(raw: string, ctx: InterpretContext): Outcome | 
     if (target) return direct('quotes.decide', { ...target, accept: /^(accetta|conferma)$/iu.test(decide[1]) });
     return explain('Quale preventivo? Indica il numero, ad esempio «Accetta preventivo 42».');
   }
-  const lookup = /^(?:(?:mostra(?:mi)?|vedi|cerca|elenca|quali sono|quali|vediamo) (?:i |il )?)?preventiv[oi](?: (.+))?$/iu.exec(text);
+  // Apri il preventivo esistente. Una modifica non deve mai creare una seconda bozza.
+  const existing = /\bpreventivo (?:di|per|a nome(?: di)?) ([\p{L}.'’ -]+?)(?=,|$| (?:porta|modifica|cambia|è|e ancora|da \d|a \d))/iu.exec(text);
+  if (existing && (question || /\b(?:modifica|aggiorna|cambia|porta|mostri|vedere)\b/u.test(t))) {
+    const name = customer(existing[1]);
+    if (name) return read('quotes.query', { customerName: name,
+      ...(/\b(?:modifica|aggiorna|cambia|porta)\b/u.test(t) ? { reviewOnly: true } : {}) });
+  }
+  const lookup = /^(?:(?:mostra(?:mi)?|mi mostri|vedi|cerca|elenca|quali sono|quali|vediamo) (?:i |il )?)?preventiv[oi](?: (.+))?$/iu.exec(text);
   if (lookup) {
     const rest = lookup[1] ?? '';
     if (!rest || /^(?:aperti|in bozza|da confermare|in attesa|ho)$/iu.test(rest)) return read('quotes.query', { open: true });

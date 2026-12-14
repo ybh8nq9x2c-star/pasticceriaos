@@ -33,6 +33,11 @@ const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const DOC_STATE: Record<string, string> = { received: 'da controllare', matched: 'verificato', anomaly: 'con anomalie', archived: 'archiviato' };
 
+function documentLink(id: string): string[] {
+  const url = siteLink(`/documents/${id}`);
+  return url ? [url] : [];
+}
+
 const label = (d: { documentType: keyof typeof DOCUMENT_TYPE_LABELS; documentNumber: string | null }) =>
   `${DOCUMENT_TYPE_LABELS[d.documentType]}${d.documentNumber ? ` n. ${d.documentNumber}` : ''}`;
 
@@ -459,7 +464,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     };
     if (resolved.mode === 'archive') {
       if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento è stato salvato ma non risulta archiviato: controllalo dal sito.');
-      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), ...vatOutcome, 'Nessun movimento di magazzino.'] };
+      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), ...vatOutcome, 'Nessun movimento di magazzino.', ...documentLink(id)] };
     }
     let comparison = outcome.comparison;
     if (comparison === null && resolved.orderId) {
@@ -481,6 +486,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ...vatOutcome,
         ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
         'Nessun movimento di magazzino.',
+        ...documentLink(id),
       ],
     };
   },
@@ -536,7 +542,7 @@ export const archiveExisting: WriteAction<RefPayload, { documentId: string; name
     await documents.archiveDocument(documentId);
     const doc = await documents.getDocument(documentId);
     if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento non risulta archiviato: controllalo dal sito.');
-    return { lines: [`${name} archiviato. Nessun prezzo aggiornato, nessun movimento di magazzino.`] };
+    return { lines: [`${name} archiviato. Nessun prezzo aggiornato, nessun movimento di magazzino.`, ...documentLink(documentId)] };
   },
 };
 
@@ -572,7 +578,7 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
   async apply({ documentId, orderId, name }) {
     const result = await documents.matchDocumentToOrder(documentId, orderId);
     const doc = await documents.getDocument(documentId);
-    return { lines: comparisonLines(name, result, doc.anomalies.filter((a) => !a.resolved), doc.documentNumber) };
+    return { lines: [...comparisonLines(name, result, doc.anomalies.filter((a) => !a.resolved), doc.documentNumber), ...documentLink(documentId)] };
   },
 };
 

@@ -364,6 +364,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const out = await say(request, 'ho contato 30 kg di farina 00');
     expect(textOf(out)).toContain('Conteggio di Farina 00');
     const confirm = confirmOf(out)!.callback_data;
+    const [, proposalId, revision] = confirm.split(':');
+    const linked = `/activity?coda=oggi&proposta=${proposalId}&revisione=${revision}`;
+    expect(textOf(out).replaceAll('&amp;', '&')).toContain(linked);
+    await page.goto(linked);
+    await expect(page.getByTestId('channel-proposal')).toHaveCount(1);
+    await expect(page.getByTestId('channel-proposal')).toContainText('Conteggio di Farina 00');
+    await expect(page.getByRole('button', { name: 'Registra 30 kg' })).toBeVisible();
 
     // La stessa proposta, nello stesso stato, nella coda «Da confermare» del sito.
     await page.goto('/activity?coda=oggi');
@@ -380,6 +387,10 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
 
     // Il pulsante in chat non applica una seconda volta: risponde con la ricevuta di allora.
     expect(textOf(await tap(request, confirm))).toContain('Già fatto, non lo ripeto');
+    await page.goto(linked);
+    await expect(page.getByRole('heading', { name: 'Ricevuta', exact: true })).toBeVisible();
+    await expect(page.getByText(/conteggio salvato/i).first()).toBeVisible();
+    await expect(page.getByTestId('channel-proposal')).toHaveCount(0);
     await page.goto('/inventory?vista=tutti');
     await expect(farina30(page)).toHaveCount(1);
     await page.goto('/activity?coda=oggi');
@@ -577,8 +588,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
 
     // 4) Ciò che vede chi lavora: una pagina, due pratiche, due documenti, due foto diverse.
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
-    await page.goto(`/receipts/${receiptId}`);
+    const deepLink = done.match(/\/receipts\/[0-9a-f-]{36}\?ddt=[0-9a-f-]{36}#pratica-in-chat/u)?.[0];
+    expect(deepLink).toBeTruthy();
+    // Dopo il login può mancare il frammento. Il DDT richiamato dalla chat deve comunque essere il primo.
+    await page.goto(deepLink!.split('#')[0]);
     const panels = page.getByTestId('receipt-practice');
+    await expect(panels.first()).toContainText(`Pratica del DDT ${n2}`);
+    await expect(panels.first()).toContainText('DDT aperto dalla chat');
     // Visibili davvero (non il segmento ancora nascosto dietro lo scheletro): è ciò che vede chi lavora.
     await expect(panels.first()).toBeVisible();
     await expect(panels).toHaveCount(2);
