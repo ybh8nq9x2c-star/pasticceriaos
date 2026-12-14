@@ -69,7 +69,7 @@ const LIST: Action[] = [
   // «Ho coperto tutti i ritiri di domani mattina?»: ritiri per fascia contro il piano (sola lettura, con l'offerta
   // della simulazione); una voce di prenotazione senza ricetta si collega solo con la sua conferma.
   bookings.coverageRead, bookings.assignRecipe,
-  recipes.importRecipe,
+  recipes.importRecipe, recipes.setYield,
   salesReads.summary, salesReads.topProducts, salesReads.dayReceipts,
   // R5: solo letture (costo di una ricetta, spesa del periodo, coda per cause).
   insights.recipeCostChange, insights.purchaseSpend, insights.vatRegime, insights.vatMonthly, insights.decisionCauses,
@@ -163,7 +163,7 @@ export async function readAnswer(actionId: string, payload: unknown, role: strin
       throw new ActionRefused('L’accesso è cambiato. Ripeti la domanda.', 'role');
     }
   }
-  const out = await (action as ReadAction<unknown>).answer(parsed, ctx);
+  const out = await (action as ReadAction<unknown>).answer(parsed, ctx, role);
   if (Array.isArray(out)) return { lines: out, offers: [] };
   if (analytics) return { lines: out.lines, offers: [] };
   // Un'offerta porta solo a un'azione del registro: un id sconosciuto non diventa un pulsante.

@@ -30,6 +30,8 @@ import { opusSeconds } from './audio';
 import { webQuestion } from './web-question';
 import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
+import { suggestStockPlan } from './handlers/production';
+import { stockRecovery } from './plan-guide';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
@@ -818,6 +820,18 @@ async function onText(turn: Turn, body: string): Promise<void> {
       : 'Non c\'è nessuna proposta in attesa di conferma.'));
     return;
   }
+  if (bare === 'scarta la proposta del piano') {
+    const proposals = open.filter(p => {
+      const frame = (p.payload as unknown as StoredPayload)?.frame;
+      return p.action_id === 'production.plan_set' && frame?.kind === 'plan' && frame.stockCount;
+    });
+    if (proposals.length === 1) {
+      await onButton(turn, `p:${proposals[0].id}:${proposals[0].revision}:cancel`);
+    } else turn.out.push(text(proposals.length
+      ? 'Hai più piani aperti. Scegli la proposta da annullare in Attività nell’app.'
+      : 'Non ci sono proposte dalle scorte da scartare.'));
+    return;
+  }
   if (CANCEL_WORDS.test(bare)) {
     if (open.length === 1) {
       await repo.transitionProposal(open[0].id, { status: 'open', revision: open[0].revision }, { status: 'cancelled' });
@@ -841,6 +855,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
       : `Ci sono più pratiche aperte con il numero ${resume[1]}: aprila dall'app (Magazzino › Ricevimenti).`));
     return;
   }
+  if (/^riprendi (?:il )?piano$/u.test(bare) && await resumeYieldPlan(turn)) return;
   if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
 
   // Un importo destinato a un cliente non risponde a una domanda sul magazzino
@@ -869,6 +884,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (!scenarioQuestion && await amendOpenReceiving(turn, open, body)) return;
   // «Il piano di domani, non oggi»: il giorno dell'ultimo piano, non una negazione da scartare (dal vivo, 11/12).
   if (!scenarioQuestion && await moveDay(turn, body)) return;
+  if (!scenarioQuestion && await followStockPlan(turn, open[0], body, bare)) return;
   if (turn.deps.claude?.textMode !== 'hybrid' && turn.deps.claude?.textMode !== 'haiku' && await aiText(turn, body, open)) return;
 
   // Risposta breve: vale solo per la proposta che aspetta un dato.
@@ -946,11 +962,21 @@ async function onText(turn: Turn, body: string): Promise<void> {
 // Una nuova operazione sulle ricette supera le domande precedenti anche se la frase è stata
 // riformulata. Una lettura lascia aperta la domanda. Le correzioni e le conferme hanno vita propria.
 async function presentRequest(turn: Turn, outcomes: Outcome[], open: repo.ProposalRow[]): Promise<void> {
+  const planDays = new Set(outcomes.flatMap(o => {
+    const frames = o.type === 'ask' ? [o.pending.frame] : o.type === 'write' ? [o.frame]
+      : o.type === 'choice' && o.options.every(opt => opt.frame.kind === 'plan') ? o.options.map(opt => opt.frame) : [];
+    return frames.flatMap(frame => frame.kind === 'plan' ? [frame.date] : []);
+  }));
   const newRecipe = outcomes.some(o => o.type === 'write' ? RECIPE_FRAMES.has(o.frame.kind)
     : o.type === 'ask' ? RECIPE_FRAMES.has(o.pending.frame.kind)
     : o.type === 'choice' && o.options.some(x => RECIPE_FRAMES.has(x.frame.kind)));
   const newCommercial = commercialTurn(outcomes) && outcomes.some(o => o.type === 'ask' || o.type === 'write');
   for (const old of open) {
+    const prior = (old.payload as unknown as StoredPayload)?.frame;
+    if (old.action_id === 'production.plan_set' && prior?.kind === 'plan' && prior.stockCount && planDays.has(prior.date)) {
+      await repo.transitionProposal(old.id, { status: 'open', revision: old.revision }, { status: 'superseded' });
+      continue;
+    }
     if (old.kind !== 'question') continue;
     const kind = (old.pending as StoredPending | null)?.frame?.kind;
     if ((newRecipe && kind && RECIPE_FRAMES.has(kind)) || (newCommercial && kind === 'commercial')) {
@@ -1686,8 +1712,73 @@ async function resumeDraft(turn: Turn, body: string): Promise<void> {
   await showPrepared(turn, draft, stored.frame ?? null, stored.notes ?? [], null, bound, target.request_key, prepared, preface);
 }
 
-/** Riepilogo di una scrittura: nasce dai valori `resolved` che andranno al servizio. */
+/** La resa può essere stata confermata dal sito. La richiesta resta nella
+ * chat di origine e non si riapre se nel frattempo è già nata una proposta. */
+async function resumeYieldPlan(turn: Turn): Promise<boolean> {
+  const since = new Date(turn.now.getTime() - PROPOSAL_TTL_MS).toISOString();
+  const [last] = await repo.recentProposals(turn.link.id, 'recipes.set_yield', since, 1);
+  if (!last || last.status !== 'applied' || last.user_id !== turn.link.user_id || last.organization_id !== turn.link.organization_id) return false;
+  const frame = (last.payload as unknown as StoredPayload).frame;
+  if (frame?.kind !== 'plan' || frame.date < turn.today || (turn.hintDay && turn.hintDay !== frame.date) ||
+      !frame.items.every(item => turn.catalog.recipes.some(r => r.id === item.recipeId))) return false;
+  const [newer] = await repo.recentProposals(turn.link.id, 'production.plan_set', last.created_at, 1);
+  if (newer) return false;
+  await present(turn, buildFrame(frame, turn.catalog, []), null);
+  return true;
+}
+
+/** Il seguito vale solo per la proposta più recente di questa persona nella stessa chat.
+ * Anche «crea il piano» ripresenta la selezione. Solo confirm può salvarla. */
+async function followStockPlan(turn: Turn, proposal: repo.ProposalRow | undefined, body: string, bare: string): Promise<boolean> {
+  if (!proposal || proposal.kind !== 'write' || proposal.action_id !== 'production.plan_set' || proposal.pending ||
+      proposal.user_id !== turn.link.user_id || proposal.organization_id !== turn.link.organization_id ||
+      proposal.link_id !== turn.link.id || turn.now.getTime() - Date.parse(proposal.created_at) > AI_CONTEXT_MS) return false;
+  const stored = proposal.payload as unknown as StoredPayload;
+  const frame = stored.frame;
+  if (frame?.kind !== 'plan' || !frame.stockCount || !stored.draft || frame.date < turn.today) return false;
+  if (turn.hintDay && turn.hintDay !== frame.date && !/\bpiano\b/u.test(bare)) return false;
+  if (/^(?:cambia (?:i )?prodotti|altri prodotti|cambia (?:le )?ricette|modifica (?:le )?quantita)$/u.test(bare)) {
+    await onButton(turn, `p:${proposal.id}:${proposal.revision}:${bare.startsWith('modifica') ? 'fix' : 'swap'}`);
+    return true;
+  }
+  if (!/\bpiano\b/u.test(bare)) return false;
+  const outcomes = interpret(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay ?? frame.date });
+  const [first] = outcomes;
+  if (outcomes.length !== 1 || first.type !== 'ask' || first.pending.field !== 'plan_start' ||
+      first.pending.frame.kind !== 'plan' || first.pending.frame.date !== frame.date) return false;
+  await propose(turn, stored.draft, frame, stored.notes, proposal.source_event_id, proposal);
+  return true;
+}
+
+/** Il riepilogo di una scrittura nasce dai valori `resolved` che andranno al servizio. */
 async function propose(turn: Turn, draft: Draft, frame: Frame | null, notes: string[], sourceEventId: string | null, replace: repo.ProposalRow | null): Promise<void> {
+  if (draft.actionId === 'production.plan_set' && frame?.kind === 'plan' && frame.stockCount && !frame.items.length) {
+    if (!ACTIONS.get(draft.actionId)?.roles.some(role => role === turn.role)) {
+      turn.out.push(text('Il tuo profilo è in sola lettura. Puoi chiedere «Mostrami il piano».'));
+      return;
+    }
+    const previous = (replace?.payload as unknown as StoredPayload | undefined)?.frame;
+    const avoidRecipeIds = previous?.kind === 'plan' ? previous.items.map(item => item.recipeId) : undefined;
+    try {
+      const selected = await suggestStockPlan({ planDate: frame.date, count: frame.stockCount, avoidRecipeIds });
+      if (!selected.items.length) {
+        const reason = selected.message ?? 'Controlla le scorte e le ricette.';
+        if (replace) turn.out.push(text(reason, 'Puoi ancora modificare le quantità nella proposta precedente.'));
+        else await askFrame(turn, stockRecovery(frame, reason), sourceEventId);
+        return;
+      }
+      const built = buildFrame({ ...frame, items: selected.items.map(item => ({
+        recipeId: item.recipeId, amount: item.batchCount, unit: 'batches' as const,
+      })) }, turn.catalog, notes);
+      if (built.type !== 'write') return askFrame(turn, built, sourceEventId);
+      draft = built.draft;
+      frame = built.frame;
+    } catch (error) {
+      logTechnical('riepilogo', draft.actionId, error);
+      turn.out.push(text('Non riesco a verificare le scorte in questo momento. Riprova tra poco.'));
+      return;
+    }
+  }
   // Una nuova foto dello stesso DDT o «riprendi DDT» deve conservare le rettifiche ancora da confermare.
   if (!replace && draft.actionId === PRACTICE) {
     const p = draft.payload as { receiptId: string; documentId?: string | null };
@@ -1740,6 +1831,11 @@ async function showPrepared(
       return;
     case 'blocked':
     case 'done':
+      if (result.kind === 'blocked' && frame?.kind === 'plan' && frame.stockCount && draft.actionId === 'production.plan_set') {
+        await retire();
+        await askFrame(turn, stockRecovery(frame, [preface, result.message].filter(Boolean).join('\n')), sourceEventId);
+        return;
+      }
       if (result.kind === 'done' && draft.actionId === 'inventory.count' && typeof draft.payload.ingredientProductId === 'string') {
         await repo.supersedeCounts(turn.link.user_id, turn.link.organization_id, draft.payload.ingredientProductId, turn.event.created_at);
       }
@@ -1826,7 +1922,8 @@ async function showPrepared(
         ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({
           proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
-          confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct',
+          confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct' && draft.actionId !== 'recipes.set_yield',
+          stockPlan: draft.actionId === 'production.plan_set' && frame?.kind === 'plan' && !!frame.stockCount,
           channel: turn.deps.channel ?? 'whatsapp', actionId: draft.actionId, hasSource: !!sourceEventId,
         }));
     }
@@ -2156,14 +2253,27 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'cancelled' });
       turn.out.push(text('Va bene, non faccio nulla.'));
       return;
+    case 'swap': {
+      const frame = stored.frame;
+      if (proposal.kind !== 'write' || pending || proposal.action_id !== 'production.plan_set' || !stored.draft ||
+          frame?.kind !== 'plan' || !frame.stockCount) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      await propose(turn, stored.draft, { ...frame, items: [] }, [], proposal.source_event_id, proposal);
+      return;
+    }
     case 'fix': {
-      if (proposal.kind !== 'write' || stored.frame?.kind === 'direct') { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      if (proposal.kind !== 'write' || proposal.action_id === 'recipes.set_yield' || stored.frame?.kind === 'direct') { turn.out.push(text('Questo pulsante non è valido.')); return; }
       // Nuova revisione: i pulsanti del riepilogo precedente smettono di valere.
       const options: StoredOption[] = (stored.sim?.fixOptions ?? []).map((o) => ({ label: o.label, value: o.value }));
       const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, {
         revision: proposal.revision + 1, pending: { field: 'amend', ...(options.length > 0 ? { options } : {}) } satisfies StoredPending,
       });
       if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
+      if (stored.frame?.kind === 'plan' && stored.frame.stockCount) {
+        const example = stored.frame.items[0]?.recipeId;
+        const name = turn.catalog.recipes.find(recipe => recipe.id === example)?.name;
+        turn.out.push(text(`Indica il prodotto e la nuova quantità${name ? `, ad esempio «2 dosi di ${name}»` : ''}. Tengo le altre righe e ricontrollo le scorte.`));
+        return;
+      }
       if (stored.sim) {
         turn.out.push(options.length > 0
           ? optionsMessage(proposal.id, bumped.revision, 'answer', stored.sim.fixPrompt, options.map((o) => o.label))
@@ -2253,6 +2363,22 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
     case 'taken': turn.out.push(statusReply(turn, settled.current)); return;
     case 'applied':
       turn.out.push(text(...settled.receipt.lines));
+      if (proposal.action_id === 'recipes.set_yield') {
+        const frame = (proposal.payload as unknown as StoredPayload).frame;
+        if (frame?.kind === 'plan') {
+          try {
+            turn.catalog = await loadCatalog();
+            if (frame.items.every(item => turn.catalog.recipes.some(r => r.id === item.recipeId))) {
+              await presentBuilt(turn, buildFrame(frame, turn.catalog, []), null);
+              return;
+            }
+          } catch (error) {
+            logTechnical('riepilogo', proposal.action_id, error);
+          }
+          turn.out.push(text('Resa salvata. Il piano è ancora da preparare. Scrivimi di nuovo i prodotti e le quantità.'));
+        }
+        return;
+      }
       // Il seguito dichiarato dall'azione: una consultazione con i suoi pulsanti, oppure (pratica del DDT, 100)
       // il passo successivo della stessa pratica, riletto dal gestionale: un'altra anteprima, un'altra conferma.
       if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {

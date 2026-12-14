@@ -77,7 +77,7 @@ export interface IngredientItem {
 
 export type Frame =
   | CommercialFrame
-  | { kind: 'plan'; date: string; items: RecipeItem[] }
+  | { kind: 'plan'; date: string; items: RecipeItem[]; stockCount?: number }
   | { kind: 'produced'; items: RecipeItem[] }
   | { kind: 'preparation'; recipeId: string | null; doses: number | null; actual: number | null; unit: UnitOfMeasure | null }
   | { kind: 'order'; supplierId: string | null; lines: IngredientItem[]; expectedDate: string | null }
@@ -116,6 +116,7 @@ export type Frame =
 
 export interface RecipeDraft {
   name: string;
+  piecesPerBatch?: number | null;
   basePortions: number | null;
   notes: string | null;
   ingredients: { name: string; quantity: number | null; unit: UnitOfMeasure | null; productId: string | null; rawText: string }[];
@@ -192,6 +193,15 @@ function askRecipeItem(frame: Frame, index: number, item: RecipeItem, recipe: Re
         ? `Intendevi ${amountWord} pezzi o ${amountWord} dosi di ${recipe.name}?`
         : `Non ho sentito l'unità: ${amountWord} dosi di ${recipe.name}?`,
       pending: { field: 'recipe_unit', frame, index, options },
+    };
+  }
+  if (frame.kind === 'plan' && why === 'batches' && (item.unit === 'pieces' || item.unit === null)
+      && recipe.piecesPerBatch === null && !recipe.preparation) {
+    const ask = item.planChange === 'add' ? `Quante dosi di ${recipe.name} vuoi aggiungere al piano?` : `${recipe.name}, quante dosi?`;
+    return {
+      type: 'ask', notes,
+      question: `${ask} Per calcolarle mi servono i pezzi per dose. Puoi rispondere, per esempio, «12 pezzi per dose». Ti chiederò conferma prima di salvarli nella ricetta.`,
+      pending: { field: 'recipe_batches', frame, index, options: doseOptions(frame, item.amount, null) },
     };
   }
   if (frame.kind === 'plan' && item.planChange === 'add') {
@@ -283,7 +293,9 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
         });
       }
       return frame.kind === 'plan'
-        ? { type: 'write', frame, notes, draft: { actionId: 'production.plan_set', payload: { planDate: frame.date, items } } }
+        ? { type: 'write', frame, notes, draft: { actionId: 'production.plan_set', payload: {
+          planDate: frame.date, items, ...(frame.stockCount ? { stockCount: frame.stockCount } : {}),
+        } } }
         : { type: 'write', frame, notes, draft: { actionId: 'production.quick_produce', payload: { items } } };
     }
     case 'order': {
@@ -506,9 +518,12 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           };
         }
       }
+      if (first.piecesPerBatch === null) {
+        return { type: 'ask', notes, question: `Per «${first.name}» la resa è incerta. Quanti pezzi ottieni da una dose?`, pending: { field: 'recipe_output_pieces', frame } };
+      }
       if (first.basePortions === null) {
-        // La resa non si deduce da ricette simili.
-        return { type: 'ask', notes, question: `Quante porzioni rende «${first.name}»? Nella fonte la resa non c'è.`, pending: { field: 'recipe_portions', frame } };
+        const known = first.piecesPerBatch ? `Ho letto ${first.piecesPerBatch} pezzi per dose. ` : '';
+        return { type: 'ask', notes, question: `${known}Quante porzioni rende «${first.name}»?`, pending: { field: 'recipe_portions', frame } };
       }
       return {
         type: 'write', frame, notes,
@@ -516,6 +531,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           actionId: 'recipes.import',
           payload: {
             name: first.name, basePortions: first.basePortions, notes: first.notes,
+            ...(first.piecesPerBatch !== undefined ? { piecesPerBatch: first.piecesPerBatch } : {}),
             ingredients: first.ingredients.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, productId: l.productId })),
           },
         },

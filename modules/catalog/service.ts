@@ -5,7 +5,7 @@
 // =============================================================================
 
 import { requireOrgId, requireSession } from '@/modules/identity/service';
-import { getErrorMessage, NotFoundError, BusinessRuleError } from '@/lib/errors';
+import { getErrorMessage, NotFoundError, BusinessRuleError, AuthError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { isUnitConvertible } from '@/lib/units';
 import { withSupplierChannel, type SupplierChannelInfo } from '@/lib/supplier-channel';
@@ -24,6 +24,7 @@ import {
   updateIngredientSchema,
   assignSupplierBulkSchema,
   createRecipeSchema,
+  completeRecipeYieldSchema,
   updateRecipeSchema,
   completeRecipeCostSchema,
   recordPriceSchema,
@@ -243,6 +244,19 @@ async function assertIngredientUnitsConvertible(
       `Unità non compatibile con il magazzino per: ${bad.join('; ')}. ` +
         `Usa la stessa grandezza del prodotto (peso, volume o pezzi): g/kg per i pesi, ml/l per i liquidi.`,
     );
+  }
+}
+
+export async function getRecipeYield(recipeId: string) {
+  return repo.getRecipeYield(await requireOrgId(), z.string().uuid().parse(recipeId));
+}
+
+export async function completeRecipeYield(raw: unknown): Promise<void> {
+  const { organizationId, role } = await requireSession();
+  if (role !== 'owner' && role !== 'baker') throw new AuthError('Non puoi modificare questa ricetta.');
+  const input = completeRecipeYieldSchema.parse(raw);
+  if (!await repo.completeRecipeYield(organizationId, input)) {
+    throw new BusinessRuleError('La ricetta è cambiata. Controlla la resa prima di riprovare.');
   }
 }
 

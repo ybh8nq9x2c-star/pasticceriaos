@@ -415,19 +415,6 @@
       ]
     },
     {
-      "file": "22-consultazioni-trasversali.itest.ts",
-      "test": "6 · consegna accesso tolto dopo la lettura e prima della consegna: parte solo l'avviso",
-      "class": "equivalente",
-      "reason": "Fallisce solo sul testo dell'avviso («Questa chat…» invece di «Questo numero…»). Il comportamento è provato dal pannello.",
-      "equivalents": [
-        {
-          "file": "42-agente-web.itest.ts",
-          "test": "equivalenti sul sito dei collaudi del canale che dipendono dal trasporto rimosso mentre la foto è in lettura: ciò che è stato letto non entra nella conversazione, nemmeno dopo il rientro (18·13)",
-          "asserts": "permessi e recupero: rimossa durante la lettura → la risposta salvata non contiene il testo letto, 0 proposte aperte, collegamento web chiuso, pannello non apribile; riammessa, la conversazione è vuota"
-        }
-      ]
-    },
-    {
       "file": "24-bozza-app-telegram.itest.ts",
       "test": "scadenza, cambio di ruolo, collegamento revocato collegamento revocato: la proposta legata alla chat si chiude, la bozza dell'app resta e si salva dall'app",
       "class": "equivalente",

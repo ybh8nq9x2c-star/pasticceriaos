@@ -171,7 +171,12 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
 
   const settled = await settleProposal(proposal, role, contextFor);
   switch (settled.outcome) {
-    case 'applied': return { outcome: 'applied', lines: settled.receipt.lines };
+    case 'applied': {
+      const resume = proposal.action_id === 'recipes.set_yield' && (proposal.payload as unknown as StoredPayload).frame?.kind === 'plan';
+      return { outcome: 'applied', lines: resume
+        ? [...settled.receipt.lines, 'Per rivedere le dosi prima di salvare il piano, scrivi «Riprendi piano» nella chat di partenza.']
+        : settled.receipt.lines };
+    }
     case 'taken': return settled.current?.status === 'applying'
       ? { outcome: 'pending', message: CLOSED.applying! }
       : { outcome: 'closed', message: closedMessage(settled.current) };

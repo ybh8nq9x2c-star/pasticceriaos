@@ -6,6 +6,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { piecesPerBatchSchema } from '@/modules/catalog/schemas';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 
@@ -24,6 +25,7 @@ const importIngredientSchema = z
   });
 
 const importRecipeSchema = z.object({
+  piecesPerBatch: piecesPerBatchSchema.optional(),
   name: z.string().trim().min(1, 'Il nome è obbligatorio').max(200),
   basePortions: z.coerce
     .number()

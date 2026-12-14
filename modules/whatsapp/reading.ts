@@ -764,7 +764,7 @@ const SENTINEL = 987654321;
 export function readRecipes(text: string, catalog: Catalog): RecipeDraft[] {
   // Una riga con una dose illeggibile deve restare una riga ingrediente con la dose aperta.
   const prepared = text.split(/\r?\n/u).map((line) => {
-    if (!HAS_HOLE.test(line)) return line;
+    if (!HAS_HOLE.test(line) || /^\s*(?:resa\b.*\b(?:pezz[oi]|pz)\b|(?:pezz[oi]|pz)\s+per\s+dose\b)/iu.test(line)) return line;
     const name = line.replace(HOLE, ' ').replace(/\b\d+(?:[.,]\d+)?\b/gu, ' ').replace(/\b(?:kg|gr|g|lt|l|ml|pz)\b/giu, ' ').replace(/^[\s\-•*]+/u, '').replace(/\s{2,}/gu, ' ').trim();
     return name.length >= 2 ? `${SENTINEL} g ${name}` : line;
   }).join('\n')
@@ -774,8 +774,9 @@ export function readRecipes(text: string, catalog: Catalog): RecipeDraft[] {
     // restava nelle note e la ricetta nasceva come «Ricetta 1».
     .replace(/^\s*ricett[ae]\s*:?[ \t]*\r?\n/iu, '');
 
-  return parseText(prepared).map((recipe) => ({
+  return parseText(prepared, { separatePieces: true }).map((recipe) => ({
     name: recipe.name,
+    ...(recipe.piecesPerBatch !== undefined ? { piecesPerBatch: recipe.piecesPerBatch } : {}),
     basePortions: recipe.basePortions,
     notes: recipe.notes,
     ingredients: recipe.ingredients.map((line) => {

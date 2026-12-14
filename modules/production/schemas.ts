@@ -118,6 +118,17 @@ export const recipeCoverageSchema = z.object({
 }).strict();
 export type RecipeCoverageInput = z.infer<typeof recipeCoverageSchema>;
 
+export const suggestStockPlanSchema = z.object({
+  planDate: z.string().date(),
+  count: z.number().int().min(1).max(40),
+  avoidRecipeIds: z.array(z.string().uuid()).max(40).optional(),
+}).strict();
+export const checkStockPlanSchema = z.object({
+  planDate: z.string().date(),
+  items: z.array(z.object({ recipeId: z.string().uuid(), batchCount: doses }).strict()).min(1).max(40),
+}).strict();
+export type StockPlanInput = z.infer<typeof suggestStockPlanSchema> | z.infer<typeof checkStockPlanSchema>;
+
 /** Simulazione del piano di un giorno: il giorno e le ricette chieste (le righe della bozza si aggiungono da sole). */
 /** «Ho coperto i ritiri di domani mattina?»: giorno, ultima fascia compresa (null = tutto il giorno), ricette. */
 export const pickupCoverageSchema = z.object({

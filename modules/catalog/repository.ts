@@ -10,7 +10,7 @@ import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
 import type { IngredientPriceSource, OrgRole, UnitOfMeasure } from '@/lib/database.types';
-import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput } from './schemas';
+import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput, CompleteRecipeYieldInput } from './schemas';
 
 // ---------------------------------------------------------------------------
 // Suppliers
@@ -238,6 +238,32 @@ export async function getRecipeById(id: string): Promise<Recipe> {
   if (error) throw mapSupabaseError(error);
   if (!data) throw new NotFoundError('Ricetta');
   return toRecipe(data);
+}
+
+export async function getRecipeYield(orgId: string, recipeId: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.from('recipes')
+    .select('name, base_portions, yield_quantity, yield_unit, updated_at, preparations(product_id)')
+    .eq('organization_id', orgId).eq('id', recipeId).eq('is_active', true).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  if (!data) throw new NotFoundError('Ricetta');
+  return {
+    name: data.name, basePortions: data.base_portions, updatedAt: data.updated_at,
+    quantity: data.yield_quantity, unit: data.yield_unit, preparation: !!data.preparations,
+  };
+}
+
+// La verifica della versione e della resa mancante fa parte dello stesso UPDATE.
+export async function completeRecipeYield(orgId: string, input: CompleteRecipeYieldInput) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.from('recipes')
+    .update({ yield_quantity: input.piecesPerBatch })
+    .eq('organization_id', orgId).eq('id', input.recipeId).eq('is_active', true)
+    .eq('name', input.name).eq('updated_at', input.updatedAt)
+    .is('yield_quantity', null).eq('yield_unit', 'pz')
+    .select('yield_quantity').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data?.yield_quantity === input.piecesPerBatch;
 }
 
 export async function insertRecipe(orgId: string, input: CreateRecipeInput): Promise<Recipe> {

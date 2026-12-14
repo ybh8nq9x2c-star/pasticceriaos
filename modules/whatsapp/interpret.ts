@@ -20,7 +20,10 @@ import {
 } from './language';
 import { correctedAllergy, laboratoryIntent, preparationReply } from './laboratory';
 import { scenarioRequest } from './scenario';
+import { planReply, planRequest } from './plan-guide';
+import { planNameChoice } from './plan-names';
 import { commercialIntent, commercialReply } from './commercial';
+import { importYieldReply, isYieldWrite, yieldCommand, yieldForPlan } from './recipe-yield';
 import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
@@ -273,6 +276,10 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
     const own = strangers.find((s) => (q.end <= s.start && onlyGlue(tokens, q.end, s.start)) || (q.start >= s.end && onlyGlue(tokens, s.end, q.start)));
     if (own) { own.start = Math.min(own.start, q.start); own.end = Math.max(own.end, q.end); taken.add(q); continue; }
     const explicit = q.unit?.kind === 'stock' || q.unit?.kind === 'container';
+    // «Piano di oggi, 3 pezzi di brioche»: conserva la quantità per il
+    // chiarimento sul nome. Magazzino ed elenchi misti restano invariati.
+    if (q.unit?.unit === 'pz' && quantities.length === 1 && named.length === 0 &&
+        tokens.some(token => token.norm === 'piano') && !PRODUCED_VERB.test(words(tokens))) continue;
     const bare = !q.unit && !q.unitHole && Number.isInteger(q.amount) && named.length > 0;
     if (!explicit && !bare) continue;
     let after = q.end;
@@ -1287,6 +1294,8 @@ function interpretClause(clause: Clause, ctx: InterpretContext): Outcome[] {
   }
   const skip = notAnOperation(clause);
   if (skip) return [skip];
+  const plan = planRequest(clause, planDay(clause.dates[0] ?? null, ctx), ctx);
+  if (plan) return [plan];
   const odd = qualifierQuestion(clause);
   if (odd) return [odd];
   const follow = !!ctx.previous && (ctx.previous.asked || FOLLOW_LEAD.test(clause.text)) && elliptical(clause) && !clause.quantities.length;
@@ -1866,6 +1875,10 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     });
     if (picked) return picked;
   }
+  if (!producedVerb && /\b(?:piano|in produzione|facciamo|faremo|produciamo|prepariamo|da fare|pianific\w*|faccio|preparo)\b/u.test(t)) {
+    const choice = planNameChoice(clause, ctx, planDay(future, ctx), add, notes);
+    if (choice) return add && PLAN_TOTAL.test(t) ? explain(ASK_PLAN_AMOUNT) : choice;
+  }
   if (/\b(?:piano|produzione|facciamo|in forno|da fare|in programma)\b/u.test(t) && (clause.question || /\b(?:mostra\w*|fammi vedere|dimmi|vedere)\b/u.test(t) || clause.recipes.length === 0)) {
     return read('production.plan_view', { date: planDay(future, ctx) });
   }
@@ -1908,7 +1921,7 @@ function merge(outcomes: Outcome[], ctx: InterpretContext): Outcome[] {
   for (const o of outcomes) {
     if (o.type === 'write') {
       const same = out.find((p): p is Extract<Outcome, { type: 'write' }> => p.type === 'write' && p.frame.kind === o.frame.kind && (
-        (p.frame.kind === 'plan' && o.frame.kind === 'plan' && p.frame.date === o.frame.date) ||
+        (p.frame.kind === 'plan' && o.frame.kind === 'plan' && !p.frame.stockCount && !o.frame.stockCount && p.frame.date === o.frame.date) ||
         (p.frame.kind === 'order' && o.frame.kind === 'order' && p.frame.supplierId === o.frame.supplierId) ||
         (p.frame.kind === 'sale' && o.frame.kind === 'sale')));
       if (same) {
@@ -2081,6 +2094,8 @@ function reportedCommand(text: string, ctx: InterpretContext): Outcome[] | null 
 }
 
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  const yieldRequest = yieldCommand(text, ctx.catalog);
+  if (yieldRequest) return [yieldRequest];
   return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? interpretWhole(text, ctx);
 }
 
@@ -2216,6 +2231,7 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
     const c = byClause[i].clause;
     if (frame?.kind === 'check' || asksWhetherDone(c) || (o.type === 'choice' && o.options.every(opt => opt.frame.kind === 'check'))) return o;
     const request = /^(?:puoi|potresti) (?:mettere|aggiungere|segnare|prenotare|registrare|ordinare)\b/u.test(c.text)
+      || (frame?.kind === 'plan' && !frame.items.length && /^(?:(?:oggi|domani) )?(?:(?:puoi|potresti) (?:creare|preparare|fare|proporre)|mi (?:crei|prepari|proponi)|crea(?:mi)?|prepara(?:mi)?|fammi|proponi(?:mi)?)\b/u.test(c.text))
       || /:\s*(?:annulla|invia|registra|prenota)\b/iu.test(c.said);
     if (veto || NO_CHANGE.test(c.text) || (c.question && !request) || /\b(?:simula\w*|ipotizza\w*|cosa succede|senza salvare)\b/u.test(c.text)) {
       if (/\b(?:se (?:aggiung\w*|facci\w*|togli\w*|anticip\w*|spost\w*|riesc\w*)|simula\w*)\b/u.test(c.text)) {
@@ -2241,11 +2257,14 @@ const RECEIPT_QUESTION = /\bcome (?:lo |la |li |le )?(?:carico|registro la conse
  * quando il modello non risponde o suggerisce un'operazione differente. */
 export function preserveOriginal(text: string, outcomes: readonly Outcome[]): boolean {
   const t = fold(text).replace(/[^\p{L}\d]+/gu, ' ');
+  if (isYieldWrite(outcomes) || /\b(?:resa\b.*\d|(?:pezz[oi]|pz) per dose)\b/u.test(t)) return true;
   if (NOTIFY_TEAM.test(t.trim()) || SHIFT_TASKS.test(t.trim()) || /\b(?:sposta|anticipa|posticipa) (?:la prenotazione|il ritiro)\b/u.test(t)
       || outcomes.some(o => o.type === 'read' && (o.draft.actionId === 'bookings.coverage' || o.draft.payload.cutoff))
       || OVEN_SEQUENCE.test(t) || (/\b(?:ritir[oi]|prenotazion[ei])\b/u.test(t) && /\b(?:prima delle|prima di|entro|fino alle?)\b/u.test(t))) return true;
   // Un riassunto del modello che omette «in più» cambierebbe l'aggiunta in una sostituzione.
-  const explicitPlan = (frame: Frame) => frame.kind === 'plan' && (frame.items.some(item => item.planChange) ||
+  if (outcomes.some(o => (o.type === 'choice' && o.options.length > 0 && o.options.every(opt => opt.frame.kind === 'plan')) ||
+      (o.type === 'unknown' && o.unknownProduct && /\bpiano\b/u.test(t)))) return true;
+  const explicitPlan = (frame: Frame) => frame.kind === 'plan' && (frame.stockCount || !frame.items.length || /\bpiano\b/u.test(t) || frame.items.some(item => item.planChange) ||
     PLAN_TOTAL.test(t) || (frame.items.length > 1 && frame.items.every(item => item.unit === 'batches')));
   if (outcomes.some(o => (o.type === 'unknown' && o.said === ASK_PLAN_AMOUNT) ||
       (o.type === 'write' && explicitPlan(o.frame)) || (o.type === 'ask' && explicitPlan(o.pending.frame)) ||
@@ -2374,6 +2393,12 @@ function separateRequest(frame: Frame, reply: string, ctx: InterpretContext): bo
 }
 
 export function answerPending(pending: Pending, reply: string, ctx: InterpretContext): Outcome | null {
+  if (pending.field === 'plan_retry' && pending.frame.kind === 'plan' && pending.frame.items.length &&
+      /\bdos[ei]\b/iu.test(reply) && !/\b(?:piano|vendut\w*|sfornat\w*|arrivat\w*|non|se)\b|[?]/iu.test(reply)) {
+    const changed = amendFrame(pending.frame, reply, ctx);
+    if (changed?.type === 'write') return changed;
+  }
+  if (pending.field.startsWith('plan_')) return planReply(pending, reply, ctx, interpret);
   if (pending.frame.kind === 'commercial') return commercialReply(pending, reply, ctx);
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   const tokens = tokenize(reply, buildVocabulary(names));
@@ -2384,6 +2409,10 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     ? [...dates, ...findMentions(tokens, ctx.catalog.ingredients).mentions] : dates));
   const first = quantities[0] ?? null;
   const frame = structuredClone(pending.frame) as Frame;
+  if (pending.field === 'recipe_batches') {
+    const yieldProposal = yieldForPlan(frame, pending.index ?? 0, reply, ctx.catalog);
+    if (yieldProposal) return yieldProposal;
+  }
   if (frame.kind === 'preparation') return preparationReply(frame, analyse(tokens, ctx), ctx, pending.field);
   const rebuild = (f: Frame): Outcome => buildFrame(f, ctx.catalog, []);
   const recipeItems = (f: Frame): RecipeItem[] | null =>
@@ -2663,9 +2692,9 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
       line.unit = first.unit.unit!;
       return rebuild(frame);
     }
+    case 'recipe_output_pieces':
     case 'recipe_portions': {
-      if (frame.kind !== 'recipe' || !first || !Number.isInteger(first.amount) || first.amount <= 0) return null;
-      frame.recipes[0].basePortions = first.amount;
+      if (frame.kind !== 'recipe' || !importYieldReply(frame.recipes[0], pending.field, reply)) return null;
       return rebuild(frame);
     }
     case 'recipe_name': {

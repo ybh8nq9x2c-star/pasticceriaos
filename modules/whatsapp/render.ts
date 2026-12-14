@@ -9,7 +9,7 @@ import { needsOriginalFile, siteLink } from './site-link';
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
 export function parseButtonId(id: string): { proposalId: string; revision: number; verb: string; index: number | null } | null {
-  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|cancel|choice|answer|calc|open|fit)(?::(\d{1,2}))?$/u.exec(id);
+  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit)(?::(\d{1,2}))?$/u.exec(id);
   if (!m) return null;
   return { proposalId: m[1], revision: Number(m[2]), verb: m[3], index: m[4] === undefined ? null : Number(m[4]) };
 }
@@ -20,7 +20,7 @@ export function summaryText(title: string, lines: readonly string[], notes: read
 
 export function proposalMessage(args: {
   proposalId: string; revision: number; title: string; lines: readonly string[]; notes?: readonly string[]; confirmLabel: string; canFix: boolean;
-  channel?: ChannelName; actionId?: string; hasSource?: boolean;
+  channel?: ChannelName; actionId?: string; hasSource?: boolean; stockPlan?: boolean;
 }): OutMessage {
   // «Annulla» come seconda scelta è ambiguo quando la conferma è già un annullamento.
   const cancel = /^annulla/iu.test(args.confirmLabel) ? 'Lascia stare' : 'Annulla';
@@ -34,8 +34,12 @@ export function proposalMessage(args: {
     : url ? `Apri lo stesso riepilogo nell’app · ${url}` : null;
   return {
     type: 'buttons',
-    body: [summaryText(args.title, args.lines, args.notes), handoff].filter(Boolean).join('\n'),
-    buttons: [
+    body: [summaryText(args.title, args.lines, args.notes), args.stockPlan ? 'Per annullare scrivi «Scarta la proposta del piano».' : null, handoff].filter(Boolean).join('\n'),
+    buttons: args.stockPlan ? [
+      { id: buttonId(args.proposalId, args.revision, 'confirm'), title: args.confirmLabel },
+      { id: buttonId(args.proposalId, args.revision, 'swap'), title: 'Cambia prodotti' },
+      { id: buttonId(args.proposalId, args.revision, 'fix'), title: 'Modifica quantità' },
+    ] : [
       { id: buttonId(args.proposalId, args.revision, 'confirm'), title: args.confirmLabel },
       ...(args.canFix ? [{ id: buttonId(args.proposalId, args.revision, 'fix'), title: 'Correggi' }] : []),
       { id: buttonId(args.proposalId, args.revision, 'cancel'), title: cancel },

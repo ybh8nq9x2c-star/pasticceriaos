@@ -35,6 +35,8 @@ export interface ParsedIngredientLine {
 /** Una ricetta candidata estratta dall'input. */
 export interface ParsedRecipe {
   name: string;
+  /** Solo su richiesta del canale. null richiede di chiarire la dichiarazione. */
+  piecesPerBatch?: number | null;
   /** Porzioni/resa se chiaramente presenti, altrimenti null (default in UI). */
   basePortions: number | null;
   category: string | null;

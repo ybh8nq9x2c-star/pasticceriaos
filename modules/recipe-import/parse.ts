@@ -6,6 +6,7 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { declaredPortions, readYieldLine } from './physical-yield';
 import type {
   ParsedIngredientLine,
   ParsedRecipe,
@@ -242,7 +243,7 @@ function ingredientFromPiece(piece: string): ParsedIngredientLine {
  * ingrediente è una ricetta; il titolo è la prima riga non-ingrediente (non
  * header) del blocco, oppure un titolo isolato nel blocco precedente.
  */
-export function parseText(input: string): ParsedRecipe[] {
+export function parseText(input: string, options: { separatePieces?: boolean } = {}): ParsedRecipe[] {
   const lines = input.replace(/\r\n?/g, '\n').split('\n');
   const blocks: string[][] = [];
   let cur: string[] = [];
@@ -254,12 +255,28 @@ export function parseText(input: string): ParsedRecipe[] {
   if (cur.length) blocks.push(cur);
 
   const recipes: ParsedRecipe[] = [];
+  const readPortions = options.separatePieces ? declaredPortions : parsePortions;
   let pendingTitle: string | null = null;
+  let pendingPortions: number | null = null;
+  let pendingPieces: number | null | undefined;
 
   for (const block of blocks) {
     const ingredients: ParsedIngredientLine[] = [];
     const nonIngredient: string[] = [];
-    for (const raw of block) {
+    for (const original of block) {
+      const firstLine = !pendingTitle && !nonIngredient.length && !ingredients.length;
+      const declaration = options.separatePieces ? readYieldLine(original, firstLine) : null;
+      if (declaration) {
+        pendingPieces = pendingPieces === undefined || pendingPieces === declaration.piecesPerBatch
+          ? declaration.piecesPerBatch : null;
+        if (!declaration.rest) continue;
+      }
+      const raw = declaration?.rest ?? original;
+      if (options.separatePieces && /^(?:resa\s*[:=]?\s*\d+|(?:porzion[ei]|person[ae])\s*[:=]\s*\d+|(?:resa\s*[:=]?\s*)?\d+\s+(?:porzion[ei]|person[ae]))$/iu.test(raw.trim())) {
+        // Il parser degli ingredienti leggerebbe «10 porzioni» come dieci unità di un ingrediente.
+        pendingPortions ??= declaredPortions(raw.trim());
+        continue;
+      }
       // Una riga può essere un BLOB su una sola linea (es. "500 g burro | 6 uova").
       // La esplodiamo SOLO se almeno un pezzo è un ingrediente riconoscibile: così
       // un titolo/istruzione che contiene per caso un separatore non viene spezzato.
@@ -277,14 +294,15 @@ export function parseText(input: string): ParsedRecipe[] {
       // Blocco senza ingredienti: se è corto, è probabilmente il titolo del
       // blocco successivo (titolo separato dagli ingredienti da una riga vuota).
       const first = nonIngredient.find((l) => l);
-      if (block.length <= 2 && first) pendingTitle = cleanTitle(first);
+      if (block.length <= 2 && first) pendingTitle = options.separatePieces ? first : cleanTitle(first);
       continue;
     }
 
     // Porzioni: primo match tra le righe non-ingrediente.
-    let portions: number | null = null;
+    let portions: number | null = pendingPortions ?? (options.separatePieces && pendingTitle ? readPortions(pendingTitle) : null);
     for (const l of nonIngredient) {
-      const p = parsePortions(l);
+      if (portions !== null) break;
+      const p = readPortions(l);
       if (p !== null) {
         portions = p;
         break;
@@ -296,15 +314,16 @@ export function parseText(input: string): ParsedRecipe[] {
     let name: string;
     let noteLines: string[];
     if (pendingTitle) {
-      name = pendingTitle;
+      name = options.separatePieces ? cleanTitle(pendingTitle) : pendingTitle;
       noteLines = titleCandidates;
     } else {
       name = titleCandidates.length ? cleanTitle(titleCandidates[0]) : '';
       noteLines = titleCandidates.slice(1);
     }
     pendingTitle = null;
+    pendingPortions = null;
     // Le note non devono ripetere la dichiarazione di resa.
-    noteLines = noteLines.filter((l) => parsePortions(l) === null);
+    noteLines = noteLines.filter((l) => readPortions(l) === null);
 
     const warnings: string[] = [];
     if (!name) {
@@ -316,12 +335,14 @@ export function parseText(input: string): ParsedRecipe[] {
 
     recipes.push({
       name,
+      ...(pendingPieces !== undefined ? { piecesPerBatch: pendingPieces } : {}),
       basePortions: portions,
       category: null,
       notes: noteLines.length ? noteLines.join(' · ') : null,
       ingredients,
       warnings,
     });
+    pendingPieces = undefined;
   }
 
   return recipes;

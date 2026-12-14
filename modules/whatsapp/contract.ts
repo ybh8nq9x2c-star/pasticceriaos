@@ -152,7 +152,7 @@ export interface ReadAnswer {
 
 export interface ReadAction<P> extends ActionBase<P> {
   kind: 'read';
-  answer(payload: P, ctx: ActionContext): Promise<string[] | ReadAnswer>;
+  answer(payload: P, ctx: ActionContext, role?: string): Promise<string[] | ReadAnswer>;
 }
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any

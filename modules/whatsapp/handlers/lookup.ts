@@ -39,19 +39,23 @@ export const recipeView: ReadAction<{ recipeId?: string }> = {
   effects: 'Nessuno: legge una ricetta (porzioni e ingredienti per una dose) oppure l\'elenco delle ricette attive.',
   service: 'catalog.getRecipe / catalog.listRecipes',
   schema: z.object({ recipeId: uuid.optional() }).strict(),
-  async answer({ recipeId }) {
+  async answer({ recipeId }, ctx) {
     if (!recipeId) {
       const all = await catalog.listRecipes(true);
       if (all.length === 0) return ['Non ci sono ricette attive nel gestionale. Si creano dal sito, in Ricette, oppure mandandomele qui.'];
       return [
         `Ricette attive (${all.length}):`,
-        ...all.slice(0, MAX_RECIPES).map((r) => `• ${r.name} · ${formatQty(r.basePortions)} porzioni per dose`),
+        ...all.slice(0, MAX_RECIPES).map((r) => `• ${r.name} · ${formatQty(r.basePortions)} porzioni per dose${r.piecesPerBatch ? ` · ${r.piecesPerBatch} ${r.piecesPerBatch === 1 ? 'pezzo' : 'pezzi'}` : ''}`),
         ...(all.length > MAX_RECIPES ? [`…e altre ${all.length - MAX_RECIPES}: l'elenco completo è sul sito, in Ricette.`] : []),
       ];
     }
     const recipe = await orNull(catalog.getRecipe(recipeId));
     if (!recipe) return ['Non trovo questa ricetta nella tua pasticceria.'];
-    const head = `${recipe.name}${recipe.isActive ? '' : ' (non attiva)'}: ${formatQty(recipe.basePortions)} porzioni per dose.`;
+    const ref = ctx.catalog.recipes.find(r => r.id === recipeId);
+    const output = ref?.piecesPerBatch
+      ? ` ${ref.piecesPerBatch} ${ref.piecesPerBatch === 1 ? 'pezzo' : 'pezzi'} per dose.`
+      : ref && !ref.preparation ? ' Pezzi per dose da definire.' : '';
+    const head = `${recipe.name}${recipe.isActive ? '' : ' (non attiva)'}: ${formatQty(recipe.basePortions)} porzioni per dose.${output}`;
     if (recipe.ingredients.length === 0) return [head, `Non ha ingredienti registrati: si completa dal sito, in ${where(`/recipes/${recipe.id}/edit`, `Ricette › ${recipe.name} › Modifica`)}.`];
     return [
       head,

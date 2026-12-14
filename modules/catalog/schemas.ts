@@ -78,7 +78,18 @@ const recipeLinesSchema = z.array(recipeIngredientLineSchema)
   .refine((lines) => new Set(lines.map((line) => line.ingredientProductId.toLowerCase())).size === lines.length,
     'Lo stesso ingrediente compare più volte. Somma le quantità in una sola riga.');
 
+export const piecesPerBatchSchema = z.number().int().positive().max(100_000);
+
+export const completeRecipeYieldSchema = z.object({
+  recipeId: z.string().uuid(),
+  name: z.string().min(1).max(200),
+  updatedAt: z.string().datetime({ offset: true }),
+  piecesPerBatch: piecesPerBatchSchema,
+}).strict();
+export type CompleteRecipeYieldInput = z.infer<typeof completeRecipeYieldSchema>;
+
 export const createRecipeSchema = z.object({
+  piecesPerBatch: piecesPerBatchSchema.optional(),
   name: z.string().trim().min(1, 'Il nome è obbligatorio').max(200),
   category: z.string().trim().max(100).optional().or(z.literal('')),
   emoji: z.string().trim().max(10).optional().or(z.literal('')),
@@ -102,7 +113,7 @@ export const createRecipeSchema = z.object({
   ingredients: recipeLinesSchema,
 });
 
-export const updateRecipeSchema = createRecipeSchema.omit({ ingredients: true }).partial().extend({
+export const updateRecipeSchema = createRecipeSchema.omit({ ingredients: true, piecesPerBatch: true }).partial().extend({
   ingredients: recipeLinesSchema.optional(),
   isActive: z.boolean().optional(),
 });

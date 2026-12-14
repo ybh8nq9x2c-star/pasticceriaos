@@ -51,7 +51,7 @@ export async function listBases(org: string) {
 
 export async function availableBases(org: string) {
   const db = await createClient<Database>();
-  const result = await readAllPages((start, end) => db.from('v_preparations').select('product_id,available')
+  const result = await readAllPages((start, end) => db.from('v_preparations').select('recipe_id,product_id,available')
     .eq('organization_id', org).order('product_id').range(start, end));
   if (result.error) throw mapSupabaseError(result.error);
   return result.data;

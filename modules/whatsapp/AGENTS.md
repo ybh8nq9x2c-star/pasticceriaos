@@ -700,6 +700,22 @@ ogni id ripreso deve stare nel catalogo di adesso. Il risultato è sempre una nu
 ellittica riceve «scrivimela per intero», non una proposta. Le proposte aperte che aspettano un dato hanno la
 precedenza (`answer` viene prima dell'interprete). Nessuna migrazione: `transcript` è la colonna jsonb che c'era.
 
+## Piano dalle scorte e pezzi per dose
+
+`plan-guide.ts` distingue la richiesta di preparare un piano dalla consultazione.
+Il numero di prodotti diversi resta nel quadro `plan.stockCount`. La prima proposta
+usa una dose per ricetta. `production.suggestStockPlan` considera anche gli ingredienti
+comuni, le scadenze e le dosi residue della bozza e dei piani precedenti.
+`production.plan_set` controlla le stesse righe e le disponibilità aggiornate ad ogni
+conferma, anche dal sito. Cambiare prodotti o dosi invalida il riepilogo precedente.
+Salvare il piano lascia ferme le giacenze.
+
+`plan-names.ts` chiede conferma per un nome incompleto. `recipes.import` distingue
+le porzioni dai pezzi per dose. `recipes.set_yield` completa solo la resa mancante,
+previa conferma. Se la domanda nasce da un piano, dopo il salvataggio si ricalcolano
+le dosi e si richiede una conferma distinta. Dopo la conferma dal sito si può scrivere
+«Riprendi piano» nella chat di origine. Prove di integrazione 60, 61 e 62.
+
 ## Simulazione del piano di un giorno (7 dicembre 2026, prototipo `proto/cosa-produrre-domani`)
 
 «Per domani riesco a fare 60 brioche e 3 crostate?» → `production.plan_check` (scrittura: alla conferma salva il

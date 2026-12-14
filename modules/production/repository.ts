@@ -33,7 +33,7 @@ const COVERAGE_PAGE = 500;
  * torto. Un errore di lettura è un errore: mai un elenco vuoto al suo posto.
  * `recipeIds` null = tutte le ricette attive.
  */
-export async function getCoverageData(orgId: string, recipeIds: readonly string[] | null): Promise<{
+export async function getCoverageData(orgId: string, recipeIds: readonly string[] | null, activeIngredientsOnly = false): Promise<{
   recipes: CoverageRecipe[];
   /** SOLO gli ingredienti con un saldo registrato: assente = nessun movimento. */
   stockById: Map<string, number>;
@@ -53,6 +53,8 @@ export async function getCoverageData(orgId: string, recipeIds: readonly string[
       .eq('organization_id', orgId)
       .eq('is_active', true);
     if (recipeIds) query = query.in('id', [...recipeIds]);
+    // Il join esterno conserva la riga della distinta con prodotto null se è archiviato.
+    if (activeIngredientsOnly) query = query.eq('recipe_ingredients.ingredient_products.is_active', true);
     const { data, error } = await query.order('name').order('id').range(from, from + COVERAGE_PAGE - 1);
     if (error) throw mapSupabaseError(error);
     const page = (data ?? []) as unknown as RecipeRow[];

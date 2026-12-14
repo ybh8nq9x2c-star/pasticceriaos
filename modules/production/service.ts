@@ -24,6 +24,9 @@ import { pickupCoverage, type CoverageInput, type CoverageOrder, type PickupCove
 import { computeApplyCandidates } from './template';
 import { computePlanPreflight, romeToday, type PreflightResult } from './preflight';
 import { recipeCoverage, sharedStock, type RecipeCoverage, type SharedStock } from './coverage';
+import { assessStockPlan, type StockPlanResult } from './stock-plan';
+import { checkStockPlanSchema, suggestStockPlanSchema, type StockPlanInput } from './schemas';
+export type { StockPlanResult } from './stock-plan';
 import { quickProduceSummary } from './completion-report';
 import { completePlanOptionsSchema, createPlanSchema, ovenWorldSchema, pickupCoverageSchema, quickProduceSchema, recipeCoverageSchema, saveOvenProfileSchema, simulationWorldSchema, updatePlanSchema, saveWeekTemplateSchema } from './schemas';
 import type { OvenOccupation, OvenProcess, OvenResource } from './oven-schedule';
@@ -265,6 +268,31 @@ export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCovera
     notFound: items ? [...wanted.keys()].filter((id) => !byId.has(id)) : [],
     shared: sharedStock(evaluated),
   };
+}
+
+/** Una dose per prodotto, in aggiunta alle righe della bozza. Nessuna prenotazione di magazzino. */
+export async function suggestStockPlan(raw: unknown): Promise<StockPlanResult> {
+  const orgId = await requireOrgId();
+  return readStockPlan(orgId, suggestStockPlanSchema.parse(raw));
+}
+
+/** Rilegge le stesse scorte al momento della conferma. Non sostituisce le ricette scelte. */
+export async function checkStockPlan(raw: unknown): Promise<StockPlanResult> {
+  const orgId = await requireOrgId();
+  return readStockPlan(orgId, checkStockPlanSchema.parse(raw));
+}
+
+async function readStockPlan(orgId: string, input: StockPlanInput) {
+  const today = romeToday();
+  const { planDate } = input;
+  const [plan, priorPlans, bases, { recipes, stockById }] = await Promise.all([
+    repo.getPlanByDate(orgId, planDate),
+    planDate > today ? repo.listOpenPlansFrom(orgId, today, planDate) : [],
+    availableBases(orgId),
+    repo.getCoverageData(orgId, null, true),
+  ]);
+  const lots = await planningLots(orgId, [...ingredientUnits(recipes).keys()]);
+  return assessStockPlan(input, { today, plan, priorPlans, recipes, stockById, lots, bases });
 }
 
 /**

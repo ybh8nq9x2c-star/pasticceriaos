@@ -229,6 +229,7 @@ export async function importRecipes(raw: unknown): Promise<ImportSummary> {
       const createdRecipe = await createRecipe({
         name: recipe.name,
         basePortions: recipe.basePortions,
+        ...(recipe.piecesPerBatch !== undefined ? { piecesPerBatch: recipe.piecesPerBatch } : {}),
         category: recipe.category ?? '',
         notes: recipe.notes ?? '',
         sellPricePerPortion: null,

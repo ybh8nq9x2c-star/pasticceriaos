@@ -46,7 +46,7 @@ export const planView: ReadAction<{ date: string }> = {
   effects: 'Nessuno: legge il piano di produzione di un giorno.',
   service: 'production.getPlanForDate',
   schema: z.object({ date: isoDate }).strict(),
-  async answer({ date }, ctx) {
+  async answer({ date }, ctx, role) {
     const plan = await planForDate(date);
     if (date < ctx.today) {
       const day = formatDate(date, ctx.today);
@@ -65,7 +65,10 @@ export const planView: ReadAction<{ date: string }> = {
         link ? `Apri il piano · ${link}` : `Nell’app apri Produzione e scegli il piano di ${day}.`,
       ];
     }
-    if (!plan) return [`Per ${formatDate(date, ctx.today)} non c'è ancora un piano di produzione.`];
+    if (!plan) return [
+      `Per ${formatDate(date, ctx.today)} non c'è ancora un piano di produzione.`,
+      ...(WRITERS.some(r => r === role) ? ['Per iniziare scrivi «Crea il piano» oppure «Fammi 3 prodotti con le scorte».'] : []),
+    ];
     return [
       `Piano di ${formatDate(date, ctx.today)} (${PLAN_STATE[plan.status] ?? plan.status}):`,
       ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
@@ -135,7 +138,8 @@ const planItem = z.object({
 const planSetItem = planItem.extend({
   planChange: z.union([z.literal('add'), z.object({ from: doseCount }).strict()]).optional(),
 });
-type PlanSetPayload = { planDate: string; items: z.infer<typeof planSetItem>[] };
+type PlanSetPayload = { planDate: string; items: z.infer<typeof planSetItem>[]; stockCount?: number };
+export { suggestStockPlan } from '@/modules/production/service';
 interface PlanSetResolved {
   mode: 'create' | 'update';
   planId: string | null;
@@ -169,12 +173,26 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
   id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Crea il piano del giorno (bozza) oppure aggiorna le righe nominate di una bozza esistente. Nessun movimento di magazzino.',
   service: 'production.createPlan (requestKey) / production.updatePlan',
-  schema: z.object({ planDate: isoDate, items: z.array(planSetItem).min(1).max(40) }).strict(),
-  async preview({ planDate, items }, ctx) {
+  schema: z.object({ planDate: isoDate, items: z.array(planSetItem).min(1).max(40), stockCount: z.number().int().min(1).max(40).optional() }).strict(),
+  async preview({ planDate, items, stockCount }, ctx) {
     if (planDate < ctx.today) return blocked('Non pianifico una data passata. Se è già prodotto, scrivimi «ho sfornato …».');
     // Stessa ricetta nominata due volte: una riga sola, con i PEZZI sommati prima di arrotondare alle dosi
     // (10 + 10 brioche da 20 per dose = 1 dose, non 2) e le dosi dette esplicitamente che restano.
-    const existing = await planForDate(planDate);
+    // Anche al tap (dal sito o dalla chat) si ricontrollano le stesse righe,
+    // senza scegliere altri prodotti al posto di quelli visti dall'utente.
+    const stock = stockCount ? await production.checkStockPlan({ planDate,
+      items: items.map(({ recipeId, batchCount }) => ({ recipeId, batchCount })),
+    }) : null;
+    if (stock?.status === 'blocked') return blocked(stock.message ?? 'Controlla le scorte prima di proseguire.');
+    if (stock && items.some(item => item.planChange || !stock.items.some(row => row.recipeId === item.recipeId && row.recipeName === item.recipeName))) {
+      return blocked('Le ricette sono cambiate. Chiedimi di preparare un nuovo piano dalle scorte.');
+    }
+    const existing = stock ? stock.plan : await planForDate(planDate);
+    const stockLines = stockCount ? [
+      ...(items.length < stockCount ? [`Ti propongo ${items.length} ${items.length === 1 ? 'prodotto' : 'prodotti'} su ${stockCount} richiesti.`] : []),
+      'Le scorte bastano per tutte queste dosi insieme. Salvi la bozza senza scaricare ingredienti.',
+    ] : [];
+    const stockState = stock ? { stock: stock.fingerprint } : {};
     const day = formatDate(planDate, ctx.today);
     const acc = new Map<string, { name: string; explicit: number; pieces: number; perBatch: number | null; lines: string[];
       change?: PlanSetPayload['items'][number]['planChange'] }>();
@@ -216,12 +234,12 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     }
     if (!existing) {
       const rows = [...wanted.entries()].map(([recipeId, w], i) => ({ recipeId, batchCount: w.batchCount, sortOrder: i }));
-      const { short, hasBases, shortageLines } = await shortOf(rows, planDate);
+      const { short, hasBases, shortageLines } = stock ? { short: [], hasBases: false, shortageLines: stockLines } : await shortOf(rows, planDate);
       return {
         kind: 'ready', title: `Piano di ${day}`, confirmLabel: 'Crea piano',
         lines: [...[...wanted.values()].map((w) => `• ${w.line}`), ...shortageLines],
         resolved: { mode: 'create', planId: null, planDate, items: rows, short, hasBases },
-        state: { plan: null },
+        state: { plan: null, ...stockState },
       };
     }
     if (existing.status !== 'draft') {
@@ -247,11 +265,11 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     const same = existing.items.length === merged.length && existing.items.every((i) => merged.some((m) => m.recipeId === i.recipeId && m.batchCount === i.batchCount));
     if (same) return { kind: 'done', message: `Il piano di ${day} è già così: ${existing.items.map((i) => `${i.recipeName} ${batches(i.batchCount)}`).join(', ')}.` };
     const rows = merged.map((m, i) => ({ recipeId: m.recipeId, batchCount: m.batchCount, sortOrder: i, notes: m.notes }));
-    const { short, hasBases, shortageLines } = await shortOf(rows, planDate);
+    const { short, hasBases, shortageLines } = stock ? { short: [], hasBases: false, shortageLines: stockLines } : await shortOf(rows, planDate);
     return {
       kind: 'ready', title: `Piano di ${day}: c'è già una bozza`, confirmLabel: 'Aggiorna piano', lines: [...lines, ...shortageLines],
       resolved: { mode: 'update', planId: existing.id, planDate, items: rows, short, hasBases },
-      state: { plan: existing.id, status: existing.status, updatedAt: existing.updatedAt, items: existing.items.map((i) => [i.recipeId, i.batchCount]) },
+      state: { plan: existing.id, status: existing.status, updatedAt: existing.updatedAt, items: existing.items.map((i) => [i.recipeId, i.batchCount]), ...stockState },
     };
   },
   async apply(resolved, ctx) {

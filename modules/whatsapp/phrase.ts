@@ -21,6 +21,7 @@ import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
 import { PROTECTED_WORDS, findClocks, findQuantities, fold, numberWord, tokenize, unitOf } from './language';
 import { commercialTurn } from './commercial';
+import { isYieldWrite } from './recipe-yield';
 import { interpret, preserveOriginal, type InterpretContext, type Outcome } from './interpret';
 
 /** Oltre questa lunghezza non è una frase da riformulare: vale la risposta di oggi. */
@@ -264,7 +265,7 @@ export function rereadPhrase(stored: StoredPhrase, original: string, ctx: Interp
   // deve rispettare i vincoli e le quantità dell'originale.
   if (preserveOriginal(original, interpret(original, ctx)) || checkPhrase(original, stored.phrase)) return null;
   const outcomes = interpret(stored.phrase, { today: ctx.today, catalog: ctx.catalog });
-  if (commercialTurn(outcomes) || outcomes.every(blank)) return null;
+  if (commercialTurn(outcomes) || isYieldWrite(outcomes) || outcomes.every(blank)) return null;
   if ((stored.kind === 'domanda' || looksLikeQuestion(original)) && !keepsQuestion(outcomes)) return null;
   return outcomes;
 }
