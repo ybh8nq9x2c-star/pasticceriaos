@@ -9,7 +9,7 @@
 // =============================================================================
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useNavigationPath } from './useNavigationPath';
 import { Plus } from 'lucide-react';
 import { NotificationBell } from '@/components/shared/NotificationBell';
 import { ActivityLink } from '@/components/shared/ActivityLink';
@@ -18,6 +18,7 @@ import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { BrandLogo } from '@/components/shared/Logo';
 import {
   CUSTOMER_CONTEXT_NAV,
+  CUSTOMER_NOTICES,
   SUPPLIER_NAV,
   activeNavItem,
   sectionOf,
@@ -27,12 +28,12 @@ interface AppTopbarProps {
   variant?: 'customer' | 'supplier';
   /** Conteggio alert reali (scorte sotto soglia) per la campanella. */
   lowStockCount?: number;
-  /** Avvisi non letti nel feed «Attività» (solo workspace cliente). */
+  /** Avvisi non letti, separati dalle proposte che si possono confermare. */
   activityUnread?: number;
 }
 
 export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnread = 0 }: AppTopbarProps) {
-  const pathname = usePathname();
+  const pathname = useNavigationPath();
   const sections = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
   const section = item ? sectionOf(item, sections) : null;
@@ -71,7 +72,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
             Nuovo ordine
           </Link>
         )}
-        {variant === 'customer' && <ActivityLink unread={activityUnread} />}
+        {variant === 'customer' && <ActivityLink unread={activityUnread} active={item === CUSTOMER_NOTICES} />}
         <NotificationBell
           count={lowStockCount}
           href={variant === 'customer' ? '/inventory' : '/supplier/orders'}

@@ -680,6 +680,34 @@ export async function getTodayPulseRows(orgId: string, today: string): Promise<u
   return reads.map((r) => ('count' in r && r.count !== null ? [r.data, r.count] : r.data));
 }
 
+// La coda aperta ha un'impronta propria. Nessuna lettura di piani, prezzi o
+// righe dei documenti. Le vendite in sospeso includono anche i giorni passati.
+export async function getDecisionPulseRows(orgId: string): Promise<unknown[]> {
+  const db = await createClient<GeneratedDatabase>();
+  const reads = await Promise.all([
+    db.from('organizations').select('sales_regime, sales_regime_since').eq('id', orgId),
+    db.from('customer_orders').select('id, updated_at', { count: 'exact' })
+      .eq('organization_id', orgId).eq('status', 'delivered').order('updated_at', { ascending: false }).order('id').limit(1),
+    db.from('customer_order_sales').select('sale_id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('sale_id').limit(1),
+    db.from('commercial_documents').select('id, updated_at', { count: 'exact' })
+      .eq('organization_id', orgId).not('document_status', 'in', '(matched,archived)')
+      .order('updated_at', { ascending: false }).order('id').limit(1),
+    db.from('pos_events').select('id, processed_at', { count: 'exact' })
+      .eq('organization_id', orgId).eq('status', 'failed').order('processed_at', { ascending: false }).order('id').limit(1),
+    db.from('sale_lines').select('id', { count: 'exact' })
+      .eq('organization_id', orgId).in('status', ['unlinked', 'no_bom', 'unit_mismatch']).order('id').limit(1),
+    db.from('inventory_movements').select('id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
+    db.from('inventory_lot_counts').select('id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
+    db.from('finished_goods_movements').select('id, created_at', { count: 'exact' })
+      .eq('organization_id', orgId).order('created_at', { ascending: false }).order('id').limit(1),
+  ]);
+  for (const r of reads) if (r.error) throw mapSupabaseError(r.error);
+  return reads.map(r => [r.data, r.count]);
+}
+
 // ---------------------------------------------------------------------------
 // Spesa reale (ordini ricevuti)
 // ---------------------------------------------------------------------------

@@ -15,7 +15,7 @@ import { getLotCoverage } from '@/modules/inventory/service';
 import { listPosEvents } from '@/modules/pos/service';
 import { getCounterCloseSnapshot } from '@/modules/reporting/service';
 import { listUnlinkedProducts } from '@/modules/sales/service';
-import { decisionQueue, type CauseGroup } from './decision-queue';
+import { decisionQueue, POS_EVENT_LIMIT, type CauseGroup } from './decision-queue';
 
 export interface DecisionQueueRead {
   groups: CauseGroup[];
@@ -23,10 +23,10 @@ export interface DecisionQueueRead {
   source: SectionSource;
 }
 
-export async function readDecisionQueue(): Promise<DecisionQueueRead> {
+export async function readDecisionQueue(options: { site?: boolean } = {}): Promise<DecisionQueueRead> {
   const { values, reads } = await settleSources({
     unmapped: listUnlinkedProducts(),
-    failedEvents: listPosEvents('failed', 100),
+    failedEvents: listPosEvents('failed', POS_EVENT_LIMIT),
     documents: listDocuments(),
     counter: getCounterCloseSnapshot(),
     coverage: getLotCoverage(),
@@ -54,6 +54,6 @@ export async function readDecisionQueue(): Promise<DecisionQueueRead> {
           return name ? [{ ingredientProductId: c.ingredientProductId, ingredientName: name, unit: c.unit, expiredQuantity: c.expiredQuantity, lotsExcessQuantity: c.lotsExcessQuantity }] : [];
         })
       : [],
-  });
+  }, options);
   return { groups, source: sectionSource(Object.values(reads)) };
 }

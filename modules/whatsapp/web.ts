@@ -32,17 +32,20 @@ import { getAccountType } from '@/modules/identity/workspace';
 import { opusSeconds } from './audio';
 import { analyticsAllowed, analyticsAudience } from './analytics-access';
 import { claudeDepsFromEnv } from './claude';
+import { READERS } from './contract';
 import { acquireInbound, expireAcquired, processAcquired, retryConcluded, type EngineDeps } from './engine';
 import { formatDate, romeDay } from './language';
 import type { Inbound, Transport } from './meta';
 import { mimoDepsFromEnv } from './mimo';
 import * as repo from './repository';
+import { parseButtonId } from './render';
 import { isChannelSessionConfigured } from './session';
 import { isInterrupted } from './settle';
 import { confirmFromSite } from './site';
 import { checkContextDay, confirmedProposal, threadMessages, type ThreadProposal } from './web-thread';
 import { isWebm, webmOpusToOgg } from './webm-opus';
-import type { WebAgentContext, WebResult, WebSend, WebThread } from './web-types';
+import { webQuestion } from './web-question';
+import type { WebAgentContext, WebQuestionRef, WebResult, WebSend, WebThread } from './web-types';
 
 const BUCKET = 'agent-media';
 const THREAD_EVENTS = 40;
@@ -75,9 +78,10 @@ async function verifiedDay(context: WebAgentContext | null | undefined, today: s
   if (plan.planDate !== context.day) throw new BusinessRuleError('La data del piano è cambiata. Ricarica il piano e riprova.');
   return { ok: true as const, day: plan.planDate };
 }
+const questionSchema = z.object({ id: z.string().uuid(), revision: z.number().int().min(0).max(999999) }).strict();
 const sendSchema = z.discriminatedUnion('kind', [
-  z.object({ kind: z.literal('text'), clientId: z.string().uuid(), text: z.string().trim().min(1).max(MAX_TEXT), context: contextSchema, viewer: viewerSchema }).strict(),
-  z.object({ kind: z.literal('button'), clientId: z.string().uuid(), buttonId: z.string().min(1).max(120), context: contextSchema, viewer: viewerSchema }).strict(),
+  z.object({ kind: z.literal('text'), clientId: z.string().uuid(), text: z.string().trim().min(1).max(MAX_TEXT), replyTo: questionSchema.optional(), context: contextSchema, viewer: viewerSchema }).strict(),
+  z.object({ kind: z.literal('button'), clientId: z.string().uuid(), buttonId: z.string().min(1).max(120), replyTo: questionSchema.optional(), context: contextSchema, viewer: viewerSchema }).strict(),
 ]);
 
 /** Il trasporto del sito: la risposta è già salvata sull'evento, il file sta nel bucket dell'agente. */
@@ -149,18 +153,20 @@ function inbound(userId: string, clientId: string, part: Pick<Inbound, 'kind' | 
   };
 }
 
-async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
-  const [history, mine] = await Promise.all([
+async function readThread(link: repo.LinkRow, who: Member, target?: WebQuestionRef): Promise<WebThread> {
+  const [history, mine, selected] = await Promise.all([
     repo.listThreadEvents(link.id, THREAD_EVENTS),
     repo.listMemberProposals(who.userId, who.organizationId),
+    target ? repo.getProposal(target.id) : null,
   ]);
   // La persona potrebbe essere stata declassata durante la richiesta o dopo un vecchio messaggio.
   // Si protegge anche la domanda, che può contenere l'importo digitato dalla persona.
   let events = history;
-  if (history.some(e => analyticsAudience(e.reply))) {
+  if (target || history.some(e => analyticsAudience(e.reply))) {
     const [active, role] = await Promise.all([repo.getLink(link.id), repo.getMembershipRole(who.userId, who.organizationId)]);
     if (!active || active.status !== 'active' || active.channel !== 'web' || active.user_id !== who.userId
-      || active.organization_id !== who.organizationId || !role) throw new AuthError('Accesso cambiato. Riapri la conversazione.');
+      || active.organization_id !== who.organizationId || !role
+      || (target && !READERS.some(r => r === role && r === who.role))) throw new AuthError('Accesso cambiato. Riapri la conversazione.');
     events = history.filter(e => {
       const audience = analyticsAudience(e.reply);
       return !audience || (e.organization_id === who.organizationId && e.link_id === active.id
@@ -177,17 +183,19 @@ async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
   return {
     ...threadMessages(events, proposals), elsewhere: mine.filter((p) => p.link_id !== link.id).length, role: who.role,
     viewer: viewerKey(who),
+    ...(target ? { question: webQuestion(link, selected, target, now) } : {}),
   };
 }
 
 /** Apertura del pannello: la conversazione della persona, com'è adesso. Nessuna scrittura di dominio. */
-export async function openWebThread(): Promise<WebThread> {
+export async function openWebThread(rawTarget?: WebQuestionRef): Promise<WebThread> {
+  const target = questionSchema.optional().parse(rawTarget);
   const who = await member();
   const link = await repo.ensureWebLink(who.userId, who.organizationId);
   // Un messaggio rimasto a metà (riavvio, scheda chiusa durante la lettura) si riprende anche da qui, senza far
   // aspettare chi apre: il pannello rilegge finché c'è qualcosa in preparazione.
   void sweepWebSoon();
-  return readThread(link, who);
+  return readThread(link, who, target);
 }
 
 function dayChanged(day: string, today: string): WebResult {
@@ -200,6 +208,11 @@ function dayChanged(day: string, today: string): WebResult {
 /** Testo o tocco di un pulsante: acquisito, elaborato dal motore, e la conversazione aggiornata come risposta. */
 export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<WebResult> {
   const input = sendSchema.parse(raw);
+  if (input.kind === 'button' && input.replyTo) {
+    const button = parseButtonId(input.buttonId);
+    if (!button || button.proposalId !== input.replyTo.id || button.revision !== input.replyTo.revision
+      || (button.verb !== 'answer' && button.verb !== 'choice')) throw new BusinessRuleError('La scelta non corrisponde alla domanda.');
+  }
   const who = await member();
   if (otherViewer(input.viewer, who)) return IDENTITY_CHANGED;
   const engine = webEngineDeps(who.organizationId, deps);
@@ -215,11 +228,12 @@ export async function sendWebMessage(raw: WebSend, deps: WebDeps = {}): Promise<
   const message = input.kind === 'text'
     ? inbound(who.userId, input.clientId, { kind: 'text', text: input.text, buttonId: null, media: null }, day.day)
     : inbound(who.userId, input.clientId, { kind: 'button', text: null, buttonId: input.buttonId, media: null }, day.day);
-  const acquired = await acquireInbound(message, engine);
+  const target = input.replyTo;
+  const acquired = await acquireInbound(message, engine, target);
   if (acquired.eventId) await processAcquired(message, acquired.eventId, engine, WEB_LEASE_MS);
   // Stesso invio rimandato dopo un'elaborazione fallita: riparte lo stesso evento, non ne nasce un altro.
   else if (known && known.link_id === link.id && known.status === 'failed') await retryConcluded(message, known.id, engine, WEB_LEASE_MS);
-  return { ok: true, thread: await readThread(link, who) };
+  return { ok: true, thread: await readThread(link, who, target) };
 }
 
 async function overRate(linkId: string, engine: EngineDeps, deps: WebDeps): Promise<boolean> {

@@ -56,7 +56,9 @@ export async function readTodayFocus(options: { channel?: boolean } = {}) {
     focus, today, canWrite, drafts: values.drafts, receiptCount: values.receipts?.length,
     channel: await channelRead,
     orgName: session.organizationName, orgId: session.organizationId, userId: session.userId,
-    openReceipts: values.receipts ? Object.fromEntries(values.receipts.flatMap(r =>
+    // Il repository restituisce al massimo 200 ricevimenti. Al limite non si può
+    // escludere una pratica aperta per lo stesso ordine: niente carico rapido.
+    openReceipts: values.receipts && values.receipts.length < 200 ? Object.fromEntries(values.receipts.flatMap(r =>
       r.purchaseOrderId ? [[r.purchaseOrderId, r.id]] : [])) : null,
     counter: values.counter, counterRead: reads.counter,
     plan, planRead: reads.plan,

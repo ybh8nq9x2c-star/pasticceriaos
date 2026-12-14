@@ -36,12 +36,16 @@ const customerAnalytics = { href: '/analytics', label: 'Analytics', icon: BarCha
 const customerSettings = { href: '/settings', label: 'Impostazioni', icon: Settings };
 const customerHelp = { href: '/help', label: 'Guida', icon: LifeBuoy };
 
+export const CUSTOMER_DECISIONS = { href: '/activity?coda=oggi', label: 'Da confermare', icon: Inbox };
+export const CUSTOMER_NOTICES = { href: '/activity', label: 'Avvisi', icon: Activity };
+const orderDocuments = { href: '/activity?coda=operazioni', label: 'Ordini e documenti', icon: Package };
+
 export const CUSTOMER_NAV: NavSection[] = [
   {
     title: 'Console',
     items: [
       { href: '/dashboard', label: 'Oggi', icon: Home },
-      { href: '/activity?coda=oggi', label: 'Da confermare', icon: Activity },
+      CUSTOMER_DECISIONS,
       { href: '/banco', label: 'Banco', icon: Store },
       customerAnalytics,
       customerSettings,
@@ -75,13 +79,19 @@ export const CUSTOMER_SERVICE_NAV: NavSection[] = [
 export const CUSTOMER_MOBILE_MENU: NavSection[] = [
   {
     title: 'Servizio',
-    items: [customerHelp, customerAnalytics, customerSetup, customerSettings],
+    items: [CUSTOMER_NOTICES, customerHelp, customerAnalytics, customerSetup, customerSettings],
   },
   customerOperations,
 ];
 
-// In caso di URL condiviso (Attività), il percorso usa la voce della console.
-export const CUSTOMER_CONTEXT_NAV = [...CUSTOMER_NAV, ...CUSTOMER_SERVICE_NAV];
+// Destinazioni con lo stesso pathname: solo la coda appartiene alla Console.
+// Gli avvisi si aprono dalla barra desktop o da Altro. Il riepilogo ordini
+// resta raggiungibile da Oggi, senza aggiungere una voce al menu operativo.
+export const CUSTOMER_CONTEXT_NAV = [
+  ...CUSTOMER_NAV,
+  ...CUSTOMER_SERVICE_NAV,
+  { title: 'Attività', items: [CUSTOMER_NOTICES, orderDocuments] },
+];
 
 // Destinazioni primarie bottom nav mobile (la quinta è il drawer "Altro").
 // R3: i ricevimenti sono una vista di Magazzino, quindi la barra non li ripete:
@@ -122,9 +132,18 @@ export const SUPPLIER_BOTTOM: NavItem[] = [
   { href: '/supplier/analytics', label: 'Analytics', icon: BarChart3 },
 ];
 
+/** Solo la vista di /activity dipende dalla query. Un link a una proposta rimane
+ * nella coda e un valore sconosciuto o ripetuto apre gli avvisi come nella pagina. */
+export function navigationPath(pathname: string, search: Pick<URLSearchParams, 'getAll'>): string {
+  if (pathname !== CUSTOMER_NOTICES.href) return pathname;
+  const views = search.getAll('coda');
+  if (views.length === 1 && views[0] === 'oggi') return CUSTOMER_DECISIONS.href;
+  if (views.length === 1 && views[0] === 'operazioni') return orderDocuments.href;
+  return CUSTOMER_NOTICES.href;
+}
+
 /** Longest-prefix active match (shared by every nav surface). */
 export function isActivePath(pathname: string, href: string): boolean {
-  if (href === '/activity?coda=oggi') return pathname === '/activity';
   if (href === '/supplier') return pathname === href; // home: exact match only
   // Lo storico delle vendite, gli scontrini e la cassa (/sales/…) si leggono in Analytics.
   if (href === '/analytics' && (pathname === '/sales' || pathname.startsWith('/sales/'))) return true;

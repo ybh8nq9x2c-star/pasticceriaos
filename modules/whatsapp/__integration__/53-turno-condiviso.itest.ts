@@ -36,6 +36,7 @@ describe('Passaggio del turno da Telegram al sito', () => {
     const silvia = await addMember(w, 'viewer');
     const pulse = () => silvia.site(() => getHomePulse(day));
     const first = await pulse();
+    expect(await silvia.site(() => getHomePulse(day, { reuseOpenWork: true }))).toBe(first);
     await w.site(() => createPlan({ planDate: addDays(day, 1), items: [{ recipeId, batchCount: 2 }] }));
     const tomorrow = await pulse();
     expect(tomorrow).not.toEqual(first);

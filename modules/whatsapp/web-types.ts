@@ -3,6 +3,14 @@
 /** Contesto della pagina da cui si apre l'agente. Il server lo verifica: non è mai un'autorità. */
 export type WebAgentContext = { page: 'domani'; day: string } | { page: 'piano'; day: string; planId: string };
 
+export interface WebQuestionRef { id: string; revision: number }
+
+export interface WebQuestion extends WebQuestionRef {
+  body: string;
+  buttons: WebButton[];
+  acceptsText: boolean;
+}
+
 export interface WebButton { id: string; title: string }
 
 export interface WebMessage {
@@ -40,6 +48,8 @@ export interface WebOutcome {
 
 export interface WebThread {
   messages: WebMessage[];
+  /** Solo per gli scambi avviati dalla coda. null se nel frattempo è stata risolta o modificata. */
+  question?: WebQuestion | null;
   /** C'è almeno un messaggio acquisito senza risposta: il pannello rilegge fra poco. */
   pending: boolean;
   /** Proposte aperte in un'altra chat (Telegram, WhatsApp) o nell'app: si confermano da «Da confermare». */
@@ -56,8 +66,8 @@ export interface WebThread {
  * persona, non acquisisce nulla.
  */
 export type WebSend =
-  | { kind: 'text'; clientId: string; text: string; context?: WebAgentContext | null; viewer?: string | null }
-  | { kind: 'button'; clientId: string; buttonId: string; context?: WebAgentContext | null; viewer?: string | null };
+  | { kind: 'text'; clientId: string; text: string; replyTo?: WebQuestionRef; context?: WebAgentContext | null; viewer?: string | null }
+  | { kind: 'button'; clientId: string; buttonId: string; replyTo?: WebQuestionRef; context?: WebAgentContext | null; viewer?: string | null };
 
 export type WebResult =
   | { ok: true; thread: WebThread }

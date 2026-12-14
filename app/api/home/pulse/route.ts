@@ -21,9 +21,9 @@ import { getHomePulse } from '@/modules/reporting/pulse-service';
 
 export const dynamic = 'force-dynamic';
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const pulse = await getHomePulse(romeToday(new Date()));
+    const pulse = await getHomePulse(romeToday(new Date()), { decisions: new URL(request.url).searchParams.get('coda') === 'oggi' });
     return NextResponse.json({ pulse }, { headers: { 'cache-control': 'no-store' } });
   } catch (error) {
     const status = error instanceof AuthError && (await explicitlyRejected()) ? 401 : 503;

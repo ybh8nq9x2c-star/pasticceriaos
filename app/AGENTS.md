@@ -43,20 +43,23 @@ workspace bypassando i guard.
 
 ## Oggi (la home del mattino), Banco
 
-- `/dashboard` = **«Oggi»**: tre domande in quest'ordine. «Cosa prepariamo oggi?» (piano del giorno:
-  `components/today/HomePlan.tsx`), «Cosa devo fare adesso?» (`TodayFocusBlock`, regole in `lib/today-focus.ts`),
-  «Quanto mi costa quello che preparo?» (`HomeCosts`, regole in `modules/reporting/plan-cost.ts`). Sopra il piano
-  sta **solo** ciò che ferma la giornata (`focus.blocker`: ingredienti che non bastano per il piano aperto).
-  Niente saluto, banner o griglie di indicatori: le analisi estese vanno in `/dashboard/costi` e `/dashboard/dettaglio`.
-  **Telefono**: data, piano e pulsante della prima attività stanno nel primo schermo a 390×664 (sopra la barra in
-  basso; e2e 87 H6). Per questo sotto `sm` il pulsante dell'attività viene prima della frase e della spiegazione.
+- `/dashboard` = **«Oggi»**. Il piano di produzione mostra la prima ricetta utile sul telefono e fino a tre
+  sul desktop. La ricetta di un ritiro a rischio ha precedenza fra quelle ancora da registrare.
+  `TodayFocusBlock` mostra la prima attività, poi espande la stessa lista ordinata sul posto, incluse le
+  bozze del dispositivo. Il blocco ingredienti compare solo sopra il piano. I dettagli dei costi e del
+  passaggio di turno si aprono su richiesta. A 390×664 la prima azione deve restare sopra la barra (e2e 87).
+- `/activity?coda=oggi` = **«Da confermare»**. Le decisioni aperte, le domande, le vendite dei ritiri e
+  le cause sono distinte. Il numero in navigazione conta solo le proposte personali confermabili qui.
+  `&vista=ricevute` carica lo storico a richiesta, `&proposta=…` isola la proposta indicata dalla chat.
+  Gli avvisi non letti hanno il loro conteggio su `/activity`.
 - **Letture**: tutte in parallelo e indipendenti (`dashboard/read-today-focus.ts`, `settleSources`). I costi sono in
   `<Suspense>`: piano e attività non aspettano le analisi. Una lettura fallita è «non disponibile» + «Riprova»,
   mai «nessun piano» o un importo a zero. Il giorno di lavoro è quello di **Roma** (`romeToday`), non del server.
 - **Home aperta = home aggiornata**: `components/today/HomeLive.tsx` confronta ogni 8 s (a scheda visibile) l'impronta
   di `GET /api/home/pulse` (`reporting/pulse-service.getHomePulse`) e chiama `router.refresh()` se cambia.
   La risposta contiene solo un hash. Comprende anche il piano di domani, il ruolo e le proposte personali.
-  Banco e Da confermare usano lo stesso aggiornamento. Chi aggiunge un dato alla home lo aggiunge
+  Banco usa la stessa impronta. La coda aperta usa `?coda=oggi` e `getDecisionPulseRows`, che include
+  anche documenti, anomalie di cassa e vendite arretrate. Chi aggiunge un dato alla home lo aggiunge
   anche all'impronta (`reporting/repository.getTodayPulseRows`).
 - **Stato del turno**. `reporting/shift-service.readShift` e `reporting/shift` servono Oggi e le risposte
   dell’agente. Leggere la resa zero da `production_usage_history.declared_output`. Se la misura manca,

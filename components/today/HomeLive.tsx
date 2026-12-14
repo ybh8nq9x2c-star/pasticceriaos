@@ -20,7 +20,7 @@ import { decidePulse, type PulseOutcome } from '@/lib/home-pulse-decision';
 
 const EVERY_MS = 8_000;
 
-export function HomeLive({ pulse }: { pulse: string | null }) {
+export function HomeLive({ pulse, decisions = false }: { pulse: string | null; decisions?: boolean }) {
   const router = useRouter();
   // Il riferimento è l'impronta calcolata dal server PRIMA dei dati mostrati (dashboard/page.tsx):
   // un cambiamento successivo all'impronta non può restare invisibile.
@@ -38,7 +38,7 @@ export function HomeLive({ pulse }: { pulse: string | null }) {
       try {
         // `manual`: senza sessione il middleware risponde con un redirect al login; seguirlo
         // restituirebbe una pagina HTML scambiata per un errore di rete.
-        const outcome = await fetch('/api/home/pulse', { cache: 'no-store', redirect: 'manual', headers: { accept: 'application/json' } })
+        const outcome = await fetch(decisions ? '/api/home/pulse?coda=oggi' : '/api/home/pulse', { cache: 'no-store', redirect: 'manual', headers: { accept: 'application/json' } })
           .then(async (res): Promise<PulseOutcome> => {
             if (res.status === 401 || res.type === 'opaqueredirect') return { kind: 'denied' };
             if (!res.ok) return { kind: 'unavailable' };
@@ -69,7 +69,7 @@ export function HomeLive({ pulse }: { pulse: string | null }) {
       window.removeEventListener('focus', wake);
       window.removeEventListener('online', wake);
     };
-  }, [router]);
+  }, [router, decisions]);
 
   return null;
 }

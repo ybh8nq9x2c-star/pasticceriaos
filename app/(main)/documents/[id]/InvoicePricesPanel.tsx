@@ -26,7 +26,7 @@ const STATUS_NOTE: Record<Exclude<InvoicePriceStatus, 'apply'>, string> = {
 
 const itDate = (iso: string | null | undefined) => (iso ? iso.split('-').reverse().join('/') : '');
 
-export function InvoicePricesPanel({ documentId, proposal }: { documentId: string; proposal: InvoicePriceProposal }) {
+export function InvoicePricesPanel({ documentId, proposal, canWrite }: { documentId: string; proposal: InvoicePriceProposal; canWrite: boolean }) {
   const bound = applyInvoicePricesAction.bind(null, documentId) as (
     prev: ActionState,
     formData: FormData,
@@ -47,8 +47,8 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
       <div className="px-6 py-4 border-b border-divider">
         <h2 className="font-semibold text-sm text-ink">Prezzi della fattura</h2>
         <p className="mt-1 text-xs text-ink-muted">
-          La fattura è verificata. I prezzi degli ingredienti <strong>non cambiano da soli</strong>: controlla il prima/dopo e
-          applicali. Ogni ingrediente dirà «da fattura» con il link a questo documento, e il prezzo di prima resta nello storico.
+          La fattura è verificata. I prezzi degli ingredienti <strong>non cambiano da soli</strong>.
+          {canWrite && ' Controlla i prezzi e applicali. Ogni ingrediente indicherà la fattura di origine e manterrà lo storico.'}
         </p>
       </div>
       <form action={formAction}>
@@ -66,7 +66,7 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
               {proposal.rows.map((r) => (
                 <tr key={r.lineId} data-testid="invoice-price-row" data-status={r.status} className={cn(r.status !== 'apply' && 'text-ink-muted')}>
                   <td className="px-6 py-3">
-                    {r.status === 'apply' && <input type="hidden" name="lineId" value={r.lineId} />}
+                    {canWrite && r.status === 'apply' && <input type="hidden" name="lineId" value={r.lineId} />}
                     <Link href={`/ingredients/${r.ingredientProductId}#prezzo`} className="font-medium text-ink hover:underline">
                       {r.ingredientName}
                     </Link>
@@ -89,7 +89,7 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
             </tbody>
           </table>
         </div>
-        <div className="px-6 py-4 border-t border-divider space-y-2">
+        {canWrite && <div className="px-6 py-4 border-t border-divider space-y-2">
           {state.status === 'error' && <p className="text-xs text-danger">{state.error}</p>}
           {state.status === 'success' && <p className="text-xs text-success-strong">{state.message}</p>}
           {proposal.toApply > 0 ? (
@@ -104,9 +104,9 @@ export function InvoicePricesPanel({ documentId, proposal }: { documentId: strin
               {proposal.late > 0 ? 'Nessun prezzo da applicare in automatico.' : 'Nessun prezzo da applicare: sono già tutti aggiornati.'}
             </p>
           )}
-        </div>
+        </div>}
       </form>
-      {proposal.late > 0 && (
+      {canWrite && proposal.late > 0 && (
         // Regola temporale (091): una fattura più vecchia del prezzo corrente non lo cambia.
         // Resta possibile applicarla, ma è una scelta a parte, mai inclusa nel pulsante principale.
         <form action={formAction} className="px-6 py-4 border-t border-divider space-y-2" data-testid="invoice-prices-late">

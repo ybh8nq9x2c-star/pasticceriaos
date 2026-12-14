@@ -5,6 +5,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { formatQuantityFull } from '@/lib/units';
 import type {
   PurchaseOrder,
   PurchaseOrderListItem,
@@ -12,7 +13,7 @@ import type {
   OrderStatusEvent,
   OrderStatus,
 } from './types';
-import type { CreateOrderInput, UpdateOrderInput, LineItemInput } from './schemas';
+import type { CreateOrderInput, LineItemInput } from './schemas';
 import type { OpenOrderLine } from '@/lib/fact-state';
 import { exactCount, readAllPages } from '@/lib/supabase/paging';
 
@@ -95,7 +96,7 @@ export async function incomingOrders(orgId: string) {
     ...toListItem(row),
     contents: row.order_line_items.flatMap(i => {
       const remaining = i.quantity_ordered - (i.quantity_received ?? 0);
-      return remaining > 0 ? [`${i.ingredient_products?.name ?? 'Ingrediente'} ${remaining.toLocaleString('it-IT')} ${i.unit}`] : [];
+      return remaining > 0 ? [`${i.ingredient_products?.name ?? 'Ingrediente'} ${formatQuantityFull(remaining)} ${i.unit}`] : [];
     }).join(' · '),
   }));
 }

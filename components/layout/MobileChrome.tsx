@@ -2,7 +2,7 @@
 
 // =============================================================================
 // <MobileChrome> — chrome di navigazione mobile (< lg), tre superfici:
-//   • top bar 52px: logo · titolo pagina · notifiche (sulla home /dashboard il simbolo va in fondo, a destra)
+//   • top bar 52px: titolo · coda personale · aiuto e scorte · simbolo della pasticceria
 //   • bottom tab bar 56px: 4 destinazioni primarie + "Altro" (drawer); col testo del browser molto grande
 //     (`tabwrap:`) le voci vanno a capo su più righe e l'altezza vera finisce in --tabbar-h (residuo 3)
 //   • drawer "Altro": menu di servizio per la pasticceria, menu completo per il fornitore
@@ -12,19 +12,20 @@
 
 import { useEffect, useRef, useState } from 'react';
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useNavigationPath } from './useNavigationPath';
 import { ChevronDown, Menu, X, LogOut } from 'lucide-react';
 import { signOutAction } from '@/modules/identity/actions';
 import { BrandSymbol, LogoMark } from '@/components/shared/Logo';
 import { NotificationBell } from '@/components/shared/NotificationBell';
-import { ActivityLink } from '@/components/shared/ActivityLink';
+import { ReadyBadge } from '@/components/today/ReadyBadge';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { Badge } from '@/components/ui/Badge';
 import { ChannelChip } from '@/components/today/ChannelChip';
 import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
-  CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_BOTTOM, SUPPLIER_NAV, SUPPLIER_BOTTOM,
+  CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_BOTTOM, CUSTOMER_DECISIONS, CUSTOMER_NOTICES,
+  SUPPLIER_NAV, SUPPLIER_BOTTOM,
   isActivePath, activeNavItem, type NavItem, type NavSection,
 } from './navConfig';
 import { cn } from '@/lib/utils';
@@ -36,14 +37,14 @@ interface MobileChromeProps {
   orgName: string;
   userEmail: string;
   lowStockCount?: number;
-  /** Avvisi non letti nel feed «Attività» (solo workspace cliente). */
+  /** Avvisi non letti, separati dalle proposte che si possono confermare. */
   activityUnread?: number;
   /** Canale dell'agente (solo pasticceria): una riga nel menu «Altro», non un banner. */
   channel?: ChannelAccess;
 }
 
 export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, activityUnread = 0, channel }: MobileChromeProps) {
-  const pathname = usePathname();
+  const pathname = useNavigationPath();
   const [open, setOpen] = useState(false);
   // Residuo 3: l'altezza della riga delle voci (senza safe area) in --tabbar-h, letta dalle barre appiccicate e
   // dal margine in fondo alle pagine. 56 px a 16 px (come il valore di partenza in globals.css); di più quando
@@ -72,9 +73,10 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
   const title = activeNavItem(pathname, context)?.label
     ?? (pathname.startsWith('/marketplace') ? 'Marketplace' : 'BakeryOs');
 
-  // Simbolo BakeryOS: stesso link e stessa etichetta ovunque; solo sulla home sta all'estremità destra della barra.
-  // Anche «/»: dopo l'accesso la home resta mostrata a quell'indirizzo (redirect del middleware verso /dashboard).
-  const isHome = variant === 'customer' && (pathname === '/dashboard' || pathname === '/');
+  // La coda resta accanto agli stessi comandi anche passando da una pagina all'altra.
+  const queueActive = isActivePath(pathname, CUSTOMER_DECISIONS.href);
+  const compactTitle = variant === 'customer' && (queueActive || pathname === '/dashboard' || pathname === '/');
+  const QueueIcon = CUSTOMER_DECISIONS.icon;
   const homeLink = (
     <Link
       href={variant === 'customer' ? '/dashboard' : '/supplier'}
@@ -109,22 +111,44 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
     <>
       {/* ── Top bar mobile ─────────────────────────────────────────────────── */}
       <header className="lg:hidden sticky top-0 z-40 bg-surface border-b border-border safe-area-pt">
-        {/* Residuo 3: col testo molto grande i pulsanti (in rem) superano 52 px; la barra cresce con loro invece di
-            tagliarne i contatori. Il titolo, che lì non ci sta, resta per i lettori di schermo: il nome della pagina
-            è il suo titolo nel contenuto. */}
-        <div className="flex items-center gap-2 h-[52px] px-3 bigtext:h-auto bigtext:min-h-[52px]">
-          {!isHome && homeLink}
-          <h2 className="flex-1 min-w-0 line-clamp-2 text-md font-bold leading-tight text-ink bigtext:sr-only">{title}</h2>
-          <span aria-hidden="true" className="hidden flex-1 bigtext:block" />
+        {/* Su Oggi e Da confermare il titolo è già nel contenuto. Il collegamento
+            rimane nella stessa posizione. Con testo grande le azioni vanno a capo. */}
+        <div className={cn(
+          'flex items-center px-3',
+          variant === 'customer' ? 'min-h-[52px] gap-1 tabwrap:flex-wrap tabwrap:px-2' : 'gap-2 h-[52px] bigtext:h-auto bigtext:min-h-[52px]',
+        )}>
+          {variant === 'supplier' && homeLink}
+          <h2 className={cn(
+            'flex-1 min-w-0 text-md font-bold leading-tight text-ink bigtext:sr-only',
+            compactTitle ? 'sr-only' : 'line-clamp-2',
+            variant === 'customer' && 'tabwrap:sr-only',
+          )}>{title}</h2>
+          {variant === 'supplier' && <span aria-hidden="true" className="hidden flex-1 bigtext:block" />}
+          {variant === 'customer' && (
+            <Link
+              data-testid="mobile-decisions-link"
+              href={CUSTOMER_DECISIONS.href}
+              aria-current={queueActive ? 'page' : undefined}
+              className={cn(
+                'relative inline-flex min-h-11 min-w-0 items-center gap-1.5 rounded-lg border px-2 text-sm font-bold text-ink',
+                compactTitle ? 'mr-auto' : 'tabwrap:mr-auto',
+                queueActive ? 'border-transparent bg-primary-light' : 'border-border hover:bg-surface-offset',
+              )}
+            >
+              <QueueIcon size={18} aria-hidden="true" className={cn('shrink-0', !compactTitle && 'hidden sm:block', queueActive && 'text-accent')} />
+              <span className="min-w-0 break-words">{CUSTOMER_DECISIONS.label}</span>
+              <ReadyBadge />
+              <LinkPending />
+            </Link>
+          )}
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
-          {variant === 'customer' && <ActivityLink unread={activityUnread} className="w-11 h-11" />}
           <NotificationBell
             count={variant === 'customer' ? lowStockCount : 0}
             href={variant === 'customer' ? '/inventory' : '/supplier/orders'}
             label={`${lowStockCount} ingredienti sotto soglia`}
-            className="w-11 h-11"
+            className="w-11 h-11 shrink-0"
           />
-          {isHome && homeLink}
+          {variant === 'customer' && homeLink}
         </div>
       </header>
 
@@ -185,6 +209,11 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
                           >
                             <Icon size={18} aria-hidden="true" className={cn('shrink-0', active && 'text-accent')} />
                             <span className="truncate">{item.label}</span>
+                            {item === CUSTOMER_NOTICES && activityUnread > 0 && (
+                              <span className="ml-auto inline-flex items-center rounded-full bg-primary px-2 text-xs font-bold text-primary-fg">
+                                {activityUnread} da leggere
+                              </span>
+                            )}
                             {item.href === '/inventory' && lowStockCount > 0 && (
                               <span className="ml-auto inline-flex items-center justify-center min-w-5 h-5 px-1 rounded-full bg-danger text-danger-fg text-xs font-bold">
                                 {lowStockCount > 99 ? '99+' : lowStockCount}

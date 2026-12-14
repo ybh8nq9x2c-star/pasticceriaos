@@ -223,43 +223,48 @@ export default async function ProductionDetailPage({
                 </SubmitButton>
               </form>
             </div>
-            {!reads.bases.ok && <p role="alert">Non posso verificare i semilavorati. Ricarica il piano.</p>}
-            {toMake.length > 0 && (
-              <section id="basi-per-piano" className="scroll-mt-24 space-y-2 rounded-xl border border-border p-3" data-testid="plan-preparations">
-                <h3 className="font-semibold">Semilavorati da preparare in ordine</h3>
-                <ol className="list-decimal space-y-2 pl-5">
-                  {toMake.map(step => (
-                    <li key={step.recipeId}>
-                      <strong>{step.name}</strong> · {formatQuantityFull(step.available)} {step.unit} disponibili, mancano {formatQuantityFull(step.missing)} {step.unit}
-                      {step.firstProductionDay > today ? (
-                        <p className="text-sm text-warning-strong">
-                          Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'} dal {dateLabel(step.firstProductionDay)}.
-                          Un lotto preparato oggi scadrebbe prima del giorno previsto.
-                        </p>
-                      ) : (
-                        <Link href={`/production?base=${step.recipeId}&dosi=${step.doses}&piano=${plan.id}#semilavorati`} className="link flex min-h-11 items-center font-semibold">
-                          Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'}
-                        </Link>
-                      )}
-                    </li>
-                  ))}
-                </ol>
-                <p className="text-sm">Materie prime per il piano e le basi mancanti</p>
-                <ul className="text-sm">{values.bases?.raw.map(line => (
-                  <li key={line.id}>{line.name} · {formatQuantityFull(line.required)} {line.unit}
-                    {line.missing > 0 && ` · mancano ${formatQuantityFull(line.missing)} ${line.unit}`}</li>
-                ))}</ul>
-                <SourceStamp source={sectionSource([reads.bases])} section="semilavorati-piano" />
-              </section>
-            )}
-            {shortage.length > 0 && (
-              <div className="space-y-1 rounded-xl border border-border bg-surface-2 p-3">
-                <p className="text-sm font-semibold text-ink">
-                  {shortage.length === 1 ? 'Manca 1 ingrediente' : `Mancano ${shortage.length} ingredienti`}
-                </p>
-                <DraftOrdersButton planId={plan.id} />
-              </div>
-            )}
+            <div id="mancanti" className="group scroll-mt-24 space-y-3">
+              {!reads.bases.ok && <p role="alert">Non posso verificare i semilavorati. Ricarica il piano.</p>}
+              {toMake.length > 0 && (
+                <section id="basi-per-piano" className="scroll-mt-24 space-y-2 rounded-xl border border-border p-3" data-testid="plan-preparations">
+                  <h3 className="font-semibold">Semilavorati da preparare in ordine</h3>
+                  <ol className="list-decimal space-y-2 pl-5">
+                    {toMake.map(step => (
+                      <li key={step.recipeId}>
+                        <strong>{step.name}</strong> · {formatQuantityFull(step.available)} {step.unit} disponibili, mancano {formatQuantityFull(step.missing)} {step.unit}
+                        {step.firstProductionDay > today ? (
+                          <p className="text-sm text-warning-strong">
+                            Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'} dal {dateLabel(step.firstProductionDay)}.
+                            Un lotto preparato oggi scadrebbe prima del giorno previsto.
+                          </p>
+                        ) : (
+                          <Link href={`/production?base=${step.recipeId}&dosi=${step.doses}&piano=${plan.id}#semilavorati`} className="link flex min-h-11 items-center font-semibold">
+                            Prepara {step.doses} {step.doses === 1 ? 'dose' : 'dosi'}
+                          </Link>
+                        )}
+                      </li>
+                    ))}
+                  </ol>
+                  <p className="text-sm">Materie prime per il piano e le basi mancanti</p>
+                  <ul className="text-sm">{values.bases?.raw.map(line => (
+                    <li key={line.id}>{line.name} · {formatQuantityFull(line.required)} {line.unit}
+                      {line.missing > 0 && ` · mancano ${formatQuantityFull(line.missing)} ${line.unit}`}</li>
+                  ))}</ul>
+                  <SourceStamp source={sectionSource([reads.bases])} section="semilavorati-piano" />
+                </section>
+              )}
+              {shortage.length > 0 && (
+                <div className="space-y-1 rounded-xl border border-border bg-surface-2 p-3">
+                  <p className="text-sm font-semibold text-ink">
+                    {shortage.length === 1 ? 'Manca 1 ingrediente' : `Mancano ${shortage.length} ingredienti`}
+                  </p>
+                  <DraftOrdersButton planId={plan.id} />
+                </div>
+              )}
+              {reads.bases.ok && toMake.length === 0 && shortage.length === 0 && (
+                <p className="hidden group-target:block text-sm text-ink-muted">Nessun mancante indicato. Controlla il piano aggiornato.</p>
+              )}
+            </div>
           </>
         )}
       </section>

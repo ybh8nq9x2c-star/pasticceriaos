@@ -67,6 +67,8 @@ export interface Acquisition {
   /** Chat del sito (101): anche testo e tocchi si acquisiscono, perché lì nessuno riconsegna il messaggio. */
   text?: string;
   buttonId?: string;
+  /** Risposta a una domanda della chat web, verificata nel motore anche al recupero. */
+  replyTo?: { id: string; revision: number };
   /** Giorno di riferimento della pagina da cui è partita la richiesta (ISO), già verificato dal server. */
   day?: string;
 }
@@ -520,25 +522,41 @@ export async function listMemberProposals(userId: string, organizationId: string
 const isTask = (p: { kind: string; action_id: string }) =>
   p.kind !== 'choice' || (p.action_id !== 'quotes.query' && p.action_id !== 'bookings.balance');
 
+/** La barra e Oggi leggono solo il lavoro aperto, senza lo storico o il payload. */
+export async function memberOpenWork(userId: string, orgId: string) {
+  const { data, error } = await db().from('whatsapp_proposals')
+    .select('id, revision, kind, action_id, source_event_id, pending, summary, status, updated_at, whatsapp_links(channel)')
+    .eq('user_id', userId).eq('organization_id', orgId)
+    .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('updated_at', { ascending: false });
+  if (error) throw mapSupabaseError(error);
+  type Open = Pick<ProposalRow, 'id' | 'revision' | 'updated_at' | 'kind' | 'action_id' | 'source_event_id' | 'pending' | 'summary' | 'status' | 'whatsapp_links'>;
+  return (data ?? []).filter(isTask) as unknown as Open[];
+}
+
+export async function memberReceipts(userId: string, orgId: string) {
+  const { data, error } = await db().from('whatsapp_proposals').select('id, receipt, applied_at')
+    .eq('user_id', userId).eq('organization_id', orgId).eq('status', 'applied').eq('kind', 'write')
+    .not('receipt', 'is', null).order('applied_at', { ascending: false }).limit(5);
+  if (error) throw mapSupabaseError(error);
+  const receipts = (data ?? []) as { id: string; receipt: { lines: string[] }; applied_at: string }[];
+  return receipts.map(p => ({ id: p.id, lines: p.receipt.lines, at: p.applied_at }));
+}
+
+export function memberQuestions(active: Awaited<ReturnType<typeof memberOpenWork>>) {
+  return active.filter(p => p.kind !== 'write' || p.pending).map(p => ({
+    id: p.id, revision: p.revision, question: p.summary, channel: p.whatsapp_links?.channel,
+  }));
+}
+
 export async function memberWork(userId: string, orgId: string) {
-  const [open, last] = await Promise.all([
-    db().from('whatsapp_proposals').select('id, kind, action_id, pending, summary, status, whatsapp_links(channel)')
-      .eq('user_id', userId).eq('organization_id', orgId)
-      .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('updated_at', { ascending: false }),
-    db().from('whatsapp_proposals').select('id, receipt, applied_at')
-      .eq('user_id', userId).eq('organization_id', orgId).eq('status', 'applied').eq('kind', 'write')
-      .not('receipt', 'is', null).order('applied_at', { ascending: false }).limit(5),
-  ]);
-  if (open.error || last.error) throw mapSupabaseError(open.error ?? last.error!);
-  const active = open.data!.filter(isTask) as unknown as Pick<ProposalRow, 'id' | 'kind' | 'pending' | 'summary' | 'status' | 'whatsapp_links'>[];
-  const receipts = last.data as unknown as { id: string; receipt: { lines: string[] }; applied_at: string }[];
-  return {
-    active: active.length,
-    questions: active.filter(p => p.kind !== 'write' || p.pending).map(p => ({
-      id: p.id, question: p.summary, channel: p.whatsapp_links?.channel,
-    })),
-    receipts: receipts.map(p => ({ id: p.id, lines: p.receipt.lines, at: p.applied_at })),
-  };
+  const [active, receipts] = await Promise.all([memberOpenWork(userId, orgId), memberReceipts(userId, orgId)]);
+  return { active: active.length, questions: memberQuestions(active), receipts };
+}
+
+// Stessa rappresentazione per il render iniziale e il controllo leggero successivo.
+export function workVersion(rows: Pick<ProposalRow, 'id' | 'status' | 'revision' | 'updated_at'>[]) {
+  return rows.map(({ id, status, revision, updated_at }) => ({ id, status, revision, updated_at }))
+    .sort((a, b) => a.id.localeCompare(b.id));
 }
 
 export async function memberPulse(userId: string, orgId: string) {
@@ -546,7 +564,7 @@ export async function memberPulse(userId: string, orgId: string) {
     .eq('user_id', userId).eq('organization_id', orgId)
     .or(`status.eq.applying,and(status.eq.open,expires_at.gt.${new Date().toISOString()})`).order('id');
   if (error) throw mapSupabaseError(error);
-  return data.filter(isTask).map(({ id, status, revision, updated_at }) => ({ id, status, revision, updated_at }));
+  return workVersion(data.filter(isTask));
 }
 
 /** Un secondo conteggio completo sostituisce solo quello della stessa persona e della stessa materia prima. */

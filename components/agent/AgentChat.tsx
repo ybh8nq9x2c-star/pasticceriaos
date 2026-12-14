@@ -26,13 +26,14 @@ import Link from 'next/link';
 import { FileText, Mic, Paperclip, SendHorizontal } from 'lucide-react';
 import { cn } from '@/lib/utils';
 import { openAgentThreadAction, retryAgentMessageAction, sendAgentMessageAction, uploadAgentMediaAction, verifyAgentOutcomeAction } from '@/modules/whatsapp/web-actions';
-import type { WebAgentContext, WebMessage, WebResult, WebThread } from '@/modules/whatsapp/web-types';
+import type { WebAgentContext, WebMessage, WebQuestionRef, WebResult, WebThread } from '@/modules/whatsapp/web-types';
 
 interface Unsent {
   clientId: string;
   kind: 'text' | 'button' | 'file';
   text: string;
   buttonId?: string;
+  replyTo?: WebQuestionRef;
   /** Il file non ancora arrivato al server: in memoria e, finché non parte, nel deposito locale del browser. */
   file?: File;
   fileName?: string;
@@ -99,7 +100,7 @@ function loadOutbox(viewer: string): Unsent[] {
     return raw.flatMap((r): Unsent[] => {
       const item = r as Partial<Unsent>;
       if (typeof item.clientId !== 'string' || typeof item.text !== 'string') return [];
-      if (item.kind === 'text') return [{ clientId: item.clientId, kind: 'text', text: item.text, state: 'error', error: 'Non inviato' }];
+      if (item.kind === 'text') return [{ clientId: item.clientId, kind: 'text', text: item.text, replyTo: item.replyTo, state: 'error', error: 'Non inviato' }];
       if (item.kind === 'file') return [{ clientId: item.clientId, kind: 'file', text: item.text, fileName: typeof item.fileName === 'string' ? item.fileName : 'File', state: 'error', error: 'Non inviato' }];
       return [];
     });
@@ -108,7 +109,7 @@ function loadOutbox(viewer: string): Unsent[] {
 function saveOutbox(viewer: string, items: Unsent[]) {
   try {
     window.localStorage.setItem(`${OUTBOX_KEY}:${viewer}`, JSON.stringify(items.filter((i) => i.kind !== 'button')
-      .map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text, ...(i.kind === 'file' ? { fileName: i.file?.name ?? i.fileName ?? 'File' } : {}) }))));
+      .map((i) => ({ clientId: i.clientId, kind: i.kind, text: i.text, replyTo: i.replyTo, ...(i.kind === 'file' ? { fileName: i.file?.name ?? i.fileName ?? 'File' } : {}) }))));
   } catch { /* spazio pieno o navigazione privata: resta in memoria */ }
 }
 
@@ -180,9 +181,11 @@ function Bubble({ message, onTap, onRetry, busy }: { message: WebMessage; onTap:
   );
 }
 
-export function AgentChat({ context, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…', opening }: {
+export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false, placeholder = 'Scrivi all\'agente…', opening }: {
   /** Contesto della pagina («Domani» o dettaglio del piano): il server lo verifica a ogni invio. */
   context?: WebAgentContext | null;
+  /** Solo all'apertura da «Da confermare». La risposta vale per questa revisione. */
+  replyTo?: WebQuestionRef;
   /** Scorciatoie: frasi pronte che partono come un messaggio scritto. Il campo libero resta sempre. */
   shortcuts?: { label: string; say: string }[];
   autoFocus?: boolean;
@@ -192,6 +195,9 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   opening?: () => Promise<WebResult> | null;
 }) {
   const [thread, setThread] = useState<WebThread | null>(null);
+  const [answered, setAnswered] = useState(false);
+  const target = answered ? undefined : replyTo;
+  const question = target && thread?.question?.id === target.id && thread.question.revision === target.revision ? thread.question : null;
   const [loadError, setLoadError] = useState<string | null>(null);
   const [outbox, setOutbox] = useState<Unsent[]>([]);
   const [draft, setDraft] = useState('');
@@ -236,7 +242,9 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   const show = useCallback((next: WebThread) => {
     if (shown.current !== null && shown.current !== next.viewer) forget();
     shown.current = next.viewer;
-    setThread(next);
+    // La verifica automatica di una ricevuta aggiorna lo storico, senza cambiare la domanda scelta.
+    setThread(current => current?.viewer === next.viewer && next.question === undefined && current.question
+      ? { ...next, question: current.question } : next);
     setLoadError(null);
   }, [forget]);
 
@@ -244,14 +252,14 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
 
   const reload = useCallback(async (started?: Promise<WebResult> | null) => {
     try {
-      const result = await (started ?? openAgentThreadAction());
+      const result = await (started ?? openAgentThreadAction(replyTo));
       if (!alive.current) return;
       if (result.ok) show(result.thread);
       else if (result.reason === 'error') setLoadError(result.message);
     } catch {
       if (alive.current) setLoadError('Connessione assente: la conversazione è salvata, riprova tra poco.');
     }
-  }, [show]);
+  }, [show, replyTo]);
 
   /** Il server ha rifiutato perché la sessione è di un'altra persona: si dimentica e si rilegge chi c'è adesso. */
   const identityChanged = useCallback(() => {
@@ -286,7 +294,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     return () => document.removeEventListener('visibilitychange', onVisible);
   }, [reload]);
 
-  useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus]);
+  useEffect(() => { if (autoFocus) inputRef.current?.focus(); }, [autoFocus, question?.acceptsText]);
 
   // Mentre il server legge un file (o riprende un messaggio rimasto a metà) si rilegge la conversazione.
   useEffect(() => {
@@ -323,7 +331,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
   }, [viewer, thread]);
   useEffect(() => { if (viewer && restored.current === viewer) saveOutbox(viewer, waiting); }, [viewer, waiting]);
 
-  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length]);
+  useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length, question]);
 
   const deliver = useCallback(async (item: Unsent) => {
     setBusy(true);
@@ -342,9 +350,9 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
         if (viewer) form.set('viewer', viewer);
         result = await uploadAgentMediaAction(form);
       } else if (item.kind === 'button' && item.buttonId) {
-        result = await sendAgentMessageAction({ kind: 'button', clientId: item.clientId, buttonId: item.buttonId, context: ctx, viewer });
+        result = await sendAgentMessageAction({ kind: 'button', clientId: item.clientId, buttonId: item.buttonId, replyTo: item.replyTo, context: ctx, viewer });
       } else {
-        result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, context: ctx, viewer });
+        result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, replyTo: item.replyTo, context: item.replyTo ? null : ctx, viewer });
       }
       if (!alive.current) return;
       if (result.ok) {
@@ -352,6 +360,10 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
         // Risposta per un'altra persona (accesso cambiato a richiesta già partita): `show` dimentica tutto, anche questo invio.
         const same = shown.current === null || shown.current === result.thread.viewer;
         show(result.thread);
+        if (same && target && item.replyTo?.id === target.id && item.replyTo.revision === target.revision && !result.thread.question) {
+          setAnswered(true);
+          setDraft('');
+        }
         if (same) setOutbox((all) => all.filter((i) => i.clientId !== item.clientId));
       } else if (result.reason === 'identity_changed') {
         identityChanged();
@@ -371,7 +383,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
     } finally {
       if (alive.current) setBusy(false);
     }
-  }, [ctx, viewer, show, identityChanged]);
+  }, [ctx, viewer, show, identityChanged, target]);
 
   // «Riprova» su un messaggio già acquisito: riparte lo stesso evento sul server, senza riscrivere né ricaricare.
   const retryEvent = useCallback(async (clientId: string) => {
@@ -411,13 +423,13 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
 
   const sendText = (text: string) => {
     const body = text.trim();
-    if (!body || busy) return;
+    if (!body || busy || (target && !question?.acceptsText)) return;
     setDraft('');
-    void deliver({ clientId: newId(), kind: 'text', text: body, state: 'sending' });
+    void deliver({ clientId: newId(), kind: 'text', text: body, replyTo: target, state: 'sending' });
   };
   const tap = (buttonId: string, title: string) => {
     if (busy) return;
-    void deliver({ clientId: newId(), kind: 'button', text: title, buttonId, state: 'sending' });
+    void deliver({ clientId: newId(), kind: 'button', text: title, buttonId, replyTo: target, state: 'sending' });
   };
   const sendFile = (file: File) => {
     const caption = draft.trim();
@@ -476,7 +488,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
 
   return (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="agent-chat">
-      {shortcuts.length > 0 && (
+      {!target && shortcuts.length > 0 && (
         <ul className="flex flex-wrap gap-2" aria-label="Domande suggerite">
           {shortcuts.map((s) => (
             <li key={s.label}>
@@ -497,13 +509,13 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
             <button type="button" onClick={() => void reload()} className="font-semibold text-primary link">Riprova</button>
           </p>
         )}
-        {thread && thread.messages.length === 0 && waiting.length === 0 && (
+        {!target && thread && thread.messages.length === 0 && waiting.length === 0 && (
           <p className="text-sm text-ink-muted" data-testid="agent-empty">
             Scrivi cosa ti serve, come faresti in chat: una domanda, un&apos;operazione, oppure allega la foto di un documento. Le modifiche partono solo dopo la tua conferma.
           </p>
         )}
         <ol role="log" aria-live="polite" aria-label="Conversazione con l'agente" className="flex flex-col gap-2">
-          {thread?.messages.map((m) => <Bubble key={m.key} message={m} onTap={tap} onRetry={(id) => void retryEvent(id)} busy={busy} />)}
+          {thread?.messages.map((m) => <Bubble key={m.key} message={target ? { ...m, buttons: undefined } : m} onTap={tap} onRetry={(id) => void retryEvent(id)} busy={busy || !!target} />)}
           {waiting.map((item) => (
             <li key={item.clientId} className="flex justify-end" data-testid="agent-msg-unsent" data-state={item.state}>
               <div className={cn('max-w-[88%] rounded-xl px-3 py-2 text-sm', item.state === 'error' ? 'border border-danger bg-bg text-ink' : 'bg-primary/70 text-primary-fg')}>
@@ -513,7 +525,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
                   <p className="mt-1 flex flex-wrap items-center gap-x-3 text-xs">
                     <span className="font-semibold text-danger">{item.error ?? 'Non inviato'}</span>
                     {(item.kind !== 'file' || item.file) && (
-                      <button type="button" disabled={busy} onClick={() => void deliver(item)} data-testid="agent-retry" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Riprova</button>
+                      <button type="button" disabled={busy || (!!target && (target.id !== item.replyTo?.id || target.revision !== item.replyTo.revision))} onClick={() => void deliver(item)} data-testid="agent-retry" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Riprova</button>
                     )}
                     <button type="button" onClick={() => discard(item)} data-testid="agent-discard" className="inline-flex min-h-[44px] items-center font-semibold text-ink-muted link">Scarta</button>
                   </p>
@@ -528,25 +540,40 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
             <button type="button" onClick={() => { setPolls(0); void reload(); }} className="font-semibold text-primary link">Ricontrolla</button>
           </p>
         )}
+        {target && thread && (
+          <section aria-label="Domanda selezionata" className="mt-3 space-y-2 rounded-xl border border-primary bg-surface-2 p-3 text-sm" data-testid="agent-selected-question">
+            {question ? (
+              <>
+                <p className="whitespace-pre-line break-words font-semibold"><Rich text={question.body} /></p>
+                {question.buttons.map(b => (
+                  <button type="button" key={b.id} disabled={busy} onClick={() => tap(b.id, b.title)}
+                    className="block min-h-[44px] w-full break-words rounded-lg border border-border bg-bg px-3 py-2 text-left font-semibold text-primary hover:bg-surface-offset disabled:opacity-60">
+                    {b.title}
+                  </button>
+                ))}
+              </>
+            ) : <p role="status">La domanda è cambiata o è già chiusa. Controlla «Da confermare».</p>}
+          </section>
+        )}
         <div ref={endRef} />
       </div>
 
       {notice && <p className="text-sm font-semibold text-warning-strong" role="status" data-testid="agent-notice">{notice}</p>}
-      {thread && thread.elsewhere > 0 && (
+      {!target && thread && thread.elsewhere > 0 && (
         <p className="text-sm text-ink-muted" data-testid="agent-elsewhere">
           {thread.elsewhere === 1 ? 'Hai una proposta aperta' : `Hai ${thread.elsewhere} proposte aperte`} in un&apos;altra chat o nell&apos;app:{' '}
           <Link href="/activity?coda=oggi" className="font-semibold text-primary link">Da confermare</Link>
         </p>
       )}
 
-      <form className="flex items-end gap-2 border-t border-divider pt-3" onSubmit={(e) => { e.preventDefault(); sendText(draft); }}>
-        <input ref={fileRef} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="agent-file"
-          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); }} />
-        {mic !== 'recording' && <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Allega una foto, un PDF o un vocale" data-testid="agent-attach"
+      {(!target || question?.acceptsText) && <form className="flex items-end gap-2 border-t border-divider pt-3" onSubmit={(e) => { e.preventDefault(); sendText(draft); }}>
+        {!target && <input ref={fileRef} type="file" accept={ACCEPT} className="sr-only" tabIndex={-1} aria-hidden="true" data-testid="agent-file"
+          onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) sendFile(f); }} />}
+        {!target && mic !== 'recording' && <button type="button" onClick={() => fileRef.current?.click()} disabled={busy} aria-label="Allega una foto, un PDF o un vocale" data-testid="agent-attach"
           className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-offset disabled:opacity-60">
           <Paperclip size={18} aria-hidden="true" />
         </button>}
-        {canRecord && mic !== 'recording' && (
+        {!target && canRecord && mic !== 'recording' && (
           <button type="button" onClick={() => void startRecording()} disabled={busy || mic === 'asking'} aria-label="Registra un vocale" data-testid="agent-record"
             className="inline-flex size-11 shrink-0 items-center justify-center rounded-lg border border-border text-primary hover:bg-surface-offset disabled:opacity-60">
             <Mic size={18} aria-hidden="true" />
@@ -571,7 +598,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
         {mic !== 'recording' && <>
         <label htmlFor="agent-input" className="sr-only">Messaggio per l&apos;agente</label>
         <textarea id="agent-input" ref={inputRef} value={draft} onChange={(e) => setDraft(e.target.value)} rows={1} maxLength={2000} data-testid="agent-input"
-          placeholder={placeholder} enterKeyHint="send"
+          disabled={!!target && busy} placeholder={target ? 'Scrivi la risposta…' : placeholder} enterKeyHint="send"
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); sendText(draft); } }}
           className="max-h-32 min-h-[44px] min-w-0 flex-1 resize-none rounded-xl border border-border bg-bg px-3 py-2.5 text-base" />
         <button type="submit" disabled={busy || draft.trim() === ''} aria-label="Invia" data-testid="agent-send"
@@ -579,7 +606,7 @@ export function AgentChat({ context, shortcuts = [], autoFocus = false, placehol
           <SendHorizontal size={18} aria-hidden="true" />
         </button>
         </>}
-      </form>
+      </form>}
     </div>
   );
 }

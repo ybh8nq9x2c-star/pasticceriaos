@@ -92,14 +92,13 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
   const page = await ownerPage(browser);
   // Si arriva dal menu, non da un indirizzo scritto a mano.
   await page.goto('/dashboard');
-  await page.getByRole('link', { name: 'Da confermare' }).first().click();
-  await expect(page).toHaveURL(/\/activity/);
-  await page.goto('/activity?coda=oggi');
+  await page.getByRole('link', { name: /Da confermare/i }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/activity\?coda=oggi/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
   const queue = page.getByTestId('cause-queue');
   await expect(queue).toBeVisible();
   await expect(queue).toHaveAttribute('data-causes', '4');
-  await expect(queue.getByTestId('cause-queue-summary')).toHaveText(/16 cose da guardare, 4 cause/);
+  await expect(queue.getByTestId('cause-queue-summary')).toHaveText('4 cause · 16 elementi');
   await expect(queue.getByTestId('cause-group')).toHaveCount(4);
   // Ordine per urgenza: cassa, banco, documenti, lotti.
   expect(await queue.getByTestId('cause-group').evaluateAll((els) => els.map((e) => e.getAttribute('data-kind'))))
@@ -109,7 +108,7 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
   const pos = group(page, 'pos_unmapped');
   await expect(pos).toHaveAttribute('data-count', '12');
   await expect(pos).toContainText('«Maritozzo» non è collegato a una ricetta: 12 righe di scontrino ferme');
-  await expect(pos.getByTestId('cause-one-fix')).toHaveText('Una sola correzione sistema tutte le 12 occorrenze.');
+  await expect(pos.getByTestId('cause-one-fix')).toHaveText('Un collegamento sblocca tutte le 12 righe.');
   await expect(pos.getByTestId('cause-channel')).toHaveAttribute('data-where', 'site');
   await expect(pos.getByTestId('cause-fix')).toHaveAttribute('href', /\/sales\/pos\?highlight=/);
 
@@ -117,6 +116,7 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
   const docs = group(page, 'document');
   await expect(docs).toHaveAttribute('data-count', '2');
   await expect(docs).toContainText('2 documenti:');
+  await docs.locator('summary').click();
   await expect(docs.getByRole('link', { name: /DDT n\. DDT-R5-E2E-1/ })).toBeVisible();
   await expect(docs.getByRole('link', { name: /DDT n\. DDT-R5-E2E-2/ })).toBeVisible();
   await expect(docs.getByTestId('cause-one-fix')).toHaveCount(0); // ogni documento va guardato: nessuna promessa falsa
@@ -128,8 +128,9 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
   await expect(lots.getByTestId('cause-fix')).toHaveAttribute('href', `/inventory/movement?tipo=waste&ingrediente=${latte}`);
   await expect(lots.getByTestId('cause-channel')).toHaveAttribute('data-where', 'chat');
   await expect(lots.getByTestId('cause-channel')).toContainText('«Butto 2 l di latte r5, scaduto»');
-  // La stessa causa non compare due volte nella pagina: il lotto scaduto sta nella coda per cause, non anche in «Cose da fare oggi».
-  await expect(page.getByTestId('today-focus').locator('[data-testid="home-task"][data-kind="expiry"]')).toHaveCount(0);
+  // Le attività del turno restano in Oggi, raggiungibili senza duplicare il lotto scaduto.
+  await expect(page.getByTestId('today-focus')).toHaveCount(0);
+  await expect(page.getByRole('link', { name: 'Attività del turno', exact: true })).toHaveAttribute('href', '/dashboard#attivita');
   // La coda dichiara da dove legge e quando.
   await expect(queue.locator('[data-section="eccezioni-per-causa"], [data-testid*="source-stamp"]').first()).toBeVisible();
   expect(await hasHorizontalOverflow(page)).toBe(false);
@@ -156,6 +157,8 @@ for (const [label, viewport] of [['telefono', { width: 390, height: 844 }], ['ta
     }
     if (viewport.width < 640) {
       // Sul telefono anche i link delle singole occorrenze sono bersagli da dito.
+      await group(page, 'document').locator('summary').click();
+      await expect(group(page, 'document').getByRole('link', { name: /DDT n\./ })).toHaveCount(2);
       for (const link of await group(page, 'document').getByRole('link', { name: /DDT n\./ }).all()) {
         expect((await link.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
@@ -222,11 +225,12 @@ test('C4 · una correzione, una voce in meno: scartato il lotto scaduto, la caus
   await expect(page.getByTestId('stock-exit-outcome')).toBeVisible({ timeout: 45_000 });
   await expect.poll(() => lot(lotExpired), { timeout: 45_000 }).toBe(0);
   expect(stock(latte)).toBe(8);
-  await page.goto('/activity?coda=oggi');
+  await page.getByRole('link', { name: /Da confermare/i }).filter({ visible: true }).first().click();
+  await expect(page).toHaveURL(/\/activity\?coda=oggi/);
   const queue = page.getByTestId('cause-queue');
   await expect(queue).toHaveAttribute('data-causes', '3');
   await expect(group(page, 'lots_expired')).toHaveCount(0);
-  await expect(queue.getByTestId('cause-queue-summary')).toHaveText(/15 cose da guardare, 3 cause/);
+  await expect(queue.getByTestId('cause-queue-summary')).toHaveText('3 cause · 15 elementi');
   // Il banco sotto zero porta alla produzione fatta, con la ricetta già scelta.
   await group(page, 'counter_negative').getByTestId('cause-fix').click();
   await expect(page).toHaveURL(new RegExp(`/production\\?registra=1&recipe=${bigne}`));
@@ -254,5 +258,37 @@ test('C5 · grafico delle vendite con tabella equivalente, anche a 768 px', asyn
   expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
   await table.scrollIntoViewIfNeeded();
   await snap(page, 'C5-vendite-tabella-768');
+  await page.context().close();
+});
+
+test('C6 · quindici documenti, rientro sulla seconda pagina e poi sul successivo dopo l’archiviazione', async ({ browser }) => {
+  db(`insert into public.commercial_documents (organization_id, supplier_id, document_type, document_number, document_date)
+      select '${orgId}', '${supplierId}', 'delivery_note', 'DDT-R5-E2E-' || n, ${TODAY} from generate_series(3,15) n`);
+  const page = await ownerPage(browser, { width: 390, height: 664 });
+  await page.goto('/dashboard');
+  await page.getByRole('link', { name: /Da confermare/i }).filter({ visible: true }).first().click();
+  const docs = group(page, 'document');
+  await expect(docs).toHaveAttribute('data-count', '15');
+  await docs.locator('summary').click();
+  const links = docs.getByRole('link', { name: /DDT n\./ });
+  await expect(links).toHaveCount(12);
+  await docs.getByRole('link', { name: 'Successivi' }).click();
+  await expect(links).toHaveCount(3);
+  await expect(docs.getByRole('link', { name: 'Precedenti' })).toBeVisible();
+  const number = (await links.nth(1).innerText()).match(/DDT-R5-E2E-\d+/)![0];
+  const next = (await links.nth(2).innerText()).match(/DDT-R5-E2E-\d+/)![0];
+  await links.nth(1).click();
+  await expect(page.getByRole('heading', { level: 1 })).toContainText(number);
+  await page.getByRole('link', { name: /Torna a Da confermare/ }).click();
+  await expect(docs.locator('#cause')).toContainText(number);
+  await expect(docs.locator('#cause')).toBeInViewport();
+  await docs.locator('#cause').click();
+  await page.getByRole('button', { name: 'Archivia documento' }).click();
+  await expect(page.getByRole('button', { name: 'Archivia documento' })).toHaveCount(0, { timeout: 30_000 });
+  await page.getByRole('link', { name: 'Riprendi le verifiche' }).click();
+  await expect(docs).toHaveAttribute('data-count', '14');
+  await expect(links).toHaveCount(2);
+  await expect(docs.locator('#cause')).toContainText(next);
+  await expect(docs.locator('#cause')).toBeInViewport();
   await page.context().close();
 });

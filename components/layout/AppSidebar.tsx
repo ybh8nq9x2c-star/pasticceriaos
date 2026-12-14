@@ -10,14 +10,16 @@
 // =============================================================================
 
 import Link from 'next/link';
-import { usePathname } from 'next/navigation';
+import { useNavigationPath } from './useNavigationPath';
 import { ChevronDown, Menu } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/shared/Logo';
 import { OrgBadge } from '@/components/layout/OrgBadge';
 import { ChannelChip } from '@/components/today/ChannelChip';
+import { ReadyBadge } from '@/components/today/ReadyBadge';
 import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
   CUSTOMER_NAV,
+  CUSTOMER_DECISIONS,
   CUSTOMER_SERVICE_NAV,
   SUPPLIER_NAV,
   isActivePath,
@@ -43,7 +45,7 @@ export function AppSidebar({
   lowStockCount = 0,
   channel,
 }: AppSidebarProps) {
-  const pathname = usePathname();
+  const pathname = useNavigationPath();
   const sections: NavSection[] = variant === 'customer' ? CUSTOMER_NAV : SUPPLIER_NAV;
   const homeHref = variant === 'customer' ? '/dashboard' : '/supplier';
   const workspaceLabel = variant === 'customer' ? 'Pasticceria' : 'Fornitore';
@@ -131,7 +133,12 @@ function SidebarSections({ sections, pathname, lowStockCount }: {
                   )}
                 </span>
                 {!active && <LinkPending />}
-                <span className="hidden xl:inline truncate">{item.label}</span>
+                <span className="sr-only xl:not-sr-only xl:truncate">{item.label}</span>
+                {item === CUSTOMER_DECISIONS && (
+                  <span className="absolute top-0 right-0 inline-flex xl:static xl:ml-auto">
+                    <ReadyBadge />
+                  </span>
+                )}
                 {showBadge && (
                   <span
                     aria-label={`${lowStockCount} ingredienti sotto soglia`}

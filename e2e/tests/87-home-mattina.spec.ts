@@ -1,7 +1,7 @@
 // =============================================================================
 // LA HOME DEL MATTINO — dal messaggio in chat al piano sul sito, e da lì all'azione.
 //
-// Sei prove sul percorso del titolare (richiesta del lavoro):
+// Sette prove sul percorso del titolare (richiesta del lavoro):
 //   H1 · comunico il piano in chat: la home GIÀ APERTA lo mostra senza ricaricare;
 //        una consegna duplicata produce un solo risultato;
 //   H2 · un vocale parla di ieri e di oggi: nel piano entra solo oggi;
@@ -13,6 +13,7 @@
 //        un dato mancante non diventa zero;
 //   H6 · da telefono e da tastiera si raggiungono piano, dettaglio del costo e
 //        attività urgente; permessi e isolamento valgono su riepiloghi e link diretti.
+//   H7 · il primo comando resta visibile con sette ricette e il resto del piano si espande sul posto.
 //
 // Telegram è il banco di prova dello stesso motore di WhatsApp (API di Telegram e
 // MiMo simulati in locale, e2e/helpers/telegram-sim.ts): ciò che qui è verde vale
@@ -189,6 +190,9 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     const costs = page.getByTestId('home-costs');
     await expect(costs).toHaveAttribute('data-state', 'partial');
     await expect(costs).toContainText('Costo ingredienti previsto');
+    await expect(page.getByTestId('home-cost-missing')).toBeVisible();
+    await expect(page.getByTestId('home-cost-value').first()).toBeHidden();
+    await page.getByTestId('home-cost-expand').click();
     // Tre dosi da 12 € l'una: 36 €; 12 porzioni per dose: 1 € a porzione.
     await expect(costRow(page, 'Crostata di frutta')).toContainText('€1,00 a porzione');
     await expect(costRow(page, 'Crostata di frutta').getByTestId('home-cost-value')).toContainText('€36,00');
@@ -248,6 +252,7 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     await back.getByRole('link', { name: 'Torna a Oggi' }).click();
     await page.waitForURL(/\/dashboard$/);
     // 2 kg di farina a 1,20 + 1 kg di burro a 8,00 = 10,40 € a infornata; due infornate: 20,80 €.
+    await page.getByTestId('home-cost-expand').click();
     await expect(costRow(page, 'Croissant').getByTestId('home-cost-value')).toContainText('€20,80');
     await expect(costRow(page, 'Croissant')).toContainText('€0,43 a porzione');
     await expect(page.getByTestId('home-costs')).toHaveAttribute('data-state', 'complete');
@@ -354,15 +359,20 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
       await snap(page, 'H6-telefono-home');
       // Bersagli da dito: almeno 44 px.
-      for (const target of [page.getByTestId('home-plan-open'), page.getByTestId('home-task').first().getByRole('link'), page.getByTestId('home-cost-value').first(), page.getByTestId('home-cost-missing')]) {
+      await page.getByTestId('home-cost-expand').tap();
+      for (const target of [
+        page.getByTestId('home-plan-open'), page.getByTestId('home-plan-expand'),
+        page.getByTestId('home-plan-register').first(), page.getByTestId('home-task').first().getByRole('link'),
+        page.getByTestId('home-cost-expand'), page.getByTestId('home-cost-value').first(), page.getByTestId('home-cost-missing'),
+      ]) {
         await expect(target).toBeVisible();
         expect((await target.boundingBox())!.height).toBeGreaterThanOrEqual(44);
       }
-      // Si tocca la RIGA della ricetta: tutta la scheda del piano è un unico link esteso.
-      const row = (await planRow(page, 'Crostata di frutta').boundingBox())!;
-      await page.touchscreen.tap(row.x + row.width / 2, row.y + row.height / 2);
+      // Il link al piano resta distinto dalla registrazione della ricetta in evidenza.
+      await page.getByTestId('home-plan-open').tap();
       await page.waitForURL(new RegExp(`/production/${world.planId}$`));
       await page.goto('/dashboard');
+      await page.getByTestId('home-cost-expand').tap();
       await page.getByTestId('home-cost-value').first().tap();
       await page.waitForURL(/\/dashboard\/costi#r-/);
       await expect(page.getByTestId('cost-detail-planned').first()).toHaveText('€36,00');
@@ -378,8 +388,14 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
     const desk = await asUser(browser, HOME_OWNER!, { viewport: { width: 1440, height: 900 } });
     try {
       const page = desk.page;
-      const reach = async (target: Locator, arrived: RegExp) => {
+      const reach = async (target: Locator, arrived: RegExp, expandCosts = false) => {
         await page.goto('/dashboard');
+        if (expandCosts) {
+          const disclosure = page.getByTestId('home-cost-expand');
+          await expect(disclosure).toBeVisible();
+          await tabTo(page, disclosure);
+          await page.keyboard.press('Enter');
+        }
         await expect(target).toBeVisible();
         await tabTo(page, target);
         await expect(target).toHaveCSS('outline-style', 'solid');
@@ -388,7 +404,7 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       };
       await reach(page.getByTestId('home-plan-open'), new RegExp(`/production/${world.planId}$`));
       await reach(page.getByTestId('home-task').filter({ hasText: 'Molino Rossi' }).getByRole('link'), new RegExp(`/receipts/${world.receiptId}`));
-      await reach(page.getByTestId('home-cost-value').first(), /\/dashboard\/costi#r-/);
+      await reach(page.getByTestId('home-cost-value').first(), /\/dashboard\/costi#r-/, true);
       await reach(page.getByTestId('home-cost-missing'), /\/costo\?da=oggi/);
       // Desktop: piano, attività e costi insieme nel primo schermo.
       await page.goto('/dashboard');
@@ -406,6 +422,7 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       const page = viewer.page;
       await page.goto('/dashboard');
       await expect(planRow(page, 'Crostata di frutta')).toContainText('3 dosi');
+      await expect(page.getByTestId('home-plan-register')).toHaveCount(0);
       await expect(page.getByTestId('home-task').filter({ hasText: 'Molino Rossi' }).getByRole('link')).toHaveText('Vedi il ricevimento di Molino Rossi');
       await expect(costRow(page, 'Croissant')).toContainText('Manca il prezzo del burro');
       await expect(page.getByTestId('home-cost-missing')).toHaveText(/Vedi il dettaglio/);
@@ -468,6 +485,41 @@ test.describe('Home del mattino · costi, fonti, accesso', () => {
       } finally {
         await who.context.close();
       }
+    }
+  });
+
+  test('H7 · sette ricette, prima attività sopra la barra e accesso diretto alle dosi', async ({ browser }) => {
+    const world = freshHomeWorld(HOME_OWNER!.email, null);
+    // Stesso piano di H6, con altre cinque ricette. L'ultima ha una frazione di dose.
+    db(`with extra as (
+          insert into recipes (organization_id, name, category, base_portions)
+          select '${world.orgId}', 'Ricetta turno ' || i, 'Fixture home', 12 from generate_series(1, 5) as i
+          returning id, name
+        )
+        insert into production_plan_items (production_plan_id, recipe_id, batch_count, sort_order)
+        select '${world.planId}', id, case when name = 'Ricetta turno 5' then 0.75 else 1 end,
+          1 + right(name, 1)::integer from extra`);
+    const { page, context } = await asUser(browser, HOME_OWNER!, { viewport: { width: 390, height: 664 }, hasTouch: true, isMobile: true });
+    try {
+      await page.goto('/dashboard');
+      await expect(page.getByTestId('home-plan-progress')).toContainText('0 di 9,75');
+      const rows = page.getByTestId('home-plan-row').filter({ visible: true });
+      await expect(rows).toHaveCount(1);
+      const action = page.getByTestId('home-task').first().getByRole('link');
+      await expect(action).toBeInViewport({ ratio: 1 });
+      const rect = (await action.boundingBox())!;
+      expect(rect.y + rect.height).toBeLessThanOrEqual((await page.locator('nav.fixed.bottom-0').boundingBox())!.y);
+      const expand = page.getByTestId('home-plan-expand');
+      await expand.tap();
+      await expect(expand).toHaveAttribute('aria-expanded', 'true');
+      await expect(rows).toHaveCount(7);
+      await expect(planRow(page, 'Ricetta turno 5').getByTestId('home-plan-register')).toHaveAttribute('href', /&dosi=0\.75#registra$/);
+      await expand.tap();
+      await expect(rows).toHaveCount(1);
+      await rows.first().getByTestId('home-plan-register').tap();
+      await page.waitForURL(new RegExp(`/production\\?registra=1&recipe=${world.recipes.crostata}&dosi=3#registra$`));
+    } finally {
+      await context.close();
     }
   });
 });

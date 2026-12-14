@@ -1,78 +1,151 @@
-// =============================================================================
-// <CauseQueue> — «Da confermare», eccezioni raggruppate per CAUSA (R5, ADR 015).
-// Una causa = una voce = una correzione. Il gruppo dice quante occorrenze ha,
-// le elenca (ognuna con il suo link) e dichiara se una sola correzione le chiude
-// tutte. Dove la correzione si può dire all'agente, mostra la frase; dove è
-// un'impostazione, dice che si fa dal sito. Server component: nessuno stato.
-// =============================================================================
-
+// Verifiche per causa (ADR 015). Il dettaglio si apre sul posto, senza ricaricare la coda.
 import Link from 'next/link';
-import { CheckCircle2 } from 'lucide-react';
+import { FACT_LABELS } from '@/lib/fact-state';
+import { ChevronDown } from 'lucide-react';
 import { SourceStamp } from '@/components/ui/SourceStamp';
-import { queueTotals, type CauseGroup } from '@/modules/activity/decision-queue';
+import {
+  causeItemHref, POS_EVENT_LIMIT, queueTotals, returnIndex,
+  type CauseGroup, type QueueReturn,
+} from '@/modules/activity/decision-queue';
 import type { SectionSource } from '@/lib/source-status';
 
-const fixPrimary = 'inline-flex min-h-[44px] items-center rounded-lg bg-primary px-4 py-2 font-semibold text-primary-fg hover:bg-primary-hover';
-const fixSecondary = 'inline-flex min-h-[44px] items-center rounded-lg border border-border bg-surface-2 px-4 py-2 font-semibold text-ink hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset';
+const fixPrimary = 'bg-primary text-primary-fg hover:bg-primary-hover';
+const fixSecondary = 'border border-border bg-surface-2 text-ink hover:border-[color:var(--color-primary-soft)] hover:bg-surface-offset';
+const rowLink = 'link inline-flex min-h-11 max-w-full items-center break-words font-semibold text-primary';
+const documentsPerPage = 12;
 
-export function CauseQueue({ groups, source, canWrite }: { groups: CauseGroup[]; source: SectionSource; canWrite: boolean }) {
-  const totals = queueTotals(groups);
+function documentPage(group: CauseGroup, start: number) {
+  const params = new URLSearchParams({ coda: 'oggi', causa: group.id, indice: String(start) });
+  return `/activity?${params}#cause`;
+}
+
+function CauseDetails({ group, canWrite, selected }: {
+  group: CauseGroup;
+  canWrite: boolean;
+  selected: number | null;
+}) {
+  const documents = group.kind === 'document';
+  const multiple = group.items.length > 1;
+  const start = documents ? Math.floor((selected ?? 0) / documentsPerPage) * documentsPerPage : 0;
+  const items = documents ? group.items.slice(start, start + documentsPerPage) : group.items;
+  const end = start + items.length;
+  const summary = !multiple ? 'Perché è qui?' : documents ? 'Scegli un documento'
+    : group.kind === 'pos_failed' ? 'Mostra gli scontrini'
+    : group.kind === 'counter_negative' ? 'Scegli un prodotto' : 'Scegli un ingrediente';
+
   return (
-    <section aria-labelledby="cause-queue-title" data-testid="cause-queue" data-causes={totals.causes} className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
-      <h2 id="cause-queue-title" className="text-xl font-bold">Eccezioni, per causa</h2>
-      {groups.length > 0 && (
-        <p data-testid="cause-queue-summary" className="text-ink-muted">
-          <span className="tabular-nums">{totals.occurrences}</span> {totals.occurrences === 1 ? 'cosa da guardare' : 'cose da guardare'},{' '}
-          <span className="tabular-nums">{totals.causes}</span> {totals.causes === 1 ? 'causa' : 'cause'}: la stessa causa si corregge una volta.
+    <details open={selected !== null && multiple} className="group f0b-label text-ink-muted">
+      <summary className="flex min-h-11 cursor-pointer list-none items-center gap-1 font-semibold text-primary [&::-webkit-details-marker]:hidden">
+        {summary}
+        <ChevronDown size={18} aria-hidden="true" className="shrink-0 group-open:rotate-180" />
+      </summary>
+      <p className="break-words">{group.why}</p>
+      {multiple && (
+        <ol className="divide-y divide-divider">
+          {items.map((item, i) => {
+            const index = start + i;
+            // Per gli scontrini c'è un solo elenco di destinazione. Evita decine di link identici.
+            const href = group.kind === 'pos_failed' ? null : causeItemHref(group, index, canWrite);
+            const current = index === selected;
+            return (
+              <li key={href ?? index} className={`break-words tnum ${current ? 'rounded-lg bg-primary-light px-2 text-ink' : ''}`}>
+                {href ? (
+                  <Link prefetch={false} href={href} id={current ? 'cause' : undefined} aria-current={current ? 'step' : undefined}
+                    className={`${rowLink} scroll-mt-24`}>
+                    <span>{documents && `${index + 1}. `}{item.label}</span>
+                  </Link>
+                ) : <p className="py-2">{item.label}</p>}
+              </li>
+            );
+          })}
+        </ol>
+      )}
+      {documents && group.items.length > documentsPerPage && (
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          {start > 0 && <Link className={rowLink} prefetch={false} href={documentPage(group, start - documentsPerPage)}>Precedenti</Link>}
+          <span className="tnum">{start + 1}–{end} di {group.items.length}</span>
+          {end < group.items.length && <Link className={rowLink} prefetch={false} href={documentPage(group, end)}>Successivi</Link>}
+        </div>
+      )}
+      {canWrite && (
+        <p data-testid="cause-channel" data-where={group.channel.where} className="mt-1 break-words">
+          {group.channel.where === 'site' ? group.channel.reason
+            : group.kind === 'counter_negative' ? 'In chat indica il prodotto e la quantità effettivamente sfornata.'
+            : group.kind === 'lots_excess' ? 'In chat indica l’ingrediente, la quantità contata e l’unità di misura.'
+            : <>In chat puoi scrivere «{group.channel.say}».</>}
         </p>
+      )}
+    </details>
+  );
+}
+
+export function CauseQueue({ groups, source, canWrite, primary = true, ritorno }: {
+  groups: CauseGroup[];
+  source: SectionSource;
+  canWrite: boolean;
+  primary?: boolean;
+  ritorno?: QueueReturn;
+}) {
+  const totals = queueTotals(groups);
+  const posCount = groups.reduce((n, g) => n + (g.kind === 'pos_failed' ? g.count : 0), 0);
+  const returning = groups.some(g => g.kind === 'document' && g.id === ritorno?.causa);
+  return (
+    <section id={returning ? undefined : 'cause'} aria-labelledby="cause-queue-title" data-testid="cause-queue"
+      data-causes={totals.causes} className="scroll-mt-24 space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h2 id="cause-queue-title" className="text-xl font-bold">{FACT_LABELS.to_verify}</h2>
+        {groups.length > 0 && (
+          <p data-testid="cause-queue-summary" className="f0b-label tnum text-ink-muted">
+            {totals.causes} {totals.causes === 1 ? 'causa' : 'cause'} · {totals.occurrences} {totals.occurrences === 1 ? 'elemento' : 'elementi'}
+          </p>
+        )}
+      </div>
+      {!canWrite && groups.length > 0 && <p className="f0b-label text-ink-muted">Sola lettura. Per le correzioni rivolgiti al titolare.</p>}
+      {posCount >= POS_EVENT_LIMIT && (
+        <p className="f0b-label text-warning-strong">Il conteggio include solo gli ultimi {POS_EVENT_LIMIT} scontrini con problemi.</p>
+      )}
+      {ritorno?.documento && !returning && source.state === 'ok' && (
+        <p role="status" className="text-ink-muted">Il gruppo di documenti non compare più tra le verifiche aperte.</p>
       )}
       {groups.length > 0 && (
         <ol className="divide-y divide-divider">
-          {groups.map((g, index) => (
-            <li key={g.id} data-testid="cause-group" data-kind={g.kind} data-count={g.count} className="space-y-2 py-4 first:pt-0 last:pb-0">
-              <div className="flex flex-wrap items-start justify-between gap-x-4 gap-y-2">
-                <div className="min-w-0 grow basis-56">
-                  <p className="break-words font-semibold">{g.title}</p>
-                  <p className="f0b-label text-ink-muted">{g.why}</p>
+          {groups.map((g, index) => {
+            const selected = returnIndex(g, ritorno);
+            const multiple = g.items.length > 1;
+            const target = g.kind === 'document' || !canWrite
+              ? causeItemHref(g, selected ?? 0, canWrite)
+              : g.fix.href;
+            const label = g.kind === 'document' && selected !== null && multiple
+              ? `Apri documento ${selected + 1} di ${g.count}`
+              : canWrite || g.kind === 'document' ? g.fix.label
+              : multiple ? 'Apri la prima scheda' : 'Apri la scheda';
+            return (
+              <li key={g.id} data-testid="cause-group" data-kind={g.kind} data-count={g.count} className="pt-3 first:pt-0">
+                <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-2">
+                  <div className="min-w-0 grow basis-56">
+                    <h3 className="break-words font-semibold">{g.title}</h3>
+                    {!multiple && <p className="f0b-label break-words tnum text-ink-muted">{g.items[0]?.label}</p>}
+                    {g.fix.resolvesAll && g.count > 1 && (
+                      <p data-testid="cause-one-fix" className="f0b-label font-semibold text-success-strong">
+                        Un collegamento sblocca tutte le {g.count} righe.
+                      </p>
+                    )}
+                  </div>
+                  {target && (
+                    <Link href={target} prefetch={false} id={selected !== null && !multiple ? 'cause' : undefined}
+                      data-testid="cause-fix" className={`inline-flex min-h-11 max-w-full scroll-mt-24 items-center rounded-lg px-4 py-2 font-semibold ${primary && index === 0 && canWrite ? fixPrimary : fixSecondary}`}>
+                      <span className="min-w-0 break-words">{label}</span>
+                    </Link>
+                  )}
                 </div>
-                {/* Al massimo un pieno per schermata: la prima causa; le altre contornate (DESIGN_SYSTEM §4). */}
-                <Link href={g.fix.href} data-testid="cause-fix" className={index === 0 ? fixPrimary : fixSecondary}>
-                  {canWrite ? g.fix.label : 'Apri'}
-                </Link>
-              </div>
-              {g.fix.resolvesAll && g.count > 1 && (
-                <p data-testid="cause-one-fix" className="f0b-label font-semibold text-success-strong">
-                  Una sola correzione sistema tutte le <span className="tabular-nums">{g.count}</span> occorrenze.
-                </p>
-              )}
-              <ul className="f0b-label space-y-0.5 text-ink-muted">
-                {g.items.map((item, i) => (
-                  <li key={i} className="break-words tabular-nums">
-                    {item.href
-                      ? <Link href={item.href} className="inline-flex min-h-[44px] items-center font-semibold text-primary link fine:sm:min-h-0">{item.label}</Link>
-                      : item.label}
-                  </li>
-                ))}
-                {g.more > 0 && <li className="tabular-nums">…e {g.more === 1 ? '1 altra' : `altre ${g.more}`}.</li>}
-              </ul>
-              <p data-testid="cause-channel" data-where={g.channel.where} className="f0b-label text-ink-muted">
-                {g.channel.where === 'chat'
-                  ? <>In chat puoi scrivere: <span className="font-semibold text-ink">«{g.channel.say}»</span>.</>
-                  : g.channel.reason}
-              </p>
-            </li>
-          ))}
+                <CauseDetails group={g} canWrite={canWrite} selected={selected} />
+              </li>
+            );
+          })}
         </ol>
       )}
-      {groups.length === 0 && source.state === 'ok' && (
-        <p className="flex items-center gap-2 font-semibold text-success-strong">
-          <CheckCircle2 size={22} aria-hidden="true" /> Nessuna eccezione aperta
-        </p>
-      )}
-      {groups.length === 0 && source.state !== 'ok' && (
-        <p className="text-ink-muted">Non posso dire che non ci siano eccezioni: una fonte non si è letta.</p>
-      )}
-      <SourceStamp source={source} retryHref="/activity?coda=oggi" section="eccezioni-per-causa" />
+      {!groups.length && <p className="text-ink-muted">{source.state === 'ok' ? 'Nessuna eccezione aperta.' : 'Verifiche incomplete. Riprova a leggere le fonti mancanti.'}</p>}
+      <SourceStamp source={source} retryHref="/activity?coda=oggi#cause" section="eccezioni-per-causa" />
     </section>
   );
 }

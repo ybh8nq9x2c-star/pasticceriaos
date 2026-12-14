@@ -1,5 +1,5 @@
 // =============================================================================
-// app/(main)/activity/page.tsx — «Attività» (UX-21, U1.7).
+// app/(main)/activity/page.tsx — Da confermare, ricevute e avvisi.
 // Feed della tabella `notifications`: conferme e segnalazioni dal portale
 // fornitore, documenti allegati, avvisi scadenze, anomalie della riconciliazione
 // notturna. La campanella resta l'indicatore delle scorte sotto soglia.
@@ -15,9 +15,13 @@ import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
 import { MarkAllReadButton } from './MarkAllReadButton';
 import { cn } from '@/lib/utils';
-import { TodayFocusBlock } from '@/components/today/TodayFocusBlock';
-import { readTodayFocus } from '../dashboard/read-today-focus';
-import { myWork } from '@/modules/whatsapp/work-service';
+import { readChannel } from '../dashboard/read-channel';
+import { myOpenWork, myReceipts } from '@/modules/whatsapp/work-service';
+import { requireSession } from '@/modules/identity/service';
+import { WaitingQuestions } from '@/components/today/WaitingQuestions';
+import { ReadySnapshot } from '@/components/today/ReadyBadge';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { decisionState, splitPendingSales } from '@/modules/activity/decision-state';
 import { getHomePulse } from '@/modules/reporting/pulse-service';
 import { businessToday } from '@/lib/business-calendar';
 import { HomeLive } from '@/components/today/HomeLive';
@@ -30,7 +34,55 @@ import { listMyProposals, readLinkedProposal } from '@/modules/whatsapp/site';
 import { CauseQueue } from '@/components/today/CauseQueue';
 import { readDecisionQueue } from '@/modules/activity/queue-service';
 
-export const metadata: Metadata = { title: 'Attività' };
+type Query = {
+  coda?: string; proposta?: string; revisione?: string; vista?: string;
+  causa?: string; indice?: string; documento?: string;
+};
+
+export async function generateMetadata({ searchParams }: { searchParams: Promise<Query> }): Promise<Metadata> {
+  const { coda, proposta, vista } = await searchParams;
+  if (coda === 'operazioni') return { title: 'Ordini e documenti' };
+  if (coda !== 'oggi') return { title: 'Avvisi' };
+  return { title: proposta !== undefined ? 'Proposta dalla chat' : vista === 'ricevute' ? 'Ricevute' : 'Da confermare' };
+}
+
+const queueUrl = '/activity?coda=oggi';
+
+function QueueHeader({ history = false }: { history?: boolean }) {
+  const tab = (selected: boolean) => cn('inline-flex min-h-11 items-center border-b-2 px-1 font-semibold',
+    selected ? 'border-primary text-primary' : 'border-transparent text-ink-muted hover:text-primary');
+  return (
+    <header id="coda" className="scroll-mt-20 space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4">
+        <h1 className="text-2xl font-bold sm:text-3xl">Da confermare</h1>
+        <Link href="/dashboard#attivita" className="link inline-flex min-h-11 items-center font-semibold">Attività del turno</Link>
+      </div>
+      <nav aria-label="Decisioni e ricevute" className="flex flex-wrap gap-x-6 border-b border-border">
+        <Link href={queueUrl} className={tab(!history)} aria-current={!history ? 'page' : undefined}>Aperte</Link>
+        <Link prefetch={false} href={queueUrl + '&vista=ricevute'} className={tab(history)} aria-current={history ? 'page' : undefined}>Ricevute</Link>
+      </nav>
+    </header>
+  );
+}
+
+async function RecentReceipts() {
+  const receipts = await myReceipts().catch(() => null);
+  const at = new Date().toISOString();
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="recent-receipts">
+      <h2 className="text-xl font-bold">Le tue ultime 5 ricevute</h2>
+      {receipts?.length === 0 && <p className="text-ink-muted">Non hai ancora ricevute.</p>}
+      {receipts?.map(r => (
+        <details key={r.id} className="break-words border-b border-divider pb-1">
+          <summary className="min-h-11 cursor-pointer py-2 font-semibold">{new Date(r.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' })} · {r.lines[0]}</summary>
+          {r.lines.slice(1).map((line, i) => <p key={i}><ReceiptLine line={line} /></p>)}
+        </details>
+      ))}
+      <SourceStamp source={receipts ? { state: 'ok', at } : { state: 'unavailable', missing: ['ricevute'], at }}
+        retryHref={queueUrl + '&vista=ricevute'} section="ricevute-personali" />
+    </section>
+  );
+}
 
 const KIND_UI: Record<ActivityKind, { icon: typeof Info; tone: string; label: string }> = {
   info:  { icon: Info,          tone: 'text-info-strong',    label: 'Informazione' },
@@ -42,11 +94,13 @@ function fmtTime(iso: string) {
   return new Date(iso).toLocaleTimeString('it-IT', { hour: '2-digit', minute: '2-digit' });
 }
 
-export default async function ActivityPage({ searchParams }: { searchParams: Promise<{ coda?: string; proposta?: string; revisione?: string }> }) {
-  const { coda, proposta, revisione } = await searchParams;
+export default async function ActivityPage({ searchParams }: { searchParams: Promise<Query> }) {
+  const { coda, proposta, revisione, vista, causa, indice, documento } = await searchParams;
   if (coda === 'oggi') {
     // Prima l’impronta, poi le righe. Così un cambio durante la lettura verrà rilevato da HomeLive.
-    const pulse = await getHomePulse(businessToday()).catch(() => null);
+    const today = businessToday();
+    const inQueue = proposta === undefined && vista !== 'ricevute';
+    const pulse = await getHomePulse(today, { decisions: inQueue, reuseOpenWork: inQueue }).catch(() => null);
     // Nel passaggio dalla chat non affiancare mai un altro pulsante di conferma,
     // nemmeno se la riga indicata nel link non è più disponibile.
     if (proposta !== undefined) {
@@ -70,47 +124,61 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         </div>
       );
     }
-    // Le proposte della chat non sono un requisito della coda: se il canale non risponde, la coda resta.
-    // R5: le eccezioni arrivano raggruppate per causa (una causa, una correzione), dopo le proposte aperte.
-    const [{ focus, orgId, userId, canWrite, channel }, proposals, queue, work, sales] = await Promise.all([
-      readTodayFocus({ channel: true }), listMyProposals().catch(() => null), readDecisionQueue(), myWork().catch(() => null),
-      getSalesRegime().then(async r => r.regime === 'manual' ? pendingSales(await listOrderAccounts(undefined, 'delivered'), true).reverse() : []).catch(() => null),
+    if (!inQueue) {
+      return (
+        <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+          <HomeLive pulse={pulse} />
+          <QueueHeader history />
+          <RecentReceipts />
+          <Link className="link inline-flex min-h-11 items-center" href="/activity">Avvisi della pasticceria</Link>
+        </div>
+      );
+    }
+
+    // Nessuna lettura del piano, dei costi o dello storico in questa vista.
+    const { userId, organizationId, role } = await requireSession();
+    const canWrite = role !== 'viewer';
+    const [channel, proposals, queue, work, sales] = await Promise.all([
+      readChannel(organizationId, role).catch(() => null),
+      listMyProposals().catch(() => null),
+      readDecisionQueue({ site: true }),
+      myOpenWork().catch(() => null),
+      getSalesRegime().then(async r => r.regime === 'manual'
+        ? pendingSales(await listOrderAccounts(undefined, 'delivered'), true).reverse() : []).catch(() => null),
     ]);
-    const telegram = channel.kind === 'telegram_active' ? channel.href : undefined;
+    const telegram = channel?.kind === 'telegram_active' ? channel.href : undefined;
+    const groups = splitPendingSales(sales ?? [], today);
+    const status = decisionState({ canWrite, proposals, work, sales, queue });
+    const twoColumns = (!!proposals?.length || !!work?.questions.length || !!sales?.length) && !!queue.groups.length;
     return (
-      <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
-        <PageHeader title="Da confermare" subtitle="Proposte aperte ed eccezioni che aspettano una decisione, raggruppate per causa." />
-        <HomeLive pulse={pulse} />
-        {(!proposals || !work) && <p role="alert">Non riesco a leggere tutte le proposte e le ricevute. Controlla la chat prima di riprovare.</p>}
-        <ChannelProposals proposals={proposals ?? []} telegram={telegram} canWrite={canWrite} />
-        {work && work.questions.length > 0 && (
-          <section className="space-y-2 rounded-xl border border-border bg-surface-2 p-4" data-testid="pending-questions">
-            <h2 className="text-xl font-bold">In attesa di una risposta</h2>
-            <ul className="divide-y divide-divider">{work.questions.map(q => (
-              <li key={q.id} className="break-words py-2">
-                <p>{q.question}</p>
-                {q.channel === 'telegram' && telegram
-                  ? <a href={telegram} target="_blank" rel="noopener noreferrer" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Rispondi in Telegram</a>
-                  : <p className="text-sm text-ink-muted">Riprendi {q.channel === 'web' ? 'nella chat dell’agente sul sito' : q.channel === 'telegram' ? 'in Telegram' : 'nella chat originale'}.</p>}
-              </li>
-            ))}</ul>
-          </section>
-        )}
-        {sales ? <PendingSales accounts={sales} canWrite={canWrite} /> : <p role="alert">Vendite dei ritiri da verificare. Apri le prenotazioni.</p>}
-        {work && work.receipts.length > 0 && (
-          <section className="rounded-xl border border-border bg-surface-2 p-4" data-testid="recent-receipts">
-            <h2 className="text-xl font-bold">Le tue ultime ricevute</h2>
-            {work.receipts.map(r => (
-              <details key={r.id} className="break-words border-b border-divider py-2">
-                <summary className="min-h-[44px] cursor-pointer py-2 font-semibold">{new Date(r.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' })} · {r.lines[0]}</summary>
-                {r.lines.slice(1).map((line, i) => <p key={i}><ReceiptLine line={line} /></p>)}
+      <div className={cn('f0b-page mx-auto space-y-4 p-4 sm:p-6', twoColumns ? 'max-w-6xl' : 'max-w-3xl')}>
+        <HomeLive pulse={pulse} decisions />
+        <ReadySnapshot count={status.ready} />
+        <QueueHeader />
+        <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+          <p role="status" className="font-semibold">{status.label}</p>
+          <SourceStamp source={status.source} retryHref={queueUrl} section="decisioni" />
+        </div>
+        {status.source.state !== 'ok' && <p role="alert" className="text-warning-strong">Elenco incompleto. Verifica gli esiti prima di ripetere un’operazione.</p>}
+        <div className={twoColumns ? 'grid items-start gap-4 lg:grid-cols-2' : 'space-y-4'}>
+          <div className="min-w-0 space-y-4 empty:hidden">
+            <ChannelProposals key={`${organizationId}:${userId}`} proposals={proposals ?? []} telegram={telegram} canWrite={canWrite} />
+            <WaitingQuestions questions={work?.questions ?? []} telegram={telegram} key={`domande:${organizationId}:${userId}`} />
+            <PendingSales accounts={groups.today} canWrite={canWrite} heading={`Ritiri di oggi · ${groups.today.length === 1 ? '1 vendita da verificare' : `${groups.today.length} vendite da verificare`}`} />
+            {groups.past.length > 0 && (
+              <details className="rounded-xl border border-border bg-surface-2 p-4">
+                <summary className="min-h-11 cursor-pointer py-2 font-bold">Vendite dei ritiri arretrati · {groups.past.length}</summary>
+                <PendingSales accounts={groups.past} canWrite={canWrite} />
               </details>
-            ))}
-          </section>
-        )}
-        <CauseQueue groups={queue.groups} source={queue.source} canWrite={canWrite} />
-        <TodayFocusBlock focus={focus} orgId={orgId} userId={userId} queue coveredByQueue={queue.groups.map((g) => g.kind)} />
-        <Link href="/activity" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Vedi attività</Link>
+            )}
+            <PendingSales accounts={groups.future} canWrite={canWrite} heading="Ritiri di altri giorni · vendite da verificare" />
+          </div>
+          {(queue.groups.length > 0 || queue.source.state !== 'ok' || documento || causa) && (
+            <CauseQueue groups={queue.groups} source={queue.source} canWrite={canWrite}
+              primary={!proposals?.some(p => !p.original)} ritorno={{ causa, indice, documento }} />
+          )}
+        </div>
+        <Link href="/activity" className="inline-flex min-h-11 items-center font-semibold text-primary link">Avvisi della pasticceria</Link>
       </div>
     );
   }
@@ -140,13 +208,13 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
       <PageHeader
-        title="Attività"
-        subtitle="Cosa è successo fuori dalle tue mani: fornitori, documenti, scadenze e controlli notturni."
+        title="Avvisi"
+        subtitle="Aggiornamenti su fornitori, documenti, scadenze e controlli notturni."
         action={unread > 0 ? <MarkAllReadButton /> : undefined}
       />
 
       <div className="flex flex-wrap gap-x-4">
-        <Link href="/activity?coda=oggi#coda" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Cose da fare oggi</Link>
+        <Link href="/activity?coda=oggi" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Da confermare</Link>
         <Link href="/dashboard/dettaglio#da-riprendere" className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Bozze e dettaglio di oggi</Link>
       </div>
 
@@ -174,7 +242,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       {items.length === 0 ? (
         <EmptyState
           icon={ActivityIcon}
-          title="Nessuna attività"
+          title="Nessun avviso"
           description="Qui compariranno conferme e segnalazioni dei fornitori dal portale, documenti allegati, avvisi sui lotti in scadenza e anomalie dei controlli notturni."
         />
       ) : (

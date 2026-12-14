@@ -26,6 +26,32 @@ describe('Come va: priorità e onestà delle letture', () => {
     expect(focus.others).toHaveLength(0);
   });
 
+  it('riprende la bozza collegata anche senza righe o documento, senza proporre un nuovo carico', () => {
+    const receipt = { id: 'rc', purchaseOrderId: order.orderId, linesCount: 0, sourceDocumentId: null };
+    const focus = todayFocus({ ...base, orders: [order], receipts: [receipt] });
+    expect(focus.urgent).toMatchObject({ kind: 'receipt', href: '/receipts/rc' });
+    expect(focus.urgent?.orderId).toBeUndefined();
+    expect(focus.others).toHaveLength(0);
+    const second = { ...order, status: 'partial', orderId: 'po2' };
+    const mixed = todayFocus({ ...base, orders: [order, second], receipts: [receipt] });
+    expect(mixed.others).toMatchObject([{ kind: 'delivery', orderId: 'po2', href: '/orders/po2' }]);
+  });
+
+  it('offre la ricezione rapida per ID solo a chi scrive, su una consegna identificata e con ricevimenti letti', () => {
+    const input = { ...base, orders: [order] };
+    expect(todayFocus(input).urgent).toMatchObject({ kind: 'delivery', orderId: 'po', href: '/orders/po' });
+    const viewer = todayFocus({ ...input, canWrite: false });
+    expect(viewer.urgent).toMatchObject({ label: 'Vedi le consegne', href: '/orders' });
+    expect(viewer.urgent?.orderId).toBeUndefined();
+    const several = todayFocus({ ...base, orders: [order, { ...order, orderId: 'po2' }] });
+    expect(several.urgent).toMatchObject({ label: 'Vedi le consegne', href: '/orders' });
+    expect(several.urgent?.orderId).toBeUndefined();
+    const down = todayFocus({ ...input, reads: { ...reads, receipts: { ...read, ok: false } } });
+    expect(down.source.state).toBe('partial');
+    expect(down.urgent).toMatchObject({ verify: true, href: '/orders/po' });
+    expect(down.urgent?.orderId).toBeUndefined();
+  });
+
   it('nomina il fornitore e porta al ricevimento, non a un elenco generico', () => {
     const receipt = { id: 'rc-1', supplierName: 'Molino Rossi', purchaseOrderId: null, linesCount: 1, sourceDocumentId: null };
     const focus = todayFocus({ ...base, receipts: [receipt] });
@@ -43,7 +69,9 @@ describe('Come va: priorità e onestà delle letture', () => {
     const planRead = { ...reads, plan: read, requirements: read };
     const need = { ingredientName: 'Burro', unit: 'kg', totalRequired: 2, currentStock: 0.5, estimatedShortage: 1.5 };
     const focus = todayFocus({ ...base, reads: planRead, plan: { id: 'pl', status: 'draft' }, requirements: [need], lots: [lot] });
-    expect(focus.blocker).toMatchObject({ kind: 'shortage', href: '/production/pl', label: 'Ordina i mancanti' });
+    expect(focus.blocker).toMatchObject({ kind: 'shortage', href: '/production/pl#mancanti', label: 'Verifica cosa manca' });
+    const viewer = todayFocus({ ...base, reads: planRead, canWrite: false, plan: { id: 'pl', status: 'draft' }, requirements: [need] });
+    expect(viewer.blocker).toMatchObject({ href: '/production/pl', label: 'Apri il piano' });
     expect(focus.blocker?.text).toBe('Burro non basta per il piano di oggi: servono 2 kg, in magazzino 0,5 kg.');
     expect(focus.urgent).toBe(focus.blocker);
     // Un lotto in scadenza è urgente ma non blocca: resta in coda, non sopra il piano.

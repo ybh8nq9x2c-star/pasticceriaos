@@ -16,8 +16,8 @@ export function pendingSales(accounts: OrderAccount[], manual: boolean) {
 }
 
 /** Stessa priorità in chat e al banco. Il saldo prudente tiene conto delle consegne senza vendita. */
-export function shiftAlerts(availability: CounterAvailability) {
-  if (!availability.stockKnown || !availability.pickupsKnown) return ['Copertura dei ritiri da verificare. Mancano dati del banco o dei ritiri.'];
+function pickupRisks(availability: CounterAvailability): { alerts: string[]; priorityRecipeId?: string } {
+  if (!availability.stockKnown || !availability.pickupsKnown) return { alerts: ['Copertura dei ritiri da verificare. Mancano dati del banco o dei ritiri.'] };
   const alerts = availability.products.flatMap(p => {
     const risk = p.doubt ?? p;
     const slot = risk.shortSlots[0];
@@ -25,10 +25,14 @@ export function shiftAlerts(availability: CounterAvailability) {
     const when = slot.time ? ` dalle ${slot.time}` : ' per un ritiro senza orario';
     const who = slot.customers.map(c => c.name).join(', ');
     const why = p.doubt && risk.missing > (p.missing ?? 0) ? ' Verifica le consegne senza vendita.' : '';
-    return [{ time: slot.time ?? '99', text: `${p.name} · ${risk.missing === 1 ? 'manca 1 pezzo' : `mancano ${qty(risk.missing)} pezzi`}${when} (${who}).${why}` }];
+    return [{ recipeId: p.recipeId, time: slot.time ?? '99', text: `${p.name} · ${risk.missing === 1 ? 'manca 1 pezzo' : `mancano ${qty(risk.missing)} pezzi`}${when} (${who}).${why}` }];
   }).sort((a, b) => a.time.localeCompare(b.time));
   const other = unlinkedNote(availability.unlinked);
-  return [...alerts.map(a => a.text), ...(other ? [other] : [])];
+  return { priorityRecipeId: alerts[0]?.recipeId, alerts: [...alerts.map(a => a.text), ...(other ? [other] : [])] };
+}
+
+export function shiftAlerts(availability: CounterAvailability) {
+  return pickupRisks(availability).alerts;
 }
 
 export const PHYSICAL_CHECK = 'Chiedi a chi lascia il turno se ci sono creme pronte, teglie in raffreddamento o cambi concordati a voce.';
@@ -55,17 +59,35 @@ export function shiftLines(plan: ProductionPlan | null | undefined, goods: Finis
     const free = p ? ` · liberi ${freeLabel(p)}${p.doubt ? ' (da verificare)' : ''}` : '';
     return `${item?.recipeName ?? p?.name ?? g?.productName}${doses} · ${made}${free}`;
   });
-  return { status: `${status} · ${open}`, products, alerts: shiftAlerts(availability) };
+  return { status: `${status} · ${open}`, products, ...pickupRisks(availability) };
 }
 
-export function shiftFocus(focus: TodayFocus, shift: { alerts: string[]; active: number | null; pending: OrderAccount[] }) {
+export function pickupHref(recipeId?: string) {
+  return recipeId ? `/banco?ricetta=${encodeURIComponent(recipeId)}#ritiri` : '/banco#ritiri';
+}
+
+export function shiftFocus(focus: TodayFocus, shift: {
+  alerts: string[]; priorityRecipeId?: string; active: number | null;
+  pending: OrderAccount[]; salesKnown: boolean; checking: number; original?: number; ready: number | null; questions: number;
+}) {
   const extra: FocusTask[] = [];
   if (shift.alerts[0]) extra.push({ kind: 'pickup', text: shift.alerts[0], verify: true,
-    label: 'Controlla i ritiri', href: '/banco', urgency: 6 });
-  if (shift.active || shift.pending.length || shift.active === null) extra.push({
-    kind: 'channel', label: 'Da confermare', href: '/activity?coda=oggi', urgency: 15, verify: true,
-    text: [shift.active === null ? 'Chat da verificare' : shift.active ? `In sospeso nelle tue chat · ${shift.active}` : '',
-      shift.pending.length ? `Vendite dei ritiri da verificare · ${shift.pending.length}` : ''].filter(Boolean).join(' · '),
+    label: 'Controlla i ritiri', href: pickupHref(shift.priorityRecipeId), urgency: 6 });
+  const personal = [
+    shift.active === null ? 'Chat da verificare' : '',
+    shift.checking ? `Esiti da verificare · ${shift.checking}` : '',
+    shift.ready ? `Proposte pronte qui · ${shift.ready}` : '',
+    shift.original ? `File da verificare in chat · ${shift.original}` : '',
+    shift.questions ? `In attesa di risposta · ${shift.questions}` : '',
+  ];
+  const other = (shift.active ?? 0) - (shift.ready ?? 0) - shift.questions - shift.checking - (shift.original ?? 0);
+  if (other > 0) personal.push(`Altre proposte · ${other}`);
+  if (!shift.salesKnown) personal.push('Vendite dei ritiri da verificare');
+  else if (shift.pending.length) personal.push(`Ritiri di oggi senza vendita collegata · ${shift.pending.length}`);
+  const text = personal.filter(Boolean).join(' · ');
+  if (text) extra.push({
+    kind: 'channel', label: shift.checking ? 'Verifica esito' : 'Da confermare',
+    href: '/activity?coda=oggi', urgency: shift.checking ? 7 : 15, verify: true, text,
   });
   if (!extra.length) return focus;
   const [urgent, ...others] = [...extra, ...(focus.urgent ? [focus.urgent] : []), ...focus.others].sort((a, b) => a.urgency - b.urgency);

@@ -11,7 +11,8 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { producedHref } from '../production-links';
 import {
-  CUSTOMER_BOTTOM, CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_NAV, CUSTOMER_SERVICE_NAV, activeNavItem, isActivePath, sectionOf,
+  CUSTOMER_BOTTOM, CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_NAV, CUSTOMER_SERVICE_NAV,
+  SUPPLIER_NAV, activeNavItem, isActivePath, navigationPath, sectionOf,
 } from '@/components/layout/navConfig';
 
 const allItems = CUSTOMER_CONTEXT_NAV.flatMap((s) => s.items);
@@ -135,9 +136,29 @@ describe('navigazione senza Vendite', () => {
     expect(isActivePath('/analytics', '/analytics')).toBe(true);
   });
 
-  it('il percorso di /activity preferisce la voce Da confermare della console', () => {
-    const item = activeNavItem('/activity', CUSTOMER_CONTEXT_NAV);
-    expect(item?.label).toBe('Da confermare');
-    expect(item && sectionOf(item, CUSTOMER_CONTEXT_NAV)).toBe('Console');
+  it.each([
+    ['coda=oggi', 'Da confermare', 'Console'],
+    ['proposta=abc&coda=oggi&revisione=2', 'Da confermare', 'Console'],
+    ['coda=operazioni', 'Ordini e documenti', 'Attività'],
+    ['', 'Avvisi', 'Attività'],
+    ['coda=altro', 'Avvisi', 'Attività'],
+    ['coda=oggi&coda=operazioni', 'Avvisi', 'Attività'],
+  ])('su /activity?%s titolo e selezione identificano soltanto %s', (query, label, section) => {
+    const path = navigationPath('/activity', new URLSearchParams(query));
+    const item = activeNavItem(path, CUSTOMER_CONTEXT_NAV);
+    expect(item?.label).toBe(label);
+    expect(item && sectionOf(item, CUSTOMER_CONTEXT_NAV)).toBe(section);
+    expect(allItems.filter((i) => isActivePath(path, i.href))).toEqual([item]);
+    expect(activeNavItem(path, CUSTOMER_NAV)?.label).toBe(section === 'Console' ? label : undefined);
+    expect(activeNavItem(path, CUSTOMER_MOBILE_MENU)?.label).toBe(label === 'Avvisi' ? label : undefined);
+    expect(activeNavItem(path, SUPPLIER_NAV)).toBeNull();
+  });
+
+  it('la query coda non cambia la navigazione di altre pagine e dello spazio fornitore', () => {
+    const params = new URLSearchParams('coda=oggi');
+    expect(navigationPath('/dashboard', params)).toBe('/dashboard');
+    const path = navigationPath('/supplier/orders/123', params);
+    expect(activeNavItem(path, SUPPLIER_NAV)?.href).toBe('/supplier/orders');
+    expect(activeNavItem(path, CUSTOMER_CONTEXT_NAV)).toBeNull();
   });
 });

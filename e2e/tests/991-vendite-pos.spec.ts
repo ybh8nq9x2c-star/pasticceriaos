@@ -75,7 +75,7 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
   const page = await ownerPage(browser);
   await page.goto('/dashboard');
   const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
-  await expect(primary.getByRole('link')).toHaveText(['Oggi', 'Da confermare', 'Banco', 'Analytics', 'Impostazioni']);
+  await expect(primary.getByRole('link')).toHaveText(['Oggi', /^Da confermare/, 'Banco', 'Analytics', 'Impostazioni']);
   const service = page.getByRole('navigation', { name: 'Menu di servizio' });
   await expect(service.getByRole('link', { name: 'Ricette e anagrafiche' })).toHaveAttribute('href', '/recipes');
   await service.locator('summary').click();

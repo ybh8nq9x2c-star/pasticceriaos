@@ -16,10 +16,29 @@ test.describe.configure({ mode: 'serial' });
 test.describe('area vendite', () => {
   test.use({ storageState: BAKERY_STATE });
 
+  test('H · avvisi e decisioni hanno percorsi distinti anche quando cambia solo la query', async ({ page }) => {
+    await page.goto('/dashboard');
+    const decisions = page.getByRole('navigation', { name: 'Destinazioni principali' }).getByRole('link', { name: /^Da confermare/ });
+    const trail = page.getByRole('navigation', { name: 'Percorso' });
+    const notices = page.locator('header').filter({ has: trail }).getByRole('link', { name: /^Avvisi/ });
+    const breadcrumb = trail.locator('[aria-current="page"]');
+    await decisions.click();
+    await expect(breadcrumb).toHaveText('Da confermare');
+    await expect(decisions).toHaveAttribute('aria-current', 'page');
+    await notices.click();
+    await expect(page).toHaveURL(/\/activity$/);
+    await expect(breadcrumb).toHaveText('Avvisi');
+    await expect(notices).toHaveAttribute('aria-current', 'page');
+    await expect(decisions).not.toHaveAttribute('aria-current', 'page');
+    await decisions.click();
+    await expect(page).toHaveURL(/\/activity\?coda=oggi$/);
+    await expect(notices).not.toHaveAttribute('aria-current', 'page');
+  });
+
   test('H · Vendite in Analytics (Console): collegamenti dell\'area + stato POS con CTA contestuale', async ({ page }) => {
     await page.goto('/dashboard');
     const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
-    await expect(primary.getByRole('link')).toHaveText(['Oggi', 'Da confermare', 'Banco', 'Analytics', 'Impostazioni']);
+    await expect(primary.getByRole('link')).toHaveText(['Oggi', /^Da confermare/, 'Banco', 'Analytics', 'Impostazioni']);
     await expect(primary.getByRole('link', { name: 'Oggi' })).toHaveAttribute('aria-current', 'page');
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
     await expect(service.getByRole('link', { name: 'Guida' })).toHaveAttribute('href', '/help');

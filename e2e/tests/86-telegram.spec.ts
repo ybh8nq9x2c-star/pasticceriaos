@@ -383,7 +383,12 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     // Dopo la rilettura del server la proposta non è più aperta, ma l'esito resta sulla carta confermata qui.
     await expect(page.getByTestId('channel-proposals')).toHaveAttribute('data-open', '0');
     await expect(card.getByTestId('channel-proposal-outcome').first()).toContainText('conteggio salvato');
+    await expect(page.getByTestId('recent-receipts')).toHaveCount(0);
+    await expect(page.getByTestId('mobile-decisions-link')).not.toContainText('proposta pronta qui');
     await snap(page, 'T8-confermata-dal-sito');
+    await page.getByRole('navigation', { name: 'Decisioni e ricevute' }).getByRole('link', { name: 'Ricevute' }).click();
+    await expect(page.getByTestId('recent-receipts')).toContainText(/conteggio salvato/i);
+    await expect(page.getByTestId('channel-proposal')).toHaveCount(0);
 
     // Il pulsante in chat non applica una seconda volta: risponde con la ricevuta di allora.
     expect(textOf(await tap(request, confirm))).toContain('Già fatto, non lo ripeto');

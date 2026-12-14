@@ -10,6 +10,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
 import { getDocument, getDocumentLinks, getInvoicePriceProposal } from '@/modules/documents/service';
+import { documentReturnHref } from '@/modules/activity/decision-queue';
 import { requireSession } from '@/modules/identity/service';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
 import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
@@ -38,8 +39,11 @@ function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-export default async function DocumentDetailPage(props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+export default async function DocumentDetailPage(props: {
+  params: Promise<{ id: string }>;
+  searchParams: Promise<{ da?: string; causa?: string; indice?: string }>;
+}) {
+  const [params, query] = await Promise.all([props.params, props.searchParams]);
   let doc: CommercialDocument;
   try {
     doc = await getDocument(params.id);
@@ -47,7 +51,9 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
     notFound();
   }
 
-  const orders = doc.documentStatus !== 'archived'
+  const queueHref = documentReturnHref(query, doc.id);
+  const canWrite = (await requireSession()).role !== 'viewer';
+  const orders = canWrite && doc.documentStatus !== 'archived'
     ? (await listOrders())
         .filter((o) => o.status !== 'draft' && o.status !== 'cancelled' && (!doc.supplierId || o.supplierId === doc.supplierId))
         .slice(0, 30)
@@ -56,11 +62,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
 
   const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
   // Collegamenti (best-effort): la pagina resta leggibile se non si caricano.
-  const [links, session] = await Promise.all([
-    getDocumentLinks(doc.id).catch(() => null),
-    requireSession(),
-  ]);
-  const canWrite = session.role !== 'viewer';
+  const links = await getDocumentLinks(doc.id).catch(() => null);
   const cmp = doc.comparison;
   const qty = (n: number) => String(Math.round(n * 10000) / 10000).replace('.', ',');
   // ADR 007: fattura verificata → prezzi PROPOSTI (best-effort: null = non leggibile).
@@ -89,9 +91,10 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
   return (
     <div className="f0b-page p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
       <div>
-        <Link href="/documents" className="text-sm text-ink-muted hover:text-ink transition-colors">
-          ← Documenti
+        <Link href={queueHref ?? '/documents'} prefetch={false} className="inline-flex min-h-11 items-center text-sm font-semibold text-primary link">
+          {queueHref ? '← Torna a Da confermare' : '← Documenti'}
         </Link>
+        {!canWrite && <p className="text-sm text-ink-muted">Sola lettura. Per intervenire chiedi al titolare.</p>}
         <div className="flex items-start justify-between gap-4 mt-3">
           <div>
             <h1 className="text-3xl font-bold text-ink">
@@ -258,7 +261,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
               <p className="mt-1 text-sm text-warning-strong">Proposta non disponibile · i prezzi degli ingredienti non si leggono in questo momento</p>
             </div>
           )}
-          {priceProposal && <InvoicePricesPanel documentId={doc.id} proposal={priceProposal} />}
+          {priceProposal && <InvoicePricesPanel documentId={doc.id} proposal={priceProposal} canWrite={canWrite} />}
 
           {/* Anomalie */}
           {(doc.documentType === 'invoice' || doc.documentType === 'credit_note') && (
@@ -328,7 +331,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
                         </p>
                       )}
                     </div>
-                    {!a.resolved && <ResolveButton anomalyId={a.id} />}
+                    {canWrite && !a.resolved && <ResolveButton anomalyId={a.id} />}
                   </div>
                 ))}
               </div>
@@ -374,7 +377,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             </dl>
           </div>
 
-          {doc.documentStatus !== 'archived' && (
+          {canWrite && doc.documentStatus !== 'archived' && (
             <MatchPanel
               documentId={doc.id}
               currentOrderId={doc.purchaseOrderId}
@@ -382,7 +385,7 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
             />
           )}
 
-          {doc.documentStatus !== 'archived' && (
+          {canWrite && doc.documentStatus !== 'archived' && (
             <form action={handleArchive}>
               <button
                 type="submit"
@@ -394,6 +397,11 @@ export default async function DocumentDetailPage(props: { params: Promise<{ id: 
           )}
         </div>
       </div>
+      {queueHref && (
+        <Link href={queueHref} prefetch={false} className="inline-flex min-h-11 items-center font-semibold text-primary link">
+          Riprendi le verifiche
+        </Link>
+      )}
     </div>
   );
 }

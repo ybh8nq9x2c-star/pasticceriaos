@@ -1,6 +1,6 @@
 // R5 — la coda «Da confermare» raggruppa per causa: una causa, una voce, una correzione.
 import { describe, it, expect } from 'vitest';
-import { MAX_ITEMS, decisionQueue, failureCause, movementHref, queueTotals } from '../decision-queue';
+import { MAX_ITEMS, causeItemHref, decisionQueue, documentReturnHref, failureCause, movementHref, queueTotals, returnIndex } from '../decision-queue';
 
 const R1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa1';
 const R3 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaa3';
@@ -92,7 +92,7 @@ describe('decisionQueue', () => {
     expect(g.items.map((i) => i.label)).toEqual(['Crostata: -8 a banco', 'Brioche: -3 a banco']);
     expect(g.items[0].href).toBe(`/production?registra=1&recipe=${R3}#registra`);
     expect(g.fix.href).toBe('/production?registra=1#registra');
-    expect(g.channel).toEqual({ where: 'chat', say: 'Ho sfornato 20 crostata' });
+    expect(g.channel).toEqual({ where: 'chat', say: 'Ho sfornato [quantità effettiva] crostata' });
     // Un solo prodotto: la correzione nomina il prodotto e porta la sua ricetta.
     const [one] = decisionQueue({ counter: [{ recipeId: R1, recipeName: 'Brioche', balance: -3 }] });
     expect(one.fix).toMatchObject({ label: 'Registra la produzione di Brioche', href: `/production?registra=1&recipe=${R1}#registra` });
@@ -128,6 +128,65 @@ describe('decisionQueue', () => {
     expect(g.count).toBe(MAX_ITEMS + 4);
     expect(g.items).toHaveLength(MAX_ITEMS);
     expect(g.more).toBe(4);
+  });
+
+  it('il sito raggiunge anche l’ottavo documento, la chat mantiene il limite', () => {
+    const documents = Array.from({ length: 8 }, (_, i) => doc(`d${i}`));
+    const [chat] = decisionQueue({ documents });
+    const [site] = decisionQueue({ documents }, { site: true });
+    expect(site.id).toBe(chat.id);
+    expect(chat).toMatchObject({ count: 8, more: 3 });
+    expect(site).toMatchObject({ count: 8, more: 0 });
+    expect(site.items).toHaveLength(8);
+    expect(causeItemHref(site, 7, true)).toContain('/documents/d7?da=conferme&');
+    expect(causeItemHref(site, 7, false)).toBe(causeItemHref(site, 7, true));
+    expect(causeItemHref(site, 8, true)).toBeNull();
+    expect(site.fix.resolvesAll).toBe(false);
+  });
+
+  it('rientro dal documento per ID, poi per posizione se nel frattempo è stato risolto', () => {
+    const [group] = decisionQueue({ documents: [doc('a'), doc('b'), doc('c')] }, { site: true });
+    const input = { da: 'conferme', causa: group.id, indice: '1' };
+    const back = documentReturnHref(input, 'b');
+    expect(back).toBe(`/activity?coda=oggi&causa=${encodeURIComponent(group.id)}&indice=1&documento=b#cause`);
+    const query = { ...input, documento: 'b' };
+    expect(returnIndex(group, query)).toBe(1);
+    const [changed] = decisionQueue({ documents: [doc('new'), doc('a'), doc('b'), doc('c')] });
+    expect(returnIndex(changed, query)).toBe(2);
+    const [removed] = decisionQueue({ documents: [doc('a'), doc('c')] });
+    expect(removed.items[returnIndex(removed, query)!].href).toBe('/documents/c');
+    expect(returnIndex(removed, { ...query, indice: '999' })).toBe(1);
+    expect(returnIndex(removed, { ...query, causa: 'altro' })).toBeNull();
+    expect(documentReturnHref({}, 'b')).toBeNull();
+    expect(documentReturnHref({ ...input, causa: 'https://other.invalid' }, 'b')).toBe('/activity?coda=oggi#cause');
+    expect(documentReturnHref({ ...input, indice: '-1' }, 'b')).toBe('/activity?coda=oggi#cause');
+  });
+
+  it('per chi consulta, schede di dettaglio al posto di movimenti, produzione e impostazioni', () => {
+    const [failed, pos, negative, expired, excess] = decisionQueue({
+      failedEvents: [{ id: 'e', externalReceiptId: null, errorText: null }],
+      unmapped: [{ externalProductRef: 'SKU', productName: 'Maritozzo', occurrences: 2 }],
+      counter: [{ recipeId: R1, recipeName: 'Brioche', balance: -4 }],
+      coverage: [{ ingredientProductId: 'i1', ingredientName: 'Burro', unit: 'kg', expiredQuantity: 2, lotsExcessQuantity: 3 }],
+    }, { site: true });
+    expect(causeItemHref(failed, 0, false)).toBeNull();
+    expect(causeItemHref(pos, 0, false)).toBeNull();
+    expect(causeItemHref(negative, 0, false)).toBe(`/inventory/scheda/finito/${R1}/dettaglio`);
+    expect(causeItemHref(expired, 0, false)).toBe('/inventory/scheda/materia/i1/dettaglio');
+    expect(causeItemHref(excess, 0, false)).toBe('/inventory/scheda/materia/i1/dettaglio');
+    expect(causeItemHref(expired, 0, true)).toBe(movementHref('i1'));
+    expect(excess.channel).toMatchObject({ where: 'chat', say: 'Ho contato [quantità contata] kg di burro' });
+  });
+
+  it('cause lunghe e codici cassa simili restano distinti, anche con lo stesso codice da due sorgenti', () => {
+    const groups = decisionQueue({
+      unmapped: ['A', 'B'].flatMap(source => ['AB-1', 'AB/1'].map(externalProductRef => ({
+        source, externalProductRef, productName: 'Brioche', occurrences: 2,
+      }))),
+      documents: [doc('a', { openAnomalyTypes: { price_mismatch: 1, missing_item: 1, unit_mismatch: 1 } }),
+        doc('b', { openAnomalyTypes: { price_mismatch: 1, missing_item: 1, unit_mismatch: 2 } })],
+    });
+    expect(new Set(groups.map(g => g.id)).size).toBe(6);
   });
 
   it('ogni gruppo ha un id stabile e unico', () => {

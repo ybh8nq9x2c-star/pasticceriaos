@@ -28,7 +28,7 @@ import { cn } from '@/lib/utils';
 import { askAgentAction } from '@/modules/whatsapp/site-agent-actions';
 import type { AgentAsk, AgentReply } from '@/modules/whatsapp/site-agent-types';
 import { openAgentThreadAction } from '@/modules/whatsapp/web-actions';
-import type { WebAgentContext, WebResult } from '@/modules/whatsapp/web-types';
+import type { WebAgentContext, WebQuestionRef, WebResult } from '@/modules/whatsapp/web-types';
 
 type Chat = typeof import('./AgentChat').AgentChat;
 let chatCode: Promise<Chat> | null = null;
@@ -48,7 +48,7 @@ export interface AgentQuestion {
   say?: string;
 }
 
-export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, refreshToken, chat = {} }: {
+export function AgentEntry({ day, subject, questions, className, label = 'Chiedi all\'agente', links = [], autoAsk = false, refreshToken, chat = {}, waiting }: {
   /** Giorno della richiesta, già in parole («domani, martedì 8 dicembre»). */
   day: string;
   /** Oggetto della richiesta («Piano di produzione», «Ricevimento di Molino Rossi»). */
@@ -61,11 +61,14 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   links?: { label: string; href: string }[];
   /** Con una sola domanda: la risposta parte all'apertura, senza un secondo tocco. */
   autoAsk?: boolean;
+  /** Una sola conversazione per tutte le domande web della coda. */
+  waiting?: (WebQuestionRef & { question: string })[];
   refreshToken?: string | null;
   /** La conversazione del pannello. `context`: la pagina da cui si apre (il server lo verifica). */
   chat?: { context?: WebAgentContext | null; placeholder?: string };
 }) {
   const [open, setOpen] = useState(false);
+  const [replyTo, setReplyTo] = useState<WebQuestionRef>();
   const [phone, setPhone] = useState(false);
   const [asked, setAsked] = useState<string | null>(null);
   const [reply, setReply] = useState<AgentReply | null>(null);
@@ -113,12 +116,13 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
     const current = questions.find(q => q.ask && q.label === asked);
     if (current) run(current);
   }, [autoAsk, open, pending, refreshToken, questions, asked, run]);
-  const toggle = () => {
+  const toggle = (target?: WebQuestionRef) => {
     const next = !open;
+    if (next) setReplyTo(target);
     setOpen(next);
     if (next) {
       if (!Chat) fetchChat();
-      opening.current = openAgentThreadAction();
+      opening.current = openAgentThreadAction(target);
       // Se nessuno la prende (codice non arrivato) l'errore non resta senza gestione: la chat rilegge da sé.
       opening.current.catch(() => undefined);
     }
@@ -127,6 +131,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
     if (next && autoAsk && only?.ask && !reply && !pending) run(only);
   };
 
+  const trigger = cn('inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset disabled:opacity-60', className);
   const subjectLine = (
     <p className="text-sm text-ink" data-testid="agent-subject">
       <span className="font-semibold">{day.charAt(0).toUpperCase() + day.slice(1)}</span> · {subject}
@@ -135,7 +140,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
   const structured = questions.filter((q) => !q.say);
   const body = (
     <div className="flex min-h-0 flex-1 flex-col gap-3" data-testid="agent-panel-body">
-      {subjectLine}
+      {!waiting && subjectLine}
       {(structured.length > 0 || links.length > 0) && (
         <div className="max-h-[45%] shrink-0 space-y-3 overflow-y-auto">
       {structured.length > 0 && <ul className="flex flex-col gap-2">
@@ -190,7 +195,7 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
         </div>
       )}
       {Chat ? (
-        <Chat context={chat.context ?? null} autoFocus={!phone && !autoAsk} placeholder={chat.placeholder} opening={takeOpening}
+        <Chat replyTo={replyTo} context={chat.context ?? null} autoFocus={!phone && !autoAsk} placeholder={chat.placeholder} opening={takeOpening}
           shortcuts={questions.flatMap((q) => (q.say ? [{ label: q.label, say: q.say }] : []))} />
       ) : chatFailed ? (
         <p className="text-sm font-semibold text-danger" role="alert">
@@ -203,19 +208,29 @@ export function AgentEntry({ day, subject, questions, className, label = 'Chiedi
 
   return (
     <>
-      <button type="button" onClick={toggle} aria-expanded={open} data-testid="agent-entry"
-        className={cn('inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-border px-3 text-sm font-semibold text-primary hover:bg-surface-offset', className)}>
-        <MessageCircleQuestion size={16} aria-hidden="true" /> {label}
-      </button>
+      {waiting ? waiting.length > 0 && <ul className="divide-y divide-divider">{waiting.map(({ id, revision, question }) => (
+        <li key={id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-2 py-3">
+          <p id={`waiting-${id}`} className="min-w-0 grow basis-56 break-words">{question}</p>
+          <button type="button" aria-describedby={`waiting-${id}`} onClick={() => toggle({ id, revision })}
+            aria-expanded={open && replyTo?.id === id} disabled={open && replyTo?.id !== id}
+            data-testid="agent-entry" className={trigger}>
+            <MessageCircleQuestion size={16} aria-hidden="true" /> {label}
+          </button>
+        </li>
+      ))}</ul> : (
+        <button type="button" onClick={() => toggle()} aria-expanded={open} data-testid="agent-entry" className={trigger}>
+          <MessageCircleQuestion size={16} aria-hidden="true" /> {label}
+        </button>
+      )}
       {phone ? (
-        <BottomSheet open={open} onClose={close} title="Chiedi all'agente">
-          <div data-testid="agent-panel" className="flex h-[70dvh] flex-col px-5 py-3">{body}</div>
+        <BottomSheet open={open} onClose={close} title={waiting ? "Rispondi all’agente" : "Chiedi all'agente"}>
+          <div data-testid="agent-panel" className={cn("flex h-[70dvh] flex-col", !waiting && "px-5 py-3")}>{body}</div>
         </BottomSheet>
       ) : open && (
         <aside aria-label="Agente" data-testid="agent-panel"
           className="fixed right-4 top-20 z-30 flex w-[min(24rem,42vw)] flex-col overflow-hidden rounded-xl border border-border bg-surface-2 shadow-lg bottom-[calc(var(--tabbar-h,56px)+env(safe-area-inset-bottom)+5.5rem)] lg:bottom-6 lg:top-[4.5rem]">
           <div className="flex items-center justify-between border-b border-divider px-4 py-2">
-            <p className="font-bold text-ink">Chiedi all&apos;agente</p>
+            <p className="font-bold text-ink">{waiting ? 'Rispondi all’agente' : "Chiedi all'agente"}</p>
             <button type="button" onClick={close} aria-label="Chiudi" className="-mr-2 inline-flex size-11 items-center justify-center rounded-lg text-ink-muted hover:bg-surface-offset hover:text-ink">
               <X size={18} aria-hidden="true" />
             </button>

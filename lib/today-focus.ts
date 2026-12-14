@@ -36,6 +36,8 @@ export interface FocusTask {
   /** L'azione, detta per esteso. */
   label: string;
   href: string;
+  /** Singola consegna da incrociare con gli arrivi idonei al pannello rapido di Oggi. */
+  orderId?: string;
   urgency: number;
   verify: boolean;
   /**
@@ -80,13 +82,14 @@ interface FocusInput {
   userId: string;
 }
 
-export const TODAY_QUEUE = '/activity?coda=oggi#coda';
 
 export function todayFocus(input: FocusInput) {
   const { reads, today, canWrite } = input;
   const source = sectionSource(Object.values(reads).filter((r): r is SourceRead => Boolean(r)));
   const tasks: FocusTask[] = [];
-  const receipts = reads.receipts.ok ? (input.receipts ?? []).filter((r) => r.linesCount > 0 || r.sourceDocumentId) : [];
+  // Anche una bozza senza righe è il ricevimento da riprendere se è già legata all'ordine.
+  // Una bozza vuota e senza riferimenti, invece, non richiede ancora lavoro.
+  const receipts = reads.receipts.ok ? (input.receipts ?? []).filter((r) => r.purchaseOrderId || r.linesCount > 0 || r.sourceDocumentId) : [];
   const linkedOrders = new Set(receipts.map((r) => r.purchaseOrderId));
   const orders = reads.orders.ok ? input.orders ?? [] : [];
 
@@ -103,8 +106,8 @@ export function todayFocus(input: FocusInput) {
         ? `${first.ingredientName} non basta per il piano di oggi: servono ${formatQuantityFull(first.totalRequired)} ${first.unit}, in magazzino ${formatQuantityFull(first.currentStock)} ${first.unit}.`
         : `Per il piano di oggi non bastano ${short.length} ingredienti: ${listIt(short.slice(0, 3).map((r) => r.ingredientName))}${short.length > 3 ? '…' : ''}.`,
       why: 'Finché mancano, quelle dosi non si possono fare.',
-      label: canWrite ? 'Ordina i mancanti' : 'Apri il piano',
-      href: `/production/${planOpen.id}`,
+      label: canWrite ? 'Verifica cosa manca' : 'Apri il piano',
+      href: `/production/${planOpen.id}${canWrite ? '#mancanti' : ''}`,
     };
     tasks.push(blocker);
   }
@@ -116,11 +119,14 @@ export function todayFocus(input: FocusInput) {
   ).sort((a, b) => a.expectedDate!.localeCompare(b.expectedDate!) || a.orderId.localeCompare(b.orderId));
   if (deliveries[0]) {
     const first = deliveries[0];
+    const single = canWrite && deliveries.length === 1;
     tasks.push({
-      kind: 'delivery', urgency: 20, verify: false,
+      kind: 'delivery', urgency: 20, verify: !reads.receipts.ok,
       text: deliveries.length === 1 ? `La consegna di ${first.supplierName} è arrivata?` : `${deliveries.length} consegne attese sono da controllare.`,
-      label: canWrite && deliveries.length === 1 ? `Registra il carico di ${first.supplierName}` : 'Vedi le consegne',
-      href: canWrite && deliveries.length === 1 ? `/receipts/new?order=${first.orderId}` : '/orders',
+      // Solo un ordine senza ricezione aperta e con la fonte disponibile può offrire il pannello.
+      ...(single && reads.receipts.ok ? { orderId: first.orderId } : {}),
+      label: single ? `Apri l’ordine di ${first.supplierName}` : 'Vedi le consegne',
+      href: single ? `/orders/${first.orderId}` : '/orders',
     });
   }
 
@@ -132,7 +138,7 @@ export function todayFocus(input: FocusInput) {
     tasks.push({
       kind: 'receipt', urgency: 15, verify: false,
       text: receipts.length === 1 ? `Il ricevimento${who} è da completare.` : `${receipts.length} ricevimenti sono da completare${who ? `, il primo${who}` : ''}.`,
-      why: 'La merce arrivata non conta in magazzino finché il ricevimento non è chiuso.',
+      why: 'Solo le quantità già confermate sono conteggiate in magazzino.',
       label: single ? (canWrite ? `Completa il ricevimento${who}` : `Vedi il ricevimento${who}`) : 'Vedi i ricevimenti',
       href: single ? `/receipts/${first.id}` : '/receipts',
     });

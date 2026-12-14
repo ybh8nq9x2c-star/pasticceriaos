@@ -27,8 +27,8 @@ import { recordedStockFact } from '@/lib/fact-state';
 export const metadata: Metadata = { title: 'Banco' };
 export const dynamic = 'force-dynamic';
 
-export default async function BancoPage({ searchParams }: { searchParams: Promise<{ pezzo?: string }> }) {
-  const { pezzo } = await searchParams;
+export default async function BancoPage({ searchParams }: { searchParams: Promise<{ pezzo?: string; ricetta?: string }> }) {
+  const { pezzo, ricetta } = await searchParams;
   const session = await requireSession();
   // La giornata del laboratorio è quella di Roma, la stessa per registro, ritiri e controllo della vendita sul server.
   const today = counterDay();
@@ -49,7 +49,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
   const pickups = (values.righe ?? [])
     .filter(({ order }) => order.status !== 'delivered' && order.status !== 'cancelled')
-    .map(({ order: o, due, paid }) => ({ due, paid, total: o.totalAmount, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
+    .map(({ order: o, due, paid }) => ({ highlighted: !!ricetta && o.items.some(i => i.recipeId === ricetta), due, paid, total: o.totalAmount, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
@@ -158,15 +158,16 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
 
       <PendingSales accounts={pendingSales(values.righe ?? [], manualSales)} canWrite={canWrite} />
       <section aria-labelledby="ritiri" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
-        <h2 id="ritiri" className="text-2xl font-bold">Ritiri di oggi</h2>
+        <h2 id="ritiri" className="scroll-mt-20 text-2xl font-bold">Ritiri di oggi</h2>
         {!reads.righe.ok ? null : pickups.length === 0 ? (
           <p className="text-ink-muted">Nessun ritiro prenotato per oggi.</p>
         ) : (
           <ul className="divide-y divide-divider">
             {pickups.map((o) => (
-              <li key={o.id} className="flex flex-wrap items-center gap-x-4 gap-y-1 py-2">
+              <li key={o.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 py-2 ${o.highlighted ? 'rounded-lg bg-primary-light px-2' : ''}`}>
+                {o.highlighted && <strong className="f0b-label w-full">Contiene {byRecipe.get(ricetta!)?.name ?? 'la ricetta selezionata'}</strong>}
                 <span className="shrink-0 font-mono tnum">{o.pickupTime ? o.pickupTime.slice(0, 5) : 'Orario da definire'}</span>
-                <span className="min-w-0 flex-1 break-words">{o.customerName}</span>
+                <Link className="link inline-flex min-h-11 min-w-0 flex-1 items-center break-words font-semibold" href={`/customers/${o.id}`}>{o.customerName}</Link>
                 {o.total != null && o.paid > 0 && <span className="text-sm tnum">Totale €{formatCurrency(o.total)} · ricevuti €{formatCurrency(o.paid)}</span>}
                 {o.due != null && <span className="text-sm font-semibold tnum">{o.due > 0 ? 'Saldo €' + formatCurrency(o.due) : 'Saldato'}</span>}
                 <QuantityFact quantity={o.piecesCount} unit="pz" size="display" />

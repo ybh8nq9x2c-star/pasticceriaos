@@ -11,6 +11,8 @@ test.describe.configure({ mode: 'serial' });
 
 const PAGINE_BAKERY = [
   ['/dashboard', 'dashboard'],
+  ['/activity?coda=oggi', 'da confermare'],
+  ['/activity', 'avvisi'],
   ['/marketplace/orders', 'lista ordini marketplace'],
   ['/orders', 'lista ordini interni'],
   ['/documents', 'documenti'],
@@ -96,9 +98,33 @@ test.describe('mobile bakery', () => {
     await expect(page.getByTestId('warehouse-tab-ordini')).toHaveAttribute('href', '/orders');
     await expect(page.getByTestId('warehouse-tab-ricevimenti')).toHaveAttribute('href', '/receipts');
     await expect(page.getByTestId('warehouse-tab-documenti')).toHaveAttribute('href', '/documents');
-    // «Da confermare» resta a un tocco anche sul telefono: icona nella barra in alto.
-    // (il link della sidebar da desktop esiste nel DOM ma è nascosto: conta quello visibile)
-    await expect(page.locator('a[href="/activity"]').filter({ visible: true })).toHaveCount(1);
+    // Il collegamento della barra porta alla coda, anche senza proposte.
+    const queue = page.getByTestId('mobile-decisions-link');
+    await expect(queue).toHaveAccessibleName(/^Da confermare/);
+    await expect(queue).toHaveAttribute('href', '/activity?coda=oggi');
+    await expect(queue).toBeInViewport({ ratio: 1 });
+    await queue.click();
+    await expect(page).toHaveURL(/\/activity\?coda=oggi$/);
+    await expect(page.getByRole('heading', { name: 'Da confermare', level: 1 })).toBeVisible();
+    await expect(queue).toHaveAttribute('aria-current', 'page');
+
+    // Rimanendo sullo stesso pathname, cambia solo la query. Selezione e
+    // contenuto devono cambiare insieme e Altro deve potersi riaprire.
+    const more = quick.getByRole('button', { name: 'Apri il menu di servizio' });
+    await more.click();
+    const notices = service.getByRole('link', { name: /^Avvisi/ });
+    await expect(notices).toHaveAttribute('href', '/activity');
+    await notices.click();
+    await expect(page).toHaveURL(/\/activity$/);
+    await expect(page.getByRole('heading', { name: 'Avvisi', level: 1 })).toBeVisible();
+    await expect(queue).not.toHaveAttribute('aria-current', 'page');
+    await expect(service).toHaveCount(0);
+    await more.click();
+    await expect(notices).toHaveAttribute('aria-current', 'page');
+    await service.getByRole('button', { name: 'Chiudi il menu' }).click();
+    await queue.click();
+    await expect(page).toHaveURL(/\/activity\?coda=oggi$/);
+    await expect(queue).toHaveAttribute('aria-current', 'page');
   });
 });
 

@@ -32,6 +32,7 @@ import { IncomingOrders } from '@/components/orders/IncomingOrders';
 import { RepeatOrderLink } from '@/components/orders/RepeatOrderLink';
 import { incomingOrders } from '@/modules/ordering/service';
 import { TomorrowCard } from '@/components/today/TomorrowCard';
+import { ReadySnapshot } from '@/components/today/ReadyBadge';
 import { Shift } from '@/components/today/Shift';
 import { shiftFocus } from '@/modules/reporting/shift';
 import { readShift } from '@/modules/reporting/shift-service';
@@ -52,7 +53,7 @@ export default async function TodayPage() {
   // Impronta PRIMA delle letture: ciò che cambia dopo l'impronta è già nei dati o la home lo vedrà
   // al giro successivo. In parallelo un cambiamento arrivato tra le letture e l'impronta finiva
   // nell'impronta ma non sullo schermo, e la home non si rileggeva più.
-  const pulse = await getHomePulse(romeToday(new Date())).catch(() => null);
+  const pulse = await getHomePulse(romeToday(new Date()), { reuseOpenWork: true }).catch(() => null);
   const home = await readTodayFocus({ channel: true });
   const [arrivals, shift] = await Promise.all([
     home.canWrite ? incomingOrders().catch(() => null) : null, readShift(home.today, home),
@@ -74,6 +75,7 @@ export default async function TodayPage() {
   return (
     <div className="f0b-page mx-auto max-w-6xl space-y-4 px-4 py-4 sm:px-6 lg:px-8 lg:py-6">
       <HomeLive pulse={pulse} />
+      <ReadySnapshot count={canWrite ? shift.ready : 0} />
       <header>
         <h1 className="text-2xl font-bold sm:text-3xl">
           Oggi <time dateTime={today} className="font-normal text-ink-muted">· {workDay(today)}</time>
@@ -99,16 +101,17 @@ export default async function TodayPage() {
       )}
 
       <div className="grid grid-cols-1 gap-4 lg:grid-cols-[minmax(0,3fr)_minmax(0,2fr)] lg:items-start lg:gap-5">
-        <HomePlan plan={plan} counter={counter} confirmedZeros={shift.confirmedZeros} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
+        <HomePlan priorityRecipeId={shift.priorityRecipeId} plan={plan} counter={counter} confirmedZeros={shift.confirmedZeros} read={planRead} canWrite={canWrite} today={today} className="lg:col-start-1 lg:row-start-1" />
 
-        <TodayFocusBlock focus={focus} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-span-2 lg:row-start-1" />
+        <TodayFocusBlock key={`${home.orgId}:${home.userId}`} focus={focus}
+          highlight={!blocker && !(canWrite && plan === null)} arrivals={home.openReceipts ? arrivals : null} orgId={home.orgId} userId={home.userId} className="lg:col-start-2 lg:row-start-1" />
 
         <Suspense fallback={<HomeCostsFallback className="lg:col-start-1 lg:row-start-2" />}>
           <HomeCosts plan={planRead.ok ? plan : undefined} canWrite={canWrite} className="lg:col-start-1 lg:row-start-2" />
         </Suspense>
 
         {canWrite && (
-          <section aria-label="Ordini ai fornitori" className="rounded-xl border border-border bg-surface-2 p-4 lg:col-start-2 lg:row-start-3">
+          <section aria-label="Ordini ai fornitori" className="rounded-xl border border-border bg-surface-2 p-4 lg:col-start-2 lg:row-start-2">
             <div className="flex flex-wrap items-center justify-between gap-2">
               <h2 className="text-xl font-bold">{arrivals?.length ? 'Merce in arrivo' : 'Ordini ai fornitori'}</h2>
               <Link href="/orders" className="py-3 text-sm font-semibold text-primary">Tutti gli ordini</Link>
@@ -161,14 +164,14 @@ export default async function TodayPage() {
 
       <details data-testid="today-more" className="group rounded-xl border border-border bg-surface-2 px-4 sm:px-5">
         <summary className="flex min-h-[48px] list-none items-center justify-between gap-3 py-3 font-bold [&::-webkit-details-marker]:hidden">
-          Tutto il resto
+          Altri dettagli della giornata
           <ChevronDown size={20} aria-hidden="true" className="shrink-0 transition-transform group-open:rotate-180 motion-reduce:transition-none" />
         </summary>
         <ul className="divide-y divide-divider border-t border-divider pb-2">
           <li><Link href="/dashboard/dettaglio" className={moreLink}>Giornata in dettaglio</Link></li>
           <li><Link href="/activity?coda=operazioni" className={moreLink}>Ordini e documenti</Link></li>
           <li><Link href="/inventory" className={moreLink}>Scorte dettagliate</Link></li>
-          <li><Link href="/activity" className={moreLink}>Attività</Link></li>
+          <li><Link href="/activity" className={moreLink}>Avvisi</Link></li>
         </ul>
       </details>
     </div>

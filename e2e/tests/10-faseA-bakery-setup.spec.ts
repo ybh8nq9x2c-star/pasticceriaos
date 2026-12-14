@@ -19,7 +19,7 @@ test('A1-A2 · dashboard iniziale leggibile e coerente', async ({ page }) => {
   await expect(page.getByText('Buongiorno')).toHaveCount(0);
   await expect(page.getByRole('heading', { level: 1, name: /^Oggi/ })).toBeVisible();
   await expect(page.getByRole('heading', { level: 1 }).locator('time')).toBeVisible();
-  for (const name of ['Cosa prepariamo oggi?', 'Cosa devo fare adesso?', 'Quanto mi costa quello che preparo?', 'Banco di oggi']) {
+  for (const name of ['Piano di produzione', 'Cosa devo fare adesso?', 'Costo ingredienti previsto', 'Banco di oggi']) {
     await expect(page.getByRole('heading', { name })).toBeVisible();
   }
   await expect(page.getByTestId('today-more')).toHaveJSProperty('open', false);

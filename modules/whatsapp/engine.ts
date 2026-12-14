@@ -27,6 +27,7 @@ import { AppError, BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
 import { opusSeconds } from './audio';
+import { webQuestion } from './web-question';
 import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
@@ -385,7 +386,7 @@ export interface Acquired {
   eventId: string | null;
 }
 
-export async function acquireInbound(message: Inbound, deps: EngineDeps): Promise<Acquired> {
+export async function acquireInbound(message: Inbound, deps: EngineDeps, replyTo?: repo.Acquisition['replyTo']): Promise<Acquired> {
   const none = (outcome: InboundOutcome = 'handled'): Acquired => ({ outcome, eventId: null });
   const channel: ChannelName = deps.channel ?? 'whatsapp';
   if (!message.phone && !message.userId) return none();
@@ -403,6 +404,7 @@ export async function acquireInbound(message: Inbound, deps: EngineDeps): Promis
       ...(message.kind === 'text' && message.text !== null ? { text: message.text } : {}),
       ...(message.kind === 'button' && message.buttonId ? { buttonId: message.buttonId } : {}),
       ...(message.hintDay ? { day: message.hintDay } : {}),
+      ...(channel === 'web' && message.kind === 'text' && replyTo ? { replyTo } : {}),
     },
   });
   if (!duplicate) return { outcome: 'handled', eventId: event.id };
@@ -585,6 +587,25 @@ async function consultAnalytics(turn: Turn, body: string, attachment = false): P
 }
 
 async function dispatch(turn: Turn, message: Inbound): Promise<void> {
+  // La persona ha scelto una domanda in «Da confermare». Anche dopo un riavvio valgono solo la
+  // domanda e il testo acquisiti insieme. Nessun ripiego sull'ultima domanda o su un nuovo comando.
+  const saved = turn.event.transcript?.acquired as repo.Acquisition | undefined;
+  if (turn.link.channel === 'web' && saved?.replyTo) {
+    const p = await repo.getProposal(saved.replyTo.id);
+    const question = webQuestion(turn.link, p, saved.replyTo, turn.now);
+    const body = saved.text?.trim();
+    if (!p || !question?.acceptsText || !body) {
+      turn.out.push(text('La domanda non è più disponibile per questa risposta. Controlla «Da confermare».'));
+      return;
+    }
+    const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
+    if (CONFIRM_WORDS.test(bare) || CANCEL_WORDS.test(bare)
+      || interpretAnalytics(body, { today: turn.today, catalog: turn.catalog })
+      || !(await answer(turn, p, body))) {
+      turn.out.push(text('Rispondi alla domanda selezionata. Per altre richieste, apri la chat dalla pagina Oggi.'));
+    }
+    return;
+  }
   if (message.kind !== 'text' && message.kind !== 'audio') {
     if (message.media?.caption && await consultAnalytics(turn, message.media.caption, true)) return;
     await beginOperations(turn);
@@ -1951,6 +1972,12 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   const pending = proposal.pending as StoredPending | null;
   const stored = proposal.payload as unknown as StoredPayload;
   if (!pending) return false;
+  // Due schede possono rispondere insieme. Solo la prima può proseguire con una nuova domanda o proposta.
+  const takeQuestion = async () => {
+    const taken = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (!taken) turn.out.push(text('La domanda è già cambiata. Controlla l’ultimo messaggio.'));
+    return !!taken;
+  };
   const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 
   if (pending.field === 'sheet') {
@@ -1964,7 +1991,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
     const sheet = transcript.text.split(/\r?\n/u).map((l) => l.trim()).filter(Boolean).join(', ');
     const together = interpret(`${reply.replace(/[.!?:]+$/u, '')}: ${sheet}`, ictx);
     if (alone.some((o) => o.type === 'read') && !together.some((o) => o.type === 'write' || o.type === 'ask' || o.type === 'choice')) return false;
-    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (!(await takeQuestion())) return true;
     await onMedia(turn, reply, transcript, source.id);
     return true;
   }
@@ -1980,7 +2007,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
     if (!picked) return false;
     const source = proposal.source_event_id ? await repo.getEvent(proposal.source_event_id) : null;
     const transcript = source?.transcript as unknown as StoredTranscript | null | undefined;
-    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (!(await takeQuestion())) return true;
     if (picked.value !== 'use' || !source || !transcript || typeof transcript.text !== 'string') {
       turn.out.push(text('Va bene, aspetto la nuova foto: inquadra tutto il foglio, senza altro attorno.'));
       return true;
@@ -1995,7 +2022,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
       if (!amended || (amended.type !== 'write' && amended.type !== 'ask')) return false;
       if (amended.type === 'write') await propose(turn, amended.draft, amended.frame, amended.notes, proposal.source_event_id, proposal);
       else {
-        await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+        if (!(await takeQuestion())) return true;
         await askFrame(turn, amended, proposal.source_event_id);
       }
       return true;
@@ -2014,7 +2041,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
     const said = reply.trim();
     const picked = pending.options?.find((o) => o.value === said || fold(o.label) === fold(said) || o.label.startsWith(`${said} `));
     if (!picked?.value) return false;
-    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (!(await takeQuestion())) return true;
     const outcomes = interpret(picked.value, ictx);
     for (const o of outcomes) if ('notes' in o) o.notes.push(`Uso ${picked.label}.`);
     await presentAll(turn, outcomes, proposal.source_event_id);
@@ -2045,7 +2072,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
       }
       return false;
     }
-    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    if (!(await takeQuestion())) return true;
     await propose(turn, { actionId: pending.draft!.actionId, payload: patched }, stored.frame, stored.notes, proposal.source_event_id, null);
     return true;
   }
@@ -2053,7 +2080,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   if (!pending.frame) return false;
   const built = answerPending({ field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] }, reply, ictx);
   if (!built || built.type === 'unknown' || built.type === 'ignored' || built.type === 'forbidden') return false;
-  await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+  if (!(await takeQuestion())) return true;
   // Le domande rimaste dallo stesso messaggio: se la risposta apre un'altra domanda la seguono, altrimenti parte la prossima.
   if (pending.queue?.length) turn.carry = pending.queue;
   await present(turn, built, proposal.source_event_id);

@@ -196,7 +196,7 @@ describe('B · coda per cause: una causa, una voce, una correzione', () => {
   it('le 30 vendite hanno portato il banco sotto zero: la causa nuova è detta, con la frase per correggerla in chat', async () => {
     const { groups } = await w.site(() => readDecisionQueue());
     const negative = groups.find((g) => g.kind === 'counter_negative');
-    expect(negative).toMatchObject({ count: 1, channel: { where: 'chat', say: 'Ho sfornato 20 brioche' } });
+    expect(negative).toMatchObject({ count: 1, channel: { where: 'chat', say: 'Ho sfornato [quantità effettiva] brioche' } });
     expect(negative!.items[0].label).toBe('Brioche: -30 a banco');
     expect(negative!.fix.href).toBe(`/production?registra=1&recipe=${w.recipes.brioche}#registra`);
 

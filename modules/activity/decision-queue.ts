@@ -2,13 +2,13 @@
 // modules/activity/decision-queue.ts — «Da confermare», raggruppato per CAUSA
 // (Reduction System, R5 · ADR 015). Modulo PURO e testato.
 //
-// Regola: le anomalie con la stessa causa sono UN gruppo con UNA correzione.
+// Una causa forma un gruppo. Solo il collegamento POS può risolvere più righe insieme.
 // Dieci scontrini fermi per lo stesso prodotto non collegato sono una voce sola
 // («collega il prodotto»), non dieci. Tre fatture con «prezzo diverso
 // dall'ordine» stanno sotto la stessa causa, ciascuna con il suo link.
 //
-// Il gruppo non nasconde nulla: porta il numero di occorrenze, l'elenco (i primi
-// `MAX_ITEMS`, il resto contato in `more`) e dice se la correzione si fa in chat
+// Ogni gruppo porta il numero di occorrenze e l'elenco completo per il sito.
+// In chat si limita la lista a `MAX_ITEMS` e si conta il resto in `more`. Il gruppo indica se si corregge in chat
 // o solo dal sito (impostazioni e collegamenti della cassa restano del sito).
 // Una fonte non letta NON produce «nessuna eccezione»: è dichiarata a parte da
 // chi chiama (vedi queue-service.ts).
@@ -23,6 +23,8 @@ export type CauseKind = 'pos_failed' | 'pos_unmapped' | 'counter_negative' | 'do
 export interface CauseItem {
   label: string;
   href: string | null;
+  /** Destinazione di consultazione, quando la correzione apre un modulo di scrittura. */
+  viewHref?: string;
 }
 
 export interface CauseGroup {
@@ -46,7 +48,7 @@ export interface CauseGroup {
 
 export interface QueueInput {
   /** Prodotti della cassa visti negli scontrini e non collegati a una ricetta. */
-  unmapped?: ReadonlyArray<{ externalProductRef: string; productName: string; occurrences: number }>;
+  unmapped?: ReadonlyArray<{ source?: string; externalProductRef: string; productName: string; occurrences: number }>;
   /** Scontrini che la cassa ha mandato e che non sono stati elaborati. */
   failedEvents?: ReadonlyArray<{ id: string; externalReceiptId: string | null; errorText: string | null }>;
   documents?: ReadonlyArray<DocumentCauseInput & { id: string; documentType: string; documentNumber: string | null; supplierName: string | null }>;
@@ -57,6 +59,7 @@ export interface QueueInput {
 }
 
 export const MAX_ITEMS = 5;
+export const POS_EVENT_LIMIT = 100;
 
 const ORDER: CauseKind[] = ['pos_failed', 'pos_unmapped', 'counter_negative', 'document', 'lots_expired', 'lots_excess'];
 const DOC_LABEL: Record<string, string> = { invoice: 'Fattura', delivery_note: 'DDT', order_confirmation: 'Conferma ordine', credit_note: 'Nota di credito' };
@@ -65,11 +68,7 @@ const DOC_LABEL: Record<string, string> = { invoice: 'Fattura', delivery_note: '
 // che legge i decimali come sono.
 const qty = (n: number) => n.toLocaleString('it-IT', { maximumFractionDigits: 3 });
 const plural = (n: number, one: string, many: string) => `${n} ${n === 1 ? one : many}`;
-const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '').slice(0, 60);
-
-function capped<T>(all: T[], toItem: (x: T) => CauseItem): { items: CauseItem[]; more: number } {
-  return { items: all.slice(0, MAX_ITEMS).map(toItem), more: Math.max(0, all.length - MAX_ITEMS) };
-}
+const slug = (s: string) => s.normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '');
 
 /** Errore tecnico di uno scontrino → causa leggibile e raggruppabile (senza identificativi dentro). */
 export function failureCause(errorText: string | null): string {
@@ -79,8 +78,12 @@ export function failureCause(errorText: string | null): string {
   return t.replace(/[0-9a-f]{8}-[0-9a-f-]{27,}/giu, '…').replace(/\d+/gu, 'N').slice(0, 120);
 }
 
-export function decisionQueue(input: QueueInput): CauseGroup[] {
+export function decisionQueue(input: QueueInput, { site = false }: { site?: boolean } = {}): CauseGroup[] {
   const groups: CauseGroup[] = [];
+  function itemsFor<T>(all: T[], toItem: (x: T) => CauseItem) {
+    const items = (site ? all : all.slice(0, MAX_ITEMS)).map(toItem);
+    return { items, more: all.length - items.length };
+  }
 
   // ── scontrini non elaborati: una voce per causa dell'errore ───────────────
   const failed = new Map<string, { id: string; externalReceiptId: string | null }[]>();
@@ -90,12 +93,12 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
   }
   for (const [cause, events] of failed) {
     groups.push({
-      id: `pos_failed:${slug(cause)}`, kind: 'pos_failed', count: events.length,
+      id: `pos_failed:${cause}`, kind: 'pos_failed', count: events.length,
       title: `${plural(events.length, 'scontrino non elaborato', 'scontrini non elaborati')}: ${cause}`,
       why: 'Finché restano fermi, quelle vendite non scalano il banco e il giorno resta incompleto.',
       fix: { label: 'Apri gli scontrini fermi', href: '/sales/inbox?tab=failed', resolvesAll: false },
       channel: { where: 'site', reason: 'La ripresa degli scontrini è una funzione della cassa: si fa dal sito.' },
-      ...capped(events, (e) => ({ label: e.externalReceiptId ? `Scontrino n. ${e.externalReceiptId}` : 'Scontrino senza numero', href: '/sales/inbox?tab=failed' })),
+      ...itemsFor(events, (e) => ({ label: e.externalReceiptId ? `Scontrino n. ${e.externalReceiptId}` : 'Scontrino senza numero', href: '/sales/inbox?tab=failed' })),
     });
   }
 
@@ -103,7 +106,7 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
   for (const u of [...(input.unmapped ?? [])].sort((a, b) => b.occurrences - a.occurrences || a.productName.localeCompare(b.productName))) {
     const href = `/sales/pos?highlight=${encodeURIComponent(u.externalProductRef)}`;
     groups.push({
-      id: `pos_unmapped:${slug(u.externalProductRef)}`, kind: 'pos_unmapped', count: u.occurrences,
+      id: `pos_unmapped:${u.source ?? ''}:${u.externalProductRef}`, kind: 'pos_unmapped', count: u.occurrences,
       title: `«${u.productName}» non è collegato a una ricetta: ${plural(u.occurrences, 'riga di scontrino ferma', 'righe di scontrino ferme')}`,
       why: 'Le vendite ci sono, ma non scalano il banco finché il prodotto della cassa non ha la sua ricetta.',
       fix: { label: 'Collega il prodotto', href, resolvesAll: true },
@@ -120,8 +123,11 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       title: `${plural(negative.length, 'prodotto a banco sotto zero', 'prodotti a banco sotto zero')}`,
       why: 'È uscito più di quanto è stato registrato: manca una produzione fatta, oppure il prodotto della cassa è collegato alla ricetta sbagliata.',
       fix: { label: negative.length === 1 ? `Registra la produzione di ${negative[0].recipeName}` : 'Registra la produzione fatta', href: producedHref(negative.length === 1 ? negative[0].recipeId : undefined), resolvesAll: false },
-      channel: { where: 'chat', say: `Ho sfornato 20 ${negative[0].recipeName.toLowerCase()}` },
-      ...capped(negative, (p) => ({ label: `${p.recipeName}: ${qty(p.balance)} a banco`, href: producedHref(p.recipeId) })),
+      channel: { where: 'chat', say: `Ho sfornato [quantità effettiva] ${negative[0].recipeName.toLowerCase()}` },
+      ...itemsFor(negative, (p) => ({
+        label: `${p.recipeName}: ${qty(p.balance)} a banco`, href: producedHref(p.recipeId),
+        ...(site && { viewHref: `/inventory/scheda/finito/${p.recipeId}/dettaglio` }),
+      })),
     });
   }
 
@@ -130,7 +136,9 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
   for (const d of input.documents ?? []) {
     const cause = documentCause(d);
     if (cause === null) continue;
-    docs.set(cause, [...(docs.get(cause) ?? []), d]);
+    const group = docs.get(cause);
+    if (group) group.push(d);
+    else docs.set(cause, [d]);
   }
   for (const [cause, list] of [...docs].sort((a, b) => b[1].length - a[1].length || a[0].localeCompare(b[0]))) {
     groups.push({
@@ -139,7 +147,7 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       why: 'Un documento non verificato non conferma né la merce né i prezzi.',
       fix: { label: list.length === 1 ? 'Apri il documento' : 'Apri il primo documento', href: `/documents/${list[0].id}`, resolvesAll: false },
       channel: { where: 'chat', say: 'Documenti da verificare' },
-      ...capped(list, (d) => ({
+      ...itemsFor(list, (d) => ({
         label: [`${DOC_LABEL[d.documentType] ?? 'Documento'}${d.documentNumber ? ` n. ${d.documentNumber}` : ''}`, d.supplierName].filter(Boolean).join(' · '),
         href: `/documents/${d.id}`,
       })),
@@ -155,7 +163,10 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       why: 'La produzione non usa i lotti scaduti: finché restano, il magazzino conta merce che non userai.',
       fix: { label: expired.length === 1 ? `Registra lo scarto di ${expired[0].ingredientName}` : 'Registra lo scarto', href: movementHref(expired.length === 1 ? expired[0].ingredientProductId : undefined), resolvesAll: false },
       channel: { where: 'chat', say: `Butto ${formatQuantityFull(expired[0].expiredQuantity)} ${expired[0].unit} di ${expired[0].ingredientName.toLowerCase()}, scaduto` },
-      ...capped(expired, (c) => ({ label: `${c.ingredientName}: ${formatQuantityFull(c.expiredQuantity)} ${c.unit} in lotti scaduti`, href: movementHref(c.ingredientProductId) })),
+      ...itemsFor(expired, (c) => ({
+        label: `${c.ingredientName}: ${formatQuantityFull(c.expiredQuantity)} ${c.unit} in lotti scaduti`, href: movementHref(c.ingredientProductId),
+        ...(site && { viewHref: `/inventory/scheda/materia/${c.ingredientProductId}/dettaglio` }),
+      })),
     });
   }
 
@@ -167,8 +178,11 @@ export function decisionQueue(input: QueueInput): CauseGroup[] {
       title: `${plural(excess.length, 'ingrediente: i lotti superano il registro', 'ingredienti: i lotti superano il registro')}`,
       why: 'Registro e lotti non raccontano la stessa quantità: la differenza non viene aggiustata da sola, va contata.',
       fix: { label: excess.length === 1 ? `Apri la scheda di ${excess[0].ingredientName}` : 'Apri la prima scheda', href: `/inventory/scheda/materia/${excess[0].ingredientProductId}`, resolvesAll: false },
-      channel: { where: 'chat', say: `Ho contato 8 ${excess[0].unit} di ${excess[0].ingredientName.toLowerCase()}` },
-      ...capped(excess, (c) => ({ label: `${c.ingredientName}: ${formatQuantityFull(c.lotsExcessQuantity)} ${c.unit} nei lotti oltre il registro`, href: `/inventory/scheda/materia/${c.ingredientProductId}` })),
+      channel: { where: 'chat', say: `Ho contato [quantità contata] ${excess[0].unit} di ${excess[0].ingredientName.toLowerCase()}` },
+      ...itemsFor(excess, (c) => ({
+        label: `${c.ingredientName}: ${formatQuantityFull(c.lotsExcessQuantity)} ${c.unit} nei lotti oltre il registro`, href: `/inventory/scheda/materia/${c.ingredientProductId}`,
+        ...(site && { viewHref: `/inventory/scheda/materia/${c.ingredientProductId}/dettaglio` }),
+      })),
     });
   }
 
@@ -187,4 +201,34 @@ export function queueTotals(groups: ReadonlyArray<CauseGroup>): { occurrences: n
     causes: groups.length,
     oneFix: groups.filter((g) => g.fix.resolvesAll && g.count > 1).length,
   };
+}
+
+/** I parametri di rientro selezionano una posizione nell'elenco riletto, mai una destinazione arbitraria. */
+export type QueueReturn = { causa?: string; indice?: string; documento?: string };
+
+export function documentReturnHref(query: QueueReturn & { da?: string }, documentId: string): string | null {
+  if (query.da !== 'conferme') return null;
+  const { causa, indice } = query;
+  if (typeof causa !== 'string' || !/^document:[a-z0-9-]{1,512}$/.test(causa)
+      || typeof indice !== 'string' || !/^\d{1,7}$/.test(indice)) return '/activity?coda=oggi#cause';
+  const params = new URLSearchParams({ coda: 'oggi', causa, indice, documento: documentId });
+  return `/activity?${params}#cause`;
+}
+
+/** Gli scontrini per chi consulta restano leggibili nel gruppo, senza comandi di ripresa o configurazione POS. */
+export function causeItemHref(group: CauseGroup, index: number, canWrite: boolean): string | null {
+  const item = group.items[index];
+  if (!item?.href) return null;
+  if (group.kind !== 'document') return canWrite ? item.href : item.viewHref ?? null;
+  const params = new URLSearchParams({ da: 'conferme', causa: group.id, indice: String(index) });
+  return `${item.href}?${params}`;
+}
+
+/** Dopo una verifica si ritrova il documento, o il successivo se la sua voce è uscita dalla coda. */
+export function returnIndex(group: CauseGroup, query?: QueueReturn): number | null {
+  if (group.kind !== 'document' || query?.causa !== group.id || !group.items.length) return null;
+  const found = group.items.findIndex(item => item.href === `/documents/${query.documento}`);
+  if (found >= 0) return found;
+  const index = typeof query.indice === 'string' && /^\d{1,7}$/.test(query.indice) ? Number(query.indice) : 0;
+  return Math.min(index, group.items.length - 1);
 }
