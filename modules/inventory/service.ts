@@ -437,21 +437,21 @@ export async function searchStock(raw: unknown): Promise<StockSearchResult> {
   const [ingLevels, finLevels, ingLast, finLast] = await Promise.all([
     soft(repo.listIngredientLevelsFor(orgId, ingIds)),
     soft(repo.listFinishedLevelsFor(orgId, recIds)),
-    Promise.all(ingIds.map((id) => soft(repo.listIngredientLedger(orgId, id, 1)))),
-    Promise.all(recIds.map((id) => soft(repo.listFinishedLedger(orgId, id, 1)))),
+    soft(repo.searchLastMovements(orgId, ingIds, 'materia')),
+    soft(repo.searchLastMovements(orgId, recIds, 'finito')),
   ]);
 
   const rowFor = (
     kind: 'materia' | 'finito',
     id: string,
     levels: repo.LevelSnapshot[] | null,
-    ledger: repo.LedgerRow[] | null,
+    ledger: typeof ingLast,
   ) => {
     const level = levels?.find((l) => l.productId === id) ?? null;
-    const last = ledger?.[0] ?? null;
+    const last = ledger?.get(id);
     return {
       answer: stockAnswer({
-        readFailed: levels === null || ledger === null,
+        readFailed: levels === null || last === undefined,
         currentQuantity: level ? level.currentQuantity : null,
         hasMovements: !!last,
       }),
@@ -460,13 +460,13 @@ export async function searchStock(raw: unknown): Promise<StockSearchResult> {
   };
 
   const rows: StockSearchRow[] = [
-    ...(ingredients ?? []).map((i, idx) => ({
+    ...(ingredients ?? []).map((i) => ({
       kind: 'materia' as const, id: i.id, name: i.name, unit: i.unit as UnitOfMeasure, isActive: i.isActive,
-      ...rowFor('materia', i.id, ingLevels, ingLast[idx]),
+      ...rowFor('materia', i.id, ingLevels, ingLast),
     })),
-    ...(recipes ?? []).map((r, idx) => ({
+    ...(recipes ?? []).map((r) => ({
       kind: 'finito' as const, id: r.id, name: r.emoji ? `${r.emoji} ${r.name}` : r.name, unit: 'pz' as const, isActive: true,
-      ...rowFor('finito', r.id, finLevels, finLast[idx]),
+      ...rowFor('finito', r.id, finLevels, finLast),
     })),
   ];
 
@@ -474,7 +474,7 @@ export async function searchStock(raw: unknown): Promise<StockSearchResult> {
     q,
     rows,
     lots: (lots ?? []).map((l) => ({ ...l, unit: l.unit as UnitOfMeasure })),
-    partial: ingredients === null || recipes === null || lots === null,
+    partial: [ingredients, recipes, lots, ingLevels, finLevels, ingLast, finLast].includes(null),
   };
 }
 

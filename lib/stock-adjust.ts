@@ -43,8 +43,9 @@ export interface StockAdjustPreview {
 }
 
 export function stockAdjustPreview({ mode, value, sign, current }: StockAdjustInput): StockAdjustPreview {
-  const num = parseFloat(value.replace(',', '.'));
-  const hasNum = value.trim() !== '' && !Number.isNaN(num);
+  const raw = value.trim().replace(',', '.');
+  const num = Number(raw);
+  const hasNum = /^(?:\d+(?:\.\d*)?|\.\d+)$/.test(raw) && Number.isFinite(num);
   if (mode === 'delta') {
     // Una magnitudine: sotto il decimillesimo non c'è niente da registrare.
     const magnitude = hasNum && num > 0 ? dbRound(num) : 0;

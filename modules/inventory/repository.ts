@@ -5,6 +5,7 @@
 
 import { addDays, businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
+import { STOCK_EXCEPTION_FILTER } from '@/lib/inventory-row-filters';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { exactCount, readAllPages } from '@/lib/supabase/paging';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
@@ -224,12 +225,12 @@ export async function listExpiringBatches(orgId: string, withinDays: number): Pr
   const supabase = await createClient();
   const limitIso = addDays(businessToday(), withinDays);
 
-  const { data, error } = await supabase
+  const { data, error } = await readAllPages((from, to) => supabase
     .from('v_expiring_batches')
     .select('*')
     .eq('organization_id', orgId)
     .lte('expiry_date', limitIso)
-    .order('expiry_date');
+    .order('expiry_date').order('batch_id').range(from, to));
   if (error) throw mapSupabaseError(error);
 
   return (data ?? []).map((r) => ({
@@ -290,9 +291,9 @@ export async function listLowStockAlerts(orgId: string): Promise<LowStockAlert[]
 export async function countLowStockAlerts(orgId: string): Promise<number> {
   const supabase = await createClient();
   const { count, error } = await supabase
-    .from('v_low_stock_alerts')
+    .from('v_inventory_stock_full')
     .select('ingredient_product_id', { count: 'exact', head: true })
-    .eq('organization_id', orgId);
+    .eq('organization_id', orgId).or(STOCK_EXCEPTION_FILTER);
   if (error) throw mapSupabaseError(error);
   return count ?? 0;
 }
@@ -675,6 +676,29 @@ export async function listFinishedLevelsFor(orgId: string, recipeIds: string[]):
   return (data ?? []).map((r) => ({
     productId: r.recipe_id, currentQuantity: Number(r.current_quantity), updatedAt: r.updated_at,
   }));
+}
+
+// PostgREST applica il limite sulla relazione incorporata per ciascun prodotto.
+// Due letture totali anche con più risultati, senza scaricare il registro completo.
+export async function searchLastMovements(orgId: string, ids: string[], kind: 'materia' | 'finito') {
+  const result = new Map<string, { movementType: string; createdAt: string } | null>();
+  if (!ids.length) return result;
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = kind === 'materia'
+    ? await db.from('ingredient_products')
+      .select('id, last:inventory_movements!inventory_movements_ingredient_product_id_fkey(movement_type, created_at)')
+      .eq('organization_id', orgId).in('id', ids).eq('last.organization_id', orgId)
+      .order('created_at', { ascending: false, referencedTable: 'last' }).limit(1, { referencedTable: 'last' })
+    : await db.from('recipes')
+      .select('id, last:finished_goods_movements!finished_goods_movements_recipe_id_fkey(movement_type, created_at)')
+      .eq('organization_id', orgId).in('id', ids).eq('last.organization_id', orgId)
+      .order('created_at', { ascending: false, referencedTable: 'last' }).limit(1, { referencedTable: 'last' });
+  if (error) throw mapSupabaseError(error);
+  for (const row of data ?? []) {
+    const last = row.last[0];
+    result.set(row.id, last ? { movementType: last.movement_type, createdAt: last.created_at } : null);
+  }
+  return result;
 }
 
 export interface LedgerRow {

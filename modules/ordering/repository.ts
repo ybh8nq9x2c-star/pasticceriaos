@@ -326,6 +326,7 @@ export async function insertOrderLineItems(
 export async function listOpenOrderLines(
   orgId: string,
   ingredientProductId?: string,
+  includeDrafts = false,
 ): Promise<Array<OpenOrderLine & { ingredientProductId: string; expectedDate: string | null; supplierName: string | null }>> {
   const supabase = await createClient();
   // A pagine con ordine stabile: oltre 1000 righe aperte il max_rows troncava in silenzio l'«atteso».
@@ -336,7 +337,7 @@ export async function listOpenOrderLines(
         'id, ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome, expected_date, suppliers(name))',
       )
       .eq('purchase_orders.organization_id', orgId)
-      .in('purchase_orders.status', ['sent', 'confirmed', 'partial']);
+      .in('purchase_orders.status', includeDrafts ? ['draft', 'sent', 'confirmed', 'partial'] : ['sent', 'confirmed', 'partial']);
     if (ingredientProductId) q = q.eq('ingredient_product_id', ingredientProductId);
     return q.order('id').range(from, to);
   });

@@ -18,12 +18,14 @@ export function Modal({
   children,
   footer,
   size = 'md',
+  side = false,
 }: {
   open: boolean;
   onClose: () => void;
   title: string;
   children: React.ReactNode;
   footer?: React.ReactNode;
+  side?: boolean;
   size?: 'sm' | 'md' | 'lg';
 }) {
   const panelRef = useRef<HTMLDivElement>(null);
@@ -41,6 +43,7 @@ export function Modal({
     document.body.style.overflow = 'hidden';
     // Focus iniziale nel pannello
     panelRef.current?.focus();
+    panelRef.current?.querySelector<HTMLElement>('[data-dialog-focus]')?.focus();
     return () => {
       document.removeEventListener('keydown', onKey);
       document.body.style.overflow = prev;
@@ -54,7 +57,7 @@ export function Modal({
   return (
     <div
       ref={dialogRef}
-      className="fixed inset-0 z-[60] flex items-end sm:items-center justify-center"
+      className={cn('fixed inset-0 z-[60] flex items-end sm:items-center', side ? 'sm:justify-end' : 'justify-center')}
       role="dialog"
       aria-modal="true"
       aria-label={title}
@@ -72,7 +75,7 @@ export function Modal({
           // mobile: bottom sheet full-width
           'rounded-t-xl max-h-[88dvh] motion-safe:[animation:bk-sheet-in_200ms_cubic-bezier(0.16,1,0.3,1)_both]',
           // desktop: dialog centrato
-          'sm:rounded-xl sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
+          side ? 'sm:h-dvh sm:max-h-screen sm:rounded-none' : 'sm:rounded-xl sm:max-h-[80vh] sm:motion-safe:[animation:bk-modal-in_160ms_cubic-bezier(0.16,1,0.3,1)_both]',
           widths[size],
           'flex flex-col',
         )}

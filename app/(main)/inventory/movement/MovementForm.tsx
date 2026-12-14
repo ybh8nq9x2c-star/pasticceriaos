@@ -30,7 +30,7 @@ const n = (v: number) => formatQuantityFull(v);
 const day = (iso: string) => iso.split('-').reverse().join('/');
 
 const MOVEMENT_TYPES = [
-  { value: 'purchase_receipt', label: 'Acquisto ricevuto' },
+  { value: 'purchase_receipt', label: 'Acquisto fuori ciclo' },
   { value: 'waste',             label: 'Scarico / Scarto' },
   { value: 'return_to_supplier', label: 'Reso al fornitore' },
   { value: 'manual_adjustment', label: 'Rettifica manuale' },
@@ -46,7 +46,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
   initialType?: string; initialIngredientId?: string;
 }) {
   const router = useRouter();
-  const [movType, setMovType] = useState(initialType ?? 'purchase_receipt');
+  const [movType, setMovType] = useState(initialType ?? '');
   const [ingredientId, setIngredientId] = useState(initialIngredientId ?? '');
   // R5: l'unità parte da quella dell'ingrediente scelto (prima era sempre «g»: su un prodotto in litri
   // il primo invio veniva rifiutato). Quantità e note sono stato del componente: un errore non le cancella.
@@ -93,6 +93,7 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
           <Link href="/inventory" className="font-semibold underline">Torna al magazzino</Link>
         </div>
       )}
+      <Link className="link inline-flex min-h-[44px] items-center" href="/receipts">Consegna del fornitore? Apri Ricevimenti →</Link>
       <input type="hidden" name="requestKey" value={requestKey} />
 
       <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
@@ -104,10 +105,12 @@ export function MovementForm({ ingredients, lots = [], coverage = [], initialTyp
             key={`type-${tick}`}
             id="movement-movementType"
             name="movementType"
+            required
             value={movType}
             onChange={(e) => setMovType(e.target.value)}
             className={fieldClass}
           >
+            <option value="" disabled>Scegli il movimento</option>
             {MOVEMENT_TYPES.map((t) => (
               <option key={t.value} value={t.value}>{t.label}</option>
             ))}

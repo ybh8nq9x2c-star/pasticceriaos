@@ -13,6 +13,8 @@
 //    mostrano il motivo (`MovementSourceLink`).
 // =============================================================================
 
+import { QuickCount } from '@/components/inventory/QuickCount';
+import { requireSession } from '@/modules/identity/service';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -103,7 +105,7 @@ function AnswerHead({
 
 // ---------------------------------------------------------------------------
 
-function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Date; highlightLot?: string }) {
+function IngredientCard({ a, now, highlightLot, canWrite }: { canWrite: boolean; a: IngredientAnswer; now: Date; highlightLot?: string }) {
   const unit = UNIT_SHORT[a.unit];
   const incomingFact = a.incoming ? expectedStockFact(a.incoming) : null;
   const incomingCheck = a.incoming ? unconfirmedExpectedFact(a.incoming) : null;
@@ -127,12 +129,8 @@ function IngredientCard({ a, now, highlightLot }: { a: IngredientAnswer; now: Da
         >
           Perché questo numero · Movimenti di {a.name} →
         </Link>
-        <Link
-          href={`/ingredients/${a.id}#rettifica`}
-          className="inline-flex h-11 items-center rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
-        >
-          {a.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta adesso'}
-        </Link>
+        {canWrite && a.answer.state !== 'unavailable' &&
+          <QuickCount item={{ ingredientProductId: a.id, ingredientName: a.name, unit: a.unit, currentQuantity: a.answer.quantity ?? 0 }} />}
       </div>
 
       {a.lastMovement && (
@@ -384,19 +382,20 @@ export default async function AnswerPage(props: {
   if (!kind.success || !/^[0-9a-f-]{36}$/i.test(id)) notFound();
 
   const now = new Date();
+  const canWrite = (await requireSession()).role !== 'viewer';
   const answer = kind.data === 'materia' ? await getIngredientAnswer(id, now) : await getFinishedAnswer(id, now);
   if (!answer) notFound();
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-4">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <Link href={q ? `/inventory/cerca?q=${encodeURIComponent(q)}` : '/inventory'} className="text-ink-muted hover:text-ink">
+        <Link href={q ? `/inventory/cerca?q=${encodeURIComponent(q)}&elenco=1` : '/inventory'} className="text-ink-muted hover:text-ink">
           ← {q ? `Risultati per «${q}»` : 'Magazzino'}
         </Link>
       </div>
       <StockSearchForm key={q ?? ''} defaultValue={q} showPickupsLink={false} />
       {answer.kind === 'materia' ? (
-        <IngredientCard a={answer} now={now} highlightLot={lotto} />
+        <IngredientCard canWrite={canWrite} a={answer} now={now} highlightLot={lotto} />
       ) : (
         <FinishedCard a={answer} now={now} />
       )}

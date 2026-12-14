@@ -35,7 +35,7 @@ import { requireSession } from '@/modules/identity/service';
 import { buildResumeItems, receiptOwner, OWNER_LABEL, savedLabel } from '@/lib/resume-queue';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource } from '@/lib/source-status';
-import { notFound } from 'next/navigation';
+import { notFound, redirect } from 'next/navigation';
 import { NotFoundError } from '@/lib/errors';
 import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
 import { filtersQuery } from '@/lib/warehouse-views';
@@ -87,7 +87,7 @@ export async function ReceiptsIndexView({
       <PageHeader
         title="Ricevimenti merce"
         subtitle="Scan, DDT e conferme: l'unico ingresso a magazzino."
-        actions={
+        actions={session.role !== 'viewer' &&
           <ButtonLink href={`${base}/new`} variant="secondary" size="sm">
             <PackagePlus size={16} aria-hidden="true" />
             <span className="hidden sm:inline">Da ordine o a mano</span>
@@ -99,9 +99,9 @@ export async function ReceiptsIndexView({
       {mode === 'bakery' && <WarehouseTabs active="ricevimenti" query={filtersQuery('ricevimenti', searchParams)} />}
 
       {/* V2: i tre ingressi direttamente dalla lista (T3: un tap in meno). */}
-      <div className="mb-5">
+      {session.role !== 'viewer' && <div className="mb-5">
         <CaptureEntries mode={mode} compact />
-      </div>
+      </div>}
 
       {/* Tabs + filtri */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -109,7 +109,7 @@ export async function ReceiptsIndexView({
           {TABS.map((t) => (
             <Link
               key={t.key}
-              href={`${base}?tab=${t.key}${searchParams.supplier ? `&supplier=${searchParams.supplier}` : ''}`}
+              href={`${base}?${new URLSearchParams({ tab: t.key, ...(searchParams.supplier ? { supplier: searchParams.supplier } : {}), ...(searchParams.q ? { q: searchParams.q } : {}) })}`}
               aria-current={t.key === tab.key ? 'page' : undefined}
               className={cn(
                 'whitespace-nowrap rounded-full px-3 min-h-[36px] coarse:min-h-[44px] inline-flex items-center text-sm border transition-colors',
@@ -122,8 +122,10 @@ export async function ReceiptsIndexView({
             </Link>
           ))}
         </nav>
-        <form method="get" className="flex min-w-0 max-w-full items-center gap-2 ml-auto">
+        <form method="get" className="flex flex-wrap min-w-0 max-w-full items-center gap-2 ml-auto">
           <input type="hidden" name="tab" value={tab.key} />
+          <input name="q" type="search" defaultValue={searchParams.q} aria-label="Numero DDT" placeholder="Numero DDT" maxLength={60}
+            className="min-h-[44px] w-36 rounded-md border border-border bg-surface-2 px-3 text-sm text-ink" />
           <label htmlFor="receipt-supplier" className="sr-only">Filtra per fornitore</label>
           <select
             id="receipt-supplier"
@@ -213,6 +215,12 @@ export async function ReceiptNewView({
   mode: ReceiptMode;
   preselectedOrderId?: string;
 }) {
+  if ((await requireSession()).role === 'viewer') redirect(basePath(mode));
+  if (mode === 'bakery' && preselectedOrderId && /^[a-f0-9-]{36}$/i.test(preselectedOrderId)) {
+    const open = await service.listReceipts({ purchaseOrderId: preselectedOrderId, status: ['draft', 'expected', 'partial'] });
+    if (open.length === 1) redirect(`/receipts/${open[0].id}`);
+    if (open.length > 1) redirect(`/orders/${preselectedOrderId}`);
+  }
   const [suppliers, orders] = await Promise.all([
     service.listSupplierOptions(),
     service.listReceivableOrders(),

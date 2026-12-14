@@ -5,11 +5,7 @@ import { hasHorizontalOverflow, snap } from '../helpers/audit';
 test.use({ storageState: BAKERY_STATE });
 
 const stateOrder = { to_verify: 0, to_do: 1, recorded: 2 } as const;
-const actions = {
-  to_verify: { label: 'Conta e rettifica', href: /^\/ingredients\/[^/#]+#rettifica$/ },
-  to_do: { label: 'Ordina', href: /^\/orders\/new\?ingredient=[^&]+&qty=[\d.]+$/ },
-  recorded: { label: 'Aggiorna giacenza', href: /^\/inventory\/scheda\/materia\/[^/]+$/ },
-} as const;
+const actions = { to_verify: 'Conta adesso', to_do: 'Verifica riordino', recorded: 'Conta adesso' } as const;
 
 test('F0b-2 · Materie: eccezioni visibili e scorte registrate in un dettaglio', async ({ page }) => {
   await page.goto('/inventory');
@@ -48,9 +44,17 @@ test('F0b-2 · Materie: eccezioni visibili e scorte registrate in un dettaglio',
     const expected = actions[state as keyof typeof actions];
     await expect(row.getByRole('link')).toHaveCount(1);
     await expect(action).toBeVisible();
-    await expect(action).toHaveText(expected.label);
-    await expect(action).toHaveAttribute('href', expected.href);
+    await expect(action).toHaveText(expected);
+    await expect(row.getByRole('link')).toHaveAttribute('href', /^\/inventory\/scheda\/materia\//);
   }
+  const first = rows.first().getByTestId('inventory-row-action');
+  await first.click();
+  const panel = page.getByRole('dialog');
+  await expect(panel.getByLabel(/Totale contato/)).toBeFocused();
+  await panel.getByLabel(/Totale contato/).fill('6');
+  await expect(panel).toContainText('→ 6');
+  await page.keyboard.press('Escape');
+  await expect(first).toBeFocused();
   await expect(list.getByTestId('stock-bar')).toHaveCount(0);
   // I nomi di catalogo possono contenere «%», per esempio «Burro 82% m.g.».
   const rowData = list.getByTestId('inventory-row').locator(':scope > :not(:first-child)');

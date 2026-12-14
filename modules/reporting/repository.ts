@@ -200,6 +200,7 @@ function toStockFull(r: any): InventoryStockFull {
   return {
     ingredientProductId: r.ingredient_product_id,
     ingredientName:      r.ingredient_name,
+    supplierId:          r.supplier_id ?? null,
     supplierName:        r.supplier_name ?? null,
     unit:                r.unit,
     unitPrice,
@@ -211,7 +212,7 @@ function toStockFull(r: any): InventoryStockFull {
   };
 }
 
-const STOCK_COLUMNS = 'ingredient_product_id, ingredient_name, supplier_name, unit, unit_price, current_quantity, min_threshold, stock_status, is_active';
+const STOCK_COLUMNS = 'ingredient_product_id, ingredient_name, supplier_id, supplier_name, unit, unit_price, current_quantity, min_threshold, stock_status, is_active';
 
 /**
  * TUTTE le scorte (Analytics: valore, distribuzione, da ordinare). Lette a pagine con ordinamento

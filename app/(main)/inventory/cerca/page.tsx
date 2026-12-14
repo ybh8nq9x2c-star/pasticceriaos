@@ -5,6 +5,8 @@
 // «aggiornato … · da <fonte> del …». Un solo risultato → si apre la scheda.
 // =============================================================================
 
+import { QuickCount } from '@/components/inventory/QuickCount';
+import { requireSession } from '@/modules/identity/service';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { redirect } from 'next/navigation';
@@ -26,8 +28,9 @@ function dateIt(iso: string) {
   return `${d}/${m}/${y}`;
 }
 
-export default async function StockSearchPage(props: { searchParams: Promise<{ q?: string }> }) {
-  const { q } = await props.searchParams;
+export default async function StockSearchPage(props: { searchParams: Promise<{ q?: string; elenco?: string }> }) {
+  const { q, elenco } = await props.searchParams;
+  const canWrite = (await requireSession()).role !== 'viewer';
   const now = new Date();
   const today = romeToday(now);
 
@@ -43,7 +46,7 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
   }
 
   // Una sola corrispondenza: la risposta si apre subito (principio 5).
-  if (result && result.rows.length + result.lots.length === 1 && !result.partial) {
+  if (elenco !== '1' && result && result.rows.length + result.lots.length === 1 && !result.partial) {
     const only = result.rows[0];
     if (only) redirect(`/inventory/scheda/${only.kind}/${only.id}?q=${encodeURIComponent(result.q)}`);
     const lot = result.lots[0];
@@ -79,8 +82,8 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
 
       {result && total === 0 && !result.partial && (
         <div className="rounded-xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="stock-search-empty">
-          Nessun prodotto, ricetta o lotto contiene «{result.q}». Controlla il nome o{' '}
-          <Link href="/ingredients/new" className="font-semibold text-primary link">aggiungi l&apos;ingrediente</Link>.
+          Nessun prodotto, ricetta o lotto contiene «{result.q}». Controlla il nome.
+          {canWrite && <Link href="/ingredients/new" className="font-semibold text-primary link"> Aggiungi ingrediente</Link>}
         </div>
       )}
 
@@ -91,10 +94,10 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
           </h2>
           <ul className="divide-y divide-divider overflow-hidden rounded-xl border border-border bg-surface-2" data-testid="stock-search-results">
             {result.rows.map((r) => (
-              <li key={`${r.kind}-${r.id}`}>
+              <li key={`${r.kind}-${r.id}`} className="flex flex-wrap items-center gap-1 pr-3 pb-2">
                 <Link
                   href={`/inventory/scheda/${r.kind}/${r.id}?q=${encodeURIComponent(result.q)}`}
-                  className="flex items-start gap-3 px-4 py-3.5 hover:bg-surface-offset transition-colors min-h-[56px]"
+                  className="flex min-w-0 grow basis-64 items-start gap-3 px-4 py-3.5 hover:bg-surface-offset transition-colors min-h-[56px]"
                 >
                   <div className="min-w-0 flex-1">
                     <p className="truncate font-semibold text-ink">{r.name}</p>
@@ -106,6 +109,9 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
                   </div>
                   <StockAnswerValue answer={r.answer} unit={r.unit === 'pz' ? 'pz' : UNIT_SHORT[r.unit]} />
                 </Link>
+                {canWrite && r.kind === 'materia' && r.answer.state !== 'unavailable' &&
+                  <div className="pl-4"><QuickCount item={{ ingredientProductId: r.id, ingredientName: r.name,
+                    currentQuantity: r.answer.quantity ?? 0, unit: r.unit }} /></div>}
               </li>
             ))}
           </ul>

@@ -5,6 +5,14 @@ import { stockAdjustPreview } from '@/lib/stock-adjust';
 // arrotonda come il database (record_inventory_count, record_inventory_movement), non al millesimo.
 
 describe('rettifica stock · conteggio', () => {
+  it('il totale contato sostituisce il saldo e non accetta prefissi numerici ambigui', () => {
+    const input = { mode: 'absolute' as const, sign: 1 as const, current: 8 };
+    expect(stockAdjustPreview({ ...input, value: '6' })).toMatchObject({ newStock: 6, delta: -2 });
+    for (const value of ['6 kg', '6,5.1', '-1', 'Infinity', '1e2']) {
+      expect(stockAdjustPreview({ ...input, value }).valid).toBe(false);
+    }
+  });
+
   it('un saldo di 0,0004 kg contato a 0 si azzera: il server lo registra, il pannello non lo blocca', () => {
     expect(stockAdjustPreview({ mode: 'absolute', value: '0', sign: 1, current: 0.0004 }))
       .toEqual({ valid: true, delta: -0.0004, newStock: 0, willChange: true });

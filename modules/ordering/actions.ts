@@ -93,37 +93,22 @@ export async function createDraftsFromShortageAction(planId: string): Promise<Ac
   }
 }
 
-/** P1-A — bozze per fornitore dalle scorte sotto soglia (dal magazzino). */
-export async function createDraftsFromLowStockAction(): Promise<ActionState> {
+export async function createDraftsFromLowStockAction(input: {
+  today: string; need: string; ingredient: string | null; preview: string;
+}): Promise<ActionState> {
   try {
-    const result = await service.createDraftOrdersFromLowStock();
-    revalidatePath('/orders');
-    revalidatePath('/inventory');
-
-    const created = result.createdOrderIds.length;
-    const skipped = result.skippedIngredients.length;
-
-    if (created === 0) {
-      return {
-        status: 'error',
-        error:
-          skipped > 0
-            ? `Nessuna bozza creata: ${skipped} ingredient${skipped === 1 ? 'e è' : 'i sono'} senza fornitore ` +
-              `(${result.skippedIngredients.join(', ')}). Assegna un fornitore e riprova.`
-            : 'Nessuna bozza creata: le scorte sotto soglia sono già coperte.',
-      };
-    }
-
-    const skippedNote =
-      skipped > 0
-        ? ` Attenzione: ${skipped} ingredienti senza fornitore esclusi (${result.skippedIngredients.join(', ')}).`
-        : '';
-    return {
-      status: 'success',
-      message: `${created} bozz${created === 1 ? 'a' : 'e'} ordine create, una per fornitore.${skippedNote}${convertNote(result.connectedDrafts)}`,
+    const { created, failed, connected } = await service.createDraftOrdersFromLowStock(input);
+    const done = created === 1 ? 'Una bozza preparata.' : `${created} bozze preparate.`;
+    if (failed.length) return {
+      status: 'error',
+      error: `${done} Esito da verificare per ${failed.join(', ')}. Controlla gli ordini e riprova solo per le righe rimaste.`,
     };
+    return { status: 'success', message: done + ' Nessun invio al fornitore.' + convertNote(connected) };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
+  } finally {
+    revalidatePath('/orders');
+    revalidatePath('/inventory');
   }
 }
 

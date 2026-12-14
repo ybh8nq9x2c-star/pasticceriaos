@@ -3,16 +3,15 @@
 // Business logic per purchase orders.
 // =============================================================================
 
-import { businessToday } from '@/lib/business-calendar';
+import { addDays, businessToday } from '@/lib/business-calendar';
 import { z } from 'zod';
-import { requireOrgId } from '@/modules/identity/service';
+import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { BusinessRuleError, mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { getPreparationPlan } from '@/modules/production/preparation-service';
 import { buildPortalOrderUrl, dispatchOrderToSupplier, shouldIncludePortalLink } from '@/lib/order-dispatch';
 import { generateSupplierToken, isPortalConfigured } from '@/lib/supplier-token';
-import { getLowStockAlerts } from '@/modules/inventory/service';
-import { listIngredients } from '@/modules/catalog/service';
+import { previewRows, previewKey } from './replenishment';
 import * as repo from './repository';
 import { CLOSED_ORDER_STATUSES, OPEN_ORDER_STATUSES, ORDER_LIST_STATES, type OrderListStateKey } from './list-views';
 import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
@@ -400,64 +399,65 @@ async function countConnectedSuppliers(orgId: string, supplierIds: string[]): Pr
   return (sups ?? []).filter((s) => connected.has(s.supplier_org_id as string)).length;
 }
 
-/**
- * P1-A — bozze d'ordine dalle SCORTE SOTTO SOGLIA (una per fornitore), stessa
- * meccanica delle bozze da shortage del piano: prima dal magazzino usciva un
- * solo form monofornitore. Quantità = regola canonica 2×soglia. Ingredienti
- * senza fornitore → skipped espliciti (mai bozze mute).
- */
-export async function createDraftOrdersFromLowStock(): Promise<DraftFromShortageResult> {
-  const orgId = await requireOrgId();
+export async function listReplenishmentLines() {
+  return repo.listOpenOrderLines(await requireOrgId(), undefined, true);
+}
 
-  const alerts = await getLowStockAlerts();
-  if (alerts.length === 0) {
-    throw new BusinessRuleError('Nessuna scorta sotto soglia: niente da ordinare.');
+const drafting = new Set<string>();
+
+export async function createDraftOrdersFromLowStock(raw: unknown) {
+  const { organizationId: orgId, role } = await requireSession();
+  if (role === 'viewer') throw new BusinessRuleError('Accesso in sola lettura.');
+  const input = z.object({
+    today: z.string().date(), need: z.string().date(), ingredient: z.string().uuid().nullable(),
+    preview: z.string().min(1).max(900000),
+  }).parse(raw);
+  const today = businessToday();
+  if (today !== input.today || input.need < today || input.need > addDays(today, 365)) {
+    throw new BusinessRuleError('Ricontrolla la data del fabbisogno e aggiorna la pagina.');
   }
-
-  const ingredients = await listIngredients();
-  const byId = new Map(ingredients.map((i) => [i.id, i]));
-
-  type DraftLine = { ingredientProductId: string; quantity: number; unitSnapshot: string; unitPriceSnapshot: number | null };
-  const bySupplier = new Map<string, DraftLine[]>();
-  const skipped: string[] = [];
-  for (const a of alerts) {
-    const quantity = Math.max(0, Math.round((a.minThreshold * 2 - a.currentQuantity) * 1000) / 1000);
-    if (quantity <= 0) continue; // già sopra il riordino dopo arrotondamento
-    const product = byId.get(a.ingredientProductId);
-    if (!product?.supplierId) {
-      skipped.push(a.ingredientName);
-      continue;
+  // Nessuna attesa tra due richieste concorrenti sullo stesso processo.
+  if (drafting.has(orgId)) throw new BusinessRuleError('Bozze in preparazione. Ricontrolla gli ordini tra poco.');
+  drafting.add(orgId);
+  try {
+    const [overview, lines] = await Promise.all([
+      reportingRepo.getInventoryStockOverview(orgId, { page: 1, pageSize: 1 }),
+      repo.listOpenOrderLines(orgId, input.ingredient ?? undefined, true),
+    ]);
+    const stocks = overview.exceptions.filter(s => !input.ingredient || s.ingredientProductId === input.ingredient);
+    const rows = previewRows(stocks, lines, today, input.need);
+    if (previewKey(rows) !== input.preview) {
+      throw new BusinessRuleError('Scorte, arrivi o bozze sono cambiati. Rivedi le quantità prima di confermare.');
     }
-    const arr = bySupplier.get(product.supplierId) ?? [];
-    arr.push({
-      ingredientProductId: a.ingredientProductId,
-      quantity,
-      unitSnapshot: a.unit,
-      unitPriceSnapshot: product.unitPrice ?? null,
-    });
-    bySupplier.set(product.supplierId, arr);
+    const groups = new Map<string, CreateOrderInput['lineItems']>();
+    for (const { stock, plan } of rows) {
+      if (plan.reason || !stock.supplierId || plan.quantity <= 0) continue;
+      const group = groups.get(stock.supplierId) ?? [];
+      group.push({
+        ingredientProductId: stock.ingredientProductId, quantity: plan.quantity,
+        unitSnapshot: stock.unit, unitPriceSnapshot: stock.unitPrice,
+      });
+      groups.set(stock.supplierId, group);
+    }
+    if (!groups.size) throw new BusinessRuleError('Nessuna nuova bozza necessaria.');
+    const created: string[] = [];
+    const failed: string[] = [];
+    for (const [supplierId, lineItems] of groups) {
+      try {
+        await repo.insertOrder(orgId, {
+          supplierId, orderDate: today, expectedDate: '', lineItems,
+          notes: `Riordino per il ${input.need.split('-').reverse().join('/')}. Obiettivo doppia soglia, al netto degli arrivi confermati entro la data.`,
+        } as CreateOrderInput, 'Bozza da Magazzino');
+        created.push(supplierId);
+      } catch {
+        // Anche la rilettura dopo il commit può fallire. Alla riprova rileggiamo le bozze.
+        failed.push(rows.find(r => r.stock.supplierId === supplierId)?.stock.supplierName ?? 'Fornitore');
+      }
+    }
+    return { created: created.length, failed, connected: await countConnectedSuppliers(orgId, created) };
+  } finally {
+    drafting.delete(orgId);
   }
-
-  const createdOrderIds: string[] = [];
-  const createdSupplierIds: string[] = [];
-  for (const [supplierId, lineItems] of bySupplier) {
-    const order = await repo.insertOrder(
-      orgId,
-      {
-        supplierId,
-        orderDate: businessToday(),
-        expectedDate: '',
-        notes: 'Bozza generata dalle scorte sotto soglia (riordino a 2× la soglia minima).',
-        lineItems,
-      } as CreateOrderInput,
-      'Generato automaticamente dalle scorte sotto soglia',
-    );
-    createdOrderIds.push(order.id);
-    createdSupplierIds.push(supplierId);
-  }
-
-  const connectedDrafts = await countConnectedSuppliers(orgId, createdSupplierIds);
-  return { createdOrderIds, skippedIngredients: skipped, connectedDrafts };
 }
 
 /**

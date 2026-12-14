@@ -1,3 +1,5 @@
+import { QuickCount } from '@/components/inventory/QuickCount';
+import { requireSession } from '@/modules/identity/service';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound, redirect } from 'next/navigation';
@@ -36,10 +38,13 @@ export default async function StockCardPage(props: {
   const last = card.movements[0] ?? null;
   const source = lastMovementSource(last, new Date(card.at));
   const detailHref = `${href}/dettaglio${query.size ? `?${query}` : ''}`;
-  const actionHref = card.unit ? `/ingredients/${id}#rettifica` : '/banco/chiusura';
+  const canWrite = (await requireSession()).role !== 'viewer';
 
   return (
     <div className="f0b-page mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
+      <Link className="link inline-flex min-h-[44px] items-center" href={query.has('q') ? `/inventory/cerca?${query}&elenco=1` : '/inventory'}>
+        ← {query.has('q') ? 'Risultati' : 'Magazzino'}
+      </Link>
       <section className="space-y-2" data-testid="stock-answer">
         <h1 className="break-words text-3xl font-bold">{card.name}</h1>
         <StockAnswerValue answer={card.answer} unit={unit} size="display" align="start" />
@@ -53,6 +58,13 @@ export default async function StockCardPage(props: {
           source={sectionSource([{ label: 'saldo di magazzino', ok: card.answer.state !== 'unavailable', at: card.at }])}
           retryHref={href}
         />
+      </section>
+
+      <section aria-label="Operazioni" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface-2 p-4">
+        {canWrite && card.answer.state !== 'unavailable' && (card.unit ?
+          <QuickCount item={{ ingredientProductId: id, ingredientName: card.name, currentQuantity: card.answer.quantity ?? 0, unit: card.unit }} /> :
+          <Link className={button} href="/banco/chiusura">Apri il conteggio</Link>)}
+        <Link href={detailHref} className={`${button} text-primary link`}>Dettaglio e storico</Link>
       </section>
 
       <section aria-labelledby="movimenti-scheda" className="space-y-2 rounded-xl border border-border bg-surface-2 p-5">
@@ -78,12 +90,7 @@ export default async function StockCardPage(props: {
         ])} section="movimenti-scheda" retryHref={card.answer.state === 'unavailable' ? undefined : href} />
       </section>
 
-      <section aria-label="Operazioni" className="flex flex-wrap gap-2 rounded-xl border border-border bg-surface-2 p-4">
-        <Link href={actionHref} className={`${button} bg-primary text-primary-fg hover:bg-primary-hover`}>
-          {card.unit ? (card.answer.state === 'not_initialized' ? 'Fai il carico iniziale' : 'Conta adesso') : 'Apri il conteggio'}
-        </Link>
-        <Link href={detailHref} className={`${button} text-primary link`}>Dettaglio e storico</Link>
-      </section>
+
     </div>
   );
 }

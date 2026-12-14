@@ -1,21 +1,24 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { BulkDraftOrdersButton } from '@/components/inventory/BulkDraftOrdersButton';
+import { StockQueue } from '@/components/inventory/StockQueue';
+import { Arrivals, LotTasks } from '@/components/inventory/StockTasks';
+import { businessToday } from '@/lib/business-calendar';
+import { requireSession } from '@/modules/identity/service';
 import { InventorySectionToggle, TodayCounts, type InventorySection } from '@/components/inventory/InventorySections';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { QuantityFact } from '@/components/ui/QuantityFact';
-import { formatQuantityFull } from '@/lib/units';
+
 import { SourceStamp } from '@/components/ui/SourceStamp';
-import { FACT_LABELS, expectedStock, expectedStockFact, unconfirmedExpectedFact, type ExpectedStock, type OpenOrderLine } from '@/lib/fact-state';
-import { sortStockRows, type StockRowState } from '@/lib/inventory-row-state';
+import { FACT_LABELS } from '@/lib/fact-state';
+import { type StockRowState } from '@/lib/inventory-row-state';
 import { sectionSource, settleSources, type SectionSource } from '@/lib/source-status';
-import { UNIT_SHORT } from '@/lib/utils';
+import { cn } from '@/lib/utils';
 import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
 import { filtersQuery } from '@/lib/warehouse-views';
 import { listTodayCounts } from '@/modules/inventory/service';
-import { listOpenOrderLines } from '@/modules/ordering/service';
+import { listReplenishmentLines } from '@/modules/ordering/service';
 import { getInventoryStockOverview, getTodayFinishedGoodsTheoreticalSummary } from '@/modules/reporting/service';
 
 export const metadata: Metadata = { title: 'Magazzino' };
@@ -42,27 +45,21 @@ function InventoryLayout({
   children: ReactNode;
 }) {
   return (
-    <div className="f0b-page mx-auto max-w-5xl space-y-6 p-4 sm:p-6 lg:p-8"
+    <div className="f0b-page mx-auto max-w-5xl space-y-2 p-3 sm:space-y-3 sm:p-5 lg:p-7"
       data-testid={summary === null ? 'inventory-unavailable' : undefined}>
-      <PageHeader title="Magazzino" action={action} className="mb-0" />
+      <PageHeader title="Magazzino" action={action} className="!mb-0 !pb-0 [&>div]:flex-row [&>div]:items-center [&>div]:justify-between" />
       <WarehouseTabs active="scorte" query={filters} />
       <InventorySectionToggle current={section} />
-      <section aria-labelledby="inventory-quanto-ho" data-testid="inventory-block-quanto-ho" className="space-y-3">
-        <h2 id="inventory-quanto-ho" className="text-xl font-semibold text-ink">Quanto ho?</h2>
+      <section aria-labelledby="inventory-quanto-ho" data-testid="inventory-block-quanto-ho" className="space-y-1">
+        <h2 id="inventory-quanto-ho" className="sr-only">Quanto ho?</h2>
         <StockSearchForm showPickupsLink={false} />
-        {section === 'materie' && (
-          <div className="flex flex-wrap gap-x-5 text-sm">
-            <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/lotti">Controlla i lotti</Link>
-            <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/consumi">Confronta i consumi</Link>
-          </div>
-        )}
         <p className="text-sm text-ink-muted">{summary ?? 'Riepilogo non disponibile'}</p>
       </section>
       <section aria-labelledby="inventory-scorte" data-testid="inventory-block-scorte">
-        <div data-testid={section === 'banco' ? 'inventory-banco' : undefined} className="space-y-4">
-          <header className="space-y-1">
+        <div data-testid={section === 'banco' ? 'inventory-banco' : undefined} className="space-y-2">
+          <header className="flex flex-wrap items-baseline justify-between gap-x-3">
             <h2 id="inventory-scorte" className="text-xl font-semibold text-ink">{heading}</h2>
-            <p className="text-xs text-ink-muted">{sourceLabel}</p>
+            <p className="sr-only">{sourceLabel}</p>
             <SourceStamp source={source} retryHref={retryHref} section={section === 'banco' ? 'banco' : 'scorte'} />
           </header>
           {children}
@@ -111,123 +108,51 @@ function StockRow({
   );
 }
 
-function ExpectedQuantity({ expected, unit }: { expected: ExpectedStock | null; unit: string }) {
-  if (!expected) return <p className="text-xs text-ink-muted">Atteso non disponibile</p>;
-  const incoming = expectedStockFact(expected);
-  const check = unconfirmedExpectedFact(expected);
-  return (
-    <>
-      {incoming && (
-        <p className="text-xs text-ink-muted">
-          {incoming.label} <span className="font-mono tnum">{formatQuantityFull(expected.quantity)} {unit}</span>
-          {' · da '}{expected.orderCount} {expected.orderCount === 1 ? 'ordine' : 'ordini'}
-        </p>
-      )}
-      {check && <p className="text-xs text-ink-muted">Atteso da controllare · {check.detail}</p>}
-    </>
-  );
-}
-
 const rowList = 'divide-y divide-divider rounded-xl border border-border bg-surface-2';
-const pageLink = 'inline-flex min-h-[44px] items-center rounded-lg border border-border px-3 font-semibold text-ink hover:bg-surface-offset';
-const disclosureSummary = 'inline-flex items-center justify-center gap-2 min-h-[44px] rounded-lg border border-border bg-surface-2 px-4 py-2.5 text-sm font-semibold text-primary hover:bg-surface-offset';
+const views = [
+  ['', 'Da fare'], ['conta', 'Conta'], ['riordino', 'Riordino'], ['ricevi', 'Ricevi'], ['lotti', 'Lotti'],
+] as const;
 
-async function MaterieInventory({ showAll, page: requestedPage }: { showAll: boolean; page: string | undefined }) {
+async function MaterieInventory({ view, page, canWrite }: { view: string; page?: string; canWrite: boolean }) {
   const { values, reads } = await settleSources(
-    { stock: getInventoryStockOverview(requestedPage ?? 1), orders: listOpenOrderLines(), counts: listTodayCounts('materia') },
-    { stock: 'scorte', orders: 'ordini d’acquisto', counts: 'rettifiche di oggi' },
+    { stock: getInventoryStockOverview(page ?? 1), orders: listReplenishmentLines(), counts: listTodayCounts('materia') },
+    { stock: 'scorte', orders: 'ordini e bozze', counts: 'rettifiche di oggi' },
   );
-  // Conteggi, eccezioni e pagina delle registrate nel DB (prima: tutte le scorte lette qui, con il
-  // troncamento silenzioso a 1000 righe del max_rows di PostgREST).
-  const overview = values.stock;
-  const stock = overview ? [...overview.exceptions, ...overview.recorded, ...overview.inactive] : undefined;
-  const exceptions = sortStockRows(overview?.exceptions ?? []);
-  const toDo = exceptions.filter(({ status }) => status.state === 'to_do').length;
-  const recorded = sortStockRows(overview?.recorded ?? []);
-  const inactive = sortStockRows(overview?.inactive ?? []);
-  const summary = overview
-    ? `${overview.shownTotal} ingredienti · ${toDo} da fare · ${exceptions.length - toDo} ${FACT_LABELS.to_verify.toLocaleLowerCase('it')}`
-    : null;
-  const recordedPage = overview?.recordedPage ?? 1;
-  const recordedPages = overview ? Math.max(1, Math.ceil(overview.recordedTotal / overview.pageSize)) : 1;
-  const allHref = (n: number) => `/inventory?vista=tutti${n > 1 ? `&pagina=${n}` : ''}`;
-  const retryHref = showAll ? allHref(recordedPage) : '/inventory';
-
-  const linesByIngredient = new Map<string, OpenOrderLine[]>();
-  for (const line of values.orders ?? []) {
-    const lines = linesByIngredient.get(line.ingredientProductId) ?? [];
-    lines.push(line);
-    linesByIngredient.set(line.ingredientProductId, lines);
-  }
-
-  const renderRow = ({ stock, status }: ReturnType<typeof sortStockRows>[number]) => {
-    const id = stock.ingredientProductId;
-    const unit = UNIT_SHORT[stock.unit];
-    const expected = values.orders === undefined ? null : expectedStock(linesByIngredient.get(id) ?? [], stock.unit);
-    let action = { label: 'Aggiorna giacenza', href: `/inventory/scheda/materia/${id}` };
-    if (status.action === 'verify') {
-      action = { label: 'Conta e rettifica', href: `/ingredients/${id}#rettifica` };
-    }
-    if (status.action === 'order') {
-      const quantity = Math.max(0, Math.round((stock.minThreshold * 2 - stock.currentQuantity) * 1000) / 1000);
-      action = { label: 'Ordina', href: `/orders/new?ingredient=${id}${quantity > 0 ? `&qty=${quantity}` : ''}` };
-    }
-    return (
-      <StockRow key={id} name={stock.ingredientName}
-        supplier={stock.supplierName}
-        inactive={!stock.isActive} quantity={stock.currentQuantity} unit={unit}
-        expected={<ExpectedQuantity expected={expected} unit={unit} />}
-        state={status.state} label={status.label} reason={status.reason} action={action} />
-    );
-  };
-
+  const stock = values.stock;
+  const verify = stock?.exceptions.filter(r => r.currentQuantity < 0).length ?? 0;
+  const summary = stock ? `${stock.shownTotal} ingredienti · ${stock.exceptions.length - verify} da fare · ${verify} ${FACT_LABELS.to_verify.toLocaleLowerCase('it')}` : null;
+  const filters = filtersQuery('scorte', { vista: view });
+  const retryHref = '/inventory' + (filters ? '?' + filters : '') + (filters && page ? '&pagina=' + encodeURIComponent(page) : '');
+  const heading = view === 'conta' ? 'Conteggio' : view === 'riordino' ? 'Sotto soglia' :
+    view === 'ricevi' ? 'Consegne' : view === 'lotti' ? 'Scadenze entro 7 giorni' : 'Le scorte';
   return (
-    <InventoryLayout section="materie" heading="Le scorte" summary={summary} filters={filtersQuery('scorte', { vista: showAll ? 'tutti' : undefined })}
-      action={<Link href="/inventory/movement" className={primaryAction}>+ Registra movimento</Link>}
-      source={sectionSource(stock ? [reads.stock, reads.orders] : [reads.stock])}
+    <InventoryLayout section="materie" heading={heading} summary={summary} filters={filters}
+      action={canWrite && <Link href="/inventory/movement" className="link inline-flex min-h-[44px] items-center text-sm font-semibold" aria-label="Registra movimento">+ Movimento</Link>}
+      source={sectionSource([reads.stock, reads.orders])}
       sourceLabel="Saldi dal magazzino · atteso dagli ordini d’acquisto" retryHref={retryHref}>
-      {!stock ? (
-        <p className="text-sm text-ink-muted">Non posso dire quante scorte ci sono.</p>
-      ) : (
-        <>
-          {exceptions.length > 0 ? (
-            <ul aria-label="Scorte da fare o da verificare" className={rowList}>{exceptions.map(renderRow)}</ul>
-          ) : (
-            <p className="text-sm text-ink-muted">Nessuna scorta da fare o da verificare</p>
-          )}
-          {overview && overview.recordedTotal > 0 && (
-            <details open={showAll} data-testid="inventory-all-stock" className="space-y-2">
-              <summary className={disclosureSummary}>Mostra tutte le {overview.recordedTotal} scorte</summary>
-              <ul className={rowList}>{recorded.map(renderRow)}</ul>
-              {recordedPages > 1 && (
-                <nav aria-label="Pagine delle scorte" className="flex flex-wrap items-center justify-between gap-2 text-sm" data-testid="inventory-stock-pages">
-                  <p className="text-ink-muted">
-                    Scorte {(recordedPage - 1) * overview.pageSize + 1}–{(recordedPage - 1) * overview.pageSize + recorded.length} di {overview.recordedTotal}
-                  </p>
-                  <div className="flex items-center gap-2">
-                    {recordedPage > 1 && <Link href={allHref(recordedPage - 1)} rel="prev" className={pageLink}>← Precedenti</Link>}
-                    <span className="text-ink-muted">Pagina {recordedPage} di {recordedPages}</span>
-                    {recordedPage < recordedPages && <Link href={allHref(recordedPage + 1)} rel="next" className={pageLink}>Successive →</Link>}
-                  </div>
-                </nav>
-              )}
-            </details>
-          )}
-        </>
-      )}
+      <nav aria-label="Operazioni sulle scorte" className="flex flex-wrap items-center rounded-xl border border-border bg-surface-2 p-0.5">
+        {views.map(([key, label]) => {
+          const active = (view === 'tutti' ? '' : view) === key;
+          return <Link key={key} href={key ? '/inventory?vista=' + key : '/inventory'} scroll={false}
+            aria-current={active ? 'page' : undefined}
+            className={cn('inline-flex min-h-[44px] grow items-center justify-center rounded-lg px-1 text-xs sm:px-3 sm:text-sm',
+              active ? 'bg-primary-light font-bold text-ink' : 'font-semibold text-ink-muted hover:bg-surface-offset')}>{label}</Link>;
+        })}
+      </nav>
+      {view === 'ricevi' ? <Arrivals lines={values.orders ?? null} canWrite={canWrite} /> :
+        view === 'lotti' ? <LotTasks /> :
+          stock ? <StockQueue key={view + stock.recordedPage} overview={stock} lines={values.orders ?? null} today={businessToday()} view={view} canWrite={canWrite} /> :
+          <p>Non posso dire quante scorte ci sono.</p>}
       <TodayCounts section="materie" rows={values.counts ?? null} source={sectionSource([reads.counts])} retryHref={retryHref} />
-      {toDo > 0 && <BulkDraftOrdersButton />}
-      {inactive.length > 0 && (
-        <details className="space-y-2">
-          <summary className={disclosureSummary}>Disattivati con giacenza ({inactive.length})</summary>
-          <ul className={rowList}>{inactive.map(renderRow)}</ul>
-        </details>
-      )}
+      <div className="flex flex-wrap gap-x-5 text-sm">
+        <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/lotti">Controlla i lotti</Link>
+        <Link className="link inline-flex min-h-[44px] items-center" href="/inventory/consumi">Confronta i consumi</Link>
+      </div>
     </InventoryLayout>
   );
 }
 
-async function BancoInventory() {
+async function BancoInventory({ canWrite }: { canWrite: boolean }) {
   const retryHref = '/inventory?sezione=banco';
   const { values, reads } = await settleSources(
     { banco: getTodayFinishedGoodsTheoreticalSummary(), counts: listTodayCounts('banco') },
@@ -239,8 +164,8 @@ async function BancoInventory() {
 
   return (
     <InventoryLayout section="banco" heading="A banco oggi" summary={summary} filters={filtersQuery('scorte', { sezione: 'banco' })}
-      action={
-        <Link href="/banco/chiusura" className={primaryAction}>
+      action={canWrite &&
+        <Link href="/banco/chiusura" className={primaryAction + ' text-center'}>
           Chiudi il banco{leftovers ? ` (${leftovers})` : ''}
         </Link>
       }
@@ -251,7 +176,8 @@ async function BancoInventory() {
         <ul className={rowList} aria-label="Rimanenze prodotti a banco">
           {goods.map((item) => (
             <StockRow key={item.sellableProductId} name={item.productName}
-              quantity={item.remainingTheoretical} unit="pz" state="recorded" label={FACT_LABELS.recorded}
+              quantity={item.remainingTheoretical} unit="pz" state={item.remainingTheoretical < 0 ? 'to_verify' : 'recorded'}
+              label={item.remainingTheoretical < 0 ? FACT_LABELS.to_verify : FACT_LABELS.recorded}
               reason={item.remainingTheoretical < 0 ? 'sotto zero' : undefined}
               action={{ label: 'Apri scheda', href: `/inventory/scheda/finito/${item.sellableProductId}` }} />
           ))}
@@ -268,5 +194,8 @@ export default async function InventoryPage({
   searchParams: Promise<{ vista?: string; sezione?: string; pagina?: string }>;
 }) {
   const { vista, sezione, pagina } = await searchParams;
-  return sezione === 'banco' ? <BancoInventory /> : <MaterieInventory showAll={vista === 'tutti'} page={vista === 'tutti' ? pagina : undefined} />;
+  const canWrite = (await requireSession()).role !== 'viewer';
+  const view = vista === 'tutti' ? vista : views.find(([key]) => key === vista)?.[0] ?? '';
+  return sezione === 'banco' ? <BancoInventory canWrite={canWrite} /> :
+    <MaterieInventory view={view} canWrite={canWrite} page={view === 'tutti' || view === 'conta' ? pagina : undefined} />;
 }

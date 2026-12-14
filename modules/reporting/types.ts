@@ -54,6 +54,7 @@ export interface FinishedGoodTheoretical {
 export type StockStatus = 'out_of_stock' | 'critical' | 'low' | 'ok';
 
 export interface InventoryStockFull {
+  supplierId?: string | null;
   ingredientProductId: string;
   ingredientName: string;
   supplierName: string | null;

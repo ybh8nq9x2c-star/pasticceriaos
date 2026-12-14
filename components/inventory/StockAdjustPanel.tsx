@@ -3,9 +3,9 @@
 // =============================================================================
 // <StockAdjustPanel> — rettifica stock al volo dalla scheda ingrediente.
 // Due modalità (audit/UX #3):
-//  • "Aggiungi / Togli" (DEFAULT): il pasticcere pensa in DELTA ("ho messo +2 kg").
+//  • "Aggiungi / Togli": il pasticcere pensa in DELTA ("ho messo +2 kg").
 //    Registra un movimento manual_adjustment col delta firmato (no conversione mentale).
-//  • "Conteggio": "adesso conto X" → porta lo stock a X (delta calcolato server-side).
+//  • "Conteggio" (default): "adesso conto X" → porta lo stock a X (delta calcolato server-side).
 // Owner/baker possono rettificare; il viewer vede solo il valore. Mobile-first,
 // conferma esplicita prima di scrivere.
 // =============================================================================
@@ -58,9 +58,9 @@ export function StockAdjustPanel({
   canAdjust: boolean;
 }) {
   const [current, setCurrent] = useState<number | null>(initialQuantity);
-  const [mode, setMode] = useState<Mode>('delta');
+  const [mode, setMode] = useState<Mode>('absolute');
   const [sign, setSign] = useState<1 | -1>(1); // delta: aggiungi (+) / togli (−)
-  const [reason, setReason] = useState<string>(REASONS[0]); // motivo rettifica (audit trail)
+  const [reason, setReason] = useState<string>(REASONS[1]); // motivo rettifica (audit trail)
   const [note, setNote] = useState(''); // nota libera, solo se serve
   const [value, setValue] = useState(''); // magnitudine (delta) o conteggio (absolute)
   const [confirmOpen, setConfirmOpen] = useState(false);
@@ -258,7 +258,7 @@ export function StockAdjustPanel({
                   </Link>
                 </div>
               ) : (
-                <div className="flex items-stretch gap-2">
+                <div className="flex flex-wrap items-stretch gap-2">
                   <input
                     value={value}
                     onChange={(e) => setValue(e.target.value)}
