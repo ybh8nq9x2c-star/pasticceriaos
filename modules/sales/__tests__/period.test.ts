@@ -40,7 +40,7 @@ describe('periodo di Analytics dai parametri dell\'indirizzo', () => {
 
 describe('vecchi indirizzi di /sales', () => {
   it('senza parametri: la sezione Vendite di Analytics', () => {
-    expect(legacySalesHref({}, T)).toBe('/analytics#vendite');
+    expect(legacySalesHref({}, T)).toBe('/analytics?vista=conti#vendite');
   });
   it('conserva periodo e giorno', () => {
     expect(legacySalesHref({ periodo: '7g' }, T)).toBe('/analytics?periodo=7g#vendite');
@@ -49,6 +49,6 @@ describe('vecchi indirizzi di /sales', () => {
     expect(legacySalesHref({ giorno: '2026-08-10' }, T)).toBe('/analytics?dal=2026-08-10&al=2026-08-10&giorno=2026-08-10#giorno');
   });
   it('parametri estranei o ostili non finiscono nell\'indirizzo', () => {
-    expect(legacySalesHref({ giorno: '//evil.example', next: 'https://evil.example', periodo: ['7g', '30g'] }, T)).toBe('/analytics#vendite');
+    expect(legacySalesHref({ giorno: '//evil.example', next: 'https://evil.example', periodo: ['7g', '30g'] }, T)).toBe('/analytics?vista=conti#vendite');
   });
 });

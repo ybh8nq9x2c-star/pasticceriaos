@@ -1,4 +1,6 @@
 import Link from 'next/link';
+import Form from 'next/form';
+import { FormPending } from '@/components/ui/FormPending';
 import { addDays } from '@/lib/business-calendar';
 import { settleSources } from '@/lib/source-status';
 import { formatDate } from '@/lib/utils';
@@ -177,7 +179,7 @@ export async function Demand({ period, href, target, today, detail, canWrite, se
         </>
       ) : (
         <>
-          <form className="flex flex-wrap items-end gap-3">
+          <Form action="/analytics" className="flex flex-wrap items-end gap-3">
             <input type="hidden" name="vista" value="produzione" />
             {[...new URLSearchParams(periodQuery(period))].map(([key, v]) => (
               <input type="hidden" key={key} name={key} value={v} />
@@ -206,8 +208,10 @@ export async function Demand({ period, href, target, today, detail, canWrite, se
                 <option value="ponderata">Media ponderata</option>
               </select>
             </label>
-            <button className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-fg">Mostra</button>
-          </form>
+            <button className="relative min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-fg">
+            Mostra <FormPending />
+          </button>
+          </Form>
           {data && (
             <>
               <p className={note}>

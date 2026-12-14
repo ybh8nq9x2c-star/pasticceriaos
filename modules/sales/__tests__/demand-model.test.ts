@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { addDays } from '@/lib/business-calendar';
-import { estimateDemand, productionNeed, validateDemand, weightedDemand } from '../demand-model';
+import { comparableDays, estimateDemand, productionNeed, validateDemand, weightedDemand } from '../demand-model';
 import { demandInput, observationInput, type DemandProduct, type DemandSample } from '../demand-schemas';
 import { comparePeriods, summarizePeriod, type SalesDay } from '../coverage';
 
@@ -26,6 +26,26 @@ describe('previsione per la produzione', () => {
     const result = estimateDemand({ ...product, history: [...ordinary, { ...sample(1, 200), state: 'special' }] }, today, target, 8, false, false);
     expect(result).toMatchObject({ weighted: 80.59, mean: 79, validDays: 8, forecast: null, extraPieces: null });
     expect(result.history[0].reason).toMatch(/eccezionale/);
+  });
+  it('riusa le date fra ricette rispettando il giorno di creazione e i turni già trascorsi', () => {
+    const future = addDays(today, 28);
+    const days = comparableDays(today, future);
+    expect(days).toHaveLength(52);
+    expect(days[0]).toBe(addDays(today, -7));
+    expect(days.at(-1)).toBe(addDays(today, -364));
+    const recent = { ...product, since: addDays(today, -14) };
+    const older = { ...product, since: addDays(today, -21) };
+    expect(estimateDemand(recent, today, future, 0, false, false, days).history).toHaveLength(2);
+    expect(estimateDemand(older, today, future, 0, false, false, days).history).toHaveLength(3);
+  });
+  it('conserva il peso delle settimane mancanti nelle prove con un anticipo di otto giorni', () => {
+    const samples = history.filter((_, i) => i % 6 !== 2).map((s, i) => ({ ...s, quantity: 50 + i }));
+    const { method, holdout } = validateDemand(samples, 8, true)!.candidate;
+    const expected = samples.slice(-4).map(test => {
+      const train = samples.filter(s => s.day < addDays(test.day, -8)).slice(-method.size);
+      return weightedDemand(train, test.day, method.half)! - test.quantity;
+    });
+    expect(holdout).toEqual(expected);
   });
   it('conta una sola volta disponibili e ritiri e completa le dosi frazionarie', () => {
     expect(productionNeed(81,11,8,5,12)).toEqual({ extraPieces: 24, extraBatches: 2, surplus: 0 });

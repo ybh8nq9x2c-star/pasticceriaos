@@ -47,3 +47,25 @@ test('Analisi · l’operatore legge le vendite, il conto e il registro sono ris
   await expect(page).toHaveURL(/\/settings$/);
   await expect(page.locator('input[name=staff]')).toHaveCount(0);
 });
+
+test('Analisi · i filtri di produzione e periodo conservano la pagina aperta', async ({ browser }) => {
+  const page = await browser.newPage({ storageState: BAKERY_STATE });
+  await page.goto('/analytics?vista=produzione');
+  const panel = page.getByTestId('analytics-domanda');
+  await expect(panel).toBeVisible();
+  const documents: string[] = [];
+  page.on('request', (req) => { if (req.resourceType() === 'document') documents.push(req.url()); });
+  await panel.getByRole('searchbox').fill('nessuna-ricetta-filtro');
+  await panel.getByRole('button', { name: 'Mostra' }).click();
+  await expect(page).toHaveURL(/cerca=nessuna-ricetta-filtro/);
+  await expect(panel.getByText('Nessuna ricetta trovata.')).toBeVisible();
+  await page.getByTestId('sales-period-label').click();
+  const form = page.getByTestId('sales-period-form');
+  const last = await form.locator('input[name=al]').inputValue();
+  await form.locator('input[name=dal]').fill(last);
+  await form.getByRole('button', { name: 'Mostra' }).click();
+  await expect(page).toHaveURL(new RegExp('dal=' + last + '&al=' + last));
+  await expect(panel).toBeVisible();
+  expect(documents).toEqual([]);
+  await page.close();
+});

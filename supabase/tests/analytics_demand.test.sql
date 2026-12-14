@@ -74,6 +74,22 @@ begin
   exception when sqlstate 'P0001' then null;
   end;
 end $$;
+-- 136. Due nomi di cassa nella stessa vendita indicano la stessa ricetta.
+-- Sommare entrambe le righe e contare una sola volta lo scontrino.
+do $$
+declare
+  today date := (now() at time zone 'Europe/Rome')::date;
+  rid uuid := '13400000-2222-4000-8000-000000000051';
+begin
+  perform public.ingest_sale(jsonb_build_object('external_sale_id','manual-136','source','manual',
+    'sold_at',now(),'status','processed','lines',(select jsonb_agg(jsonb_build_object(
+      'external_product_ref','rif-'||i,'product_name_snapshot','Nome di cassa '||i,
+      'recipe_id',rid,'quantity',i,'status','deducted')) from generate_series(1,2) i)));
+  assert (select count(*)=1 and min(product_name)='Pasticcino 51' and min(quantity)=4 and min(receipts)=2
+    from public.analytics_products(today,today,array[rid],null)), 'nome corrente, quantità e scontrini distinti';
+  assert not exists(select 1 from public.analytics_products(today,today,array[]::uuid[],null));
+  assert not has_function_privilege('anon','public.analytics_products(date,date,uuid[],integer)','execute');
+end $$;
 reset role;
 select pg_temp.user134(2);
 do $$ declare today date := (now() at time zone 'Europe/Rome')::date; begin

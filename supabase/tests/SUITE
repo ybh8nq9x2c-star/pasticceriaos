@@ -66,3 +66,4 @@ lot_reconciliation.test.sql
 production_usage.test.sql
 analytics_demand.test.sql
 analytics_costs.test.sql
+analytics_vat_perf.test.sql

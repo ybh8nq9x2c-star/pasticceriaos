@@ -162,3 +162,5 @@
 132_movement_receipt_line.sql
 134_analytics_demand.sql
 135_analytics_costs.sql
+136_analytics_products_perf.sql
+137_analytics_vat_perf.sql

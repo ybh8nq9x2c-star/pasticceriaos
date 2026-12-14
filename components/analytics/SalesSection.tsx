@@ -15,10 +15,9 @@
 import Link from 'next/link';
 import { Badge, type BadgeVariant } from '@/components/ui/Badge';
 import { formatQuantity } from '@/components/ui/QuantityFact';
-import { PosStatusCard } from '@/components/sales/PosStatusCard';
 import { SalesTabs } from '@/components/sales/SalesTabs';
 import { formatCurrency } from '@/lib/utils';
-import type { PosHealth } from '@/modules/pos/service';
+import type { ReactNode } from 'react';
 import type { DemandAnalytics } from '@/modules/sales/demand';
 import type { DaySale, TopProduct } from '@/modules/sales/analytics';
 import {
@@ -33,10 +32,14 @@ const linkClass = 'inline-flex min-h-[44px] max-w-full items-center break-words 
 const euro = (n: number) => `€${formatCurrency(n)}`;
 const receiptsLabel = (n: number) => `${formatQuantity(n)} ${n === 1 ? 'scontrino' : 'scontrini'}`;
 const at = (day: string) => new Date(`${day}T12:00:00Z`);
-const longDay = (day: string) => at(day).toLocaleDateString('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
-const shortDay = (day: string) => at(day).toLocaleDateString('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
-const weekdayInitial = (day: string) => at(day).toLocaleDateString('it-IT', { weekday: 'narrow', timeZone: 'UTC' }).toUpperCase();
-const clock = (iso: string) => new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' }).format(new Date(iso));
+const longFormat = new Intl.DateTimeFormat('it-IT', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' });
+const shortFormat = new Intl.DateTimeFormat('it-IT', { weekday: 'short', day: '2-digit', month: '2-digit', timeZone: 'UTC' });
+const weekdayFormat = new Intl.DateTimeFormat('it-IT', { weekday: 'narrow', timeZone: 'UTC' });
+const clockFormat = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+const longDay = (day: string) => longFormat.format(at(day));
+const shortDay = (day: string) => shortFormat.format(at(day));
+const weekdayInitial = (day: string) => weekdayFormat.format(at(day)).toUpperCase();
+const clock = (iso: string) => clockFormat.format(new Date(iso));
 
 /** Segno e stile di ogni copertura: mai il solo colore. */
 const COVERAGE_MARK: Record<DayCoverage, { mark: string; bar: string; badge: BadgeVariant }> = {
@@ -69,18 +72,16 @@ export interface SalesSectionProps {
   days: SalesDay[];
   summary: SalesPeriodSummary;
   comparison: PeriodComparison | null;
-  top: TopProduct[] | null;
-  history: DemandAnalytics | null;
-  target: string;
+  ranking: ReactNode;
+  pos: ReactNode;
   units: {unit:string;quantity:number}[]|null;
   regime: { regime: SalesRegime; since: string | null; posVerified: boolean } | null;
-  health: PosHealth | null;
   canWrite: boolean;
   /** Il giorno aperto e i suoi scontrini (una pagina). */
   detail: { day: SalesDay; sales: DaySale[] | null; page: number } | null;
 }
 
-export function SalesSection({ period, days, summary, comparison, top, units, target, history, regime, health, canWrite, detail }: SalesSectionProps) {
+export function SalesSection({ period, days, summary, comparison, ranking, units, pos, regime, canWrite, detail }: SalesSectionProps) {
   const max = Math.max(0, ...days.filter((d) => !isUnknown(d)).map((d) => d.netAmount));
   const present = [...new Set(days.map((d) => d.coverage))];
   const isPos = regime?.regime === 'pos';
@@ -89,17 +90,6 @@ export function SalesSection({ period, days, summary, comparison, top, units, ta
   const allUnknown = days.length > 0 && unknownDays === days.length;
   const pending = days.reduce((n, d) => n + d.pendingEvents + (d.pendingReturns ?? 0), 0);
   const dense = days.length > 14;
-  const byRecipe = new Map(history?.rows.map(r=>[r.recipeId,r]));
-  function averageLine(product:TopProduct) {
-    if (!product.recipeId || product.unit!=='pz') return null;
-    const r = byRecipe.get(product.recipeId);
-    if(!r) return <span className="block text-xs text-ink-muted">Storico non disponibile</span>;
-    return <span className="block text-xs text-ink-muted">
-      {r.weighted === null ? 'Storico insufficiente' : 'Media ponderata · '+formatQuantity(r.weighted)+' pz'}
-      {' · '}{r.validDays} giorni validi
-    </span>;
-  }
-
   return (
     <section id="vendite" data-testid="analytics-block-vendite" aria-labelledby="analytics-sales" className="scroll-mt-20 space-y-4">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
@@ -240,40 +230,8 @@ export function SalesSection({ period, days, summary, comparison, top, units, ta
 
       {detail && <DayDetail period={period} detail={detail} />}
 
-      {/* Prodotti più venduti: quantità, non importi (il prezzo di cassa non è per porzione). */}
-      <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="sales-top-products">
-        <div className="flex flex-wrap items-center justify-between gap-x-3">
-          <h3 className="text-base font-semibold text-ink">Prodotti più venduti</h3>
-          <Link className={linkClass} href={'/analytics?vista=produzione&ordine=ponderata&dal='+period.from+'&al='+period.to+'&produci='+target}>Confronta le medie ponderate</Link>
-        </div>
-        <p className="text-xs text-ink-muted">Quantità per unità di vendita, esclusi gli annulli. Confronta solo righe con la stessa unità.</p>
-        <p className="text-xs text-ink-muted">La media riguarda le vendite al banco, esclusi i ritiri, nei giorni confrontabili con {longDay(target)}.</p>
-        {top === null ? <p className="text-sm text-warning-strong">Non posso dire quali prodotti si vendono di più.</p>
-          : top.length === 0 ? <p className="text-sm text-ink-muted">Nessuna riga di vendita negli scontrini del periodo.</p>
-            : (
-              <ol className="divide-y divide-divider">
-                {top.map((p, i) => (
-                  <li key={`${p.recipeId ?? 'x'}-${p.productName}-${p.unit}`} className="grid min-h-[44px] grid-cols-[1.4rem_minmax(0,1fr)_minmax(0,35%)] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
-                    <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
-                    <span className="min-w-0 break-words text-sm">
-                      {p.recipeId
-                        ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">{p.productName}</Link>
-                        : <span className="font-semibold text-ink">{p.productName}</span>}
-                      {averageLine(p)}
-                      {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
-                    </span>
-                    {/* col testo molto grande la quantità va sotto il nome, che altrimenti finisce schiacciato sotto di lei */}
-                    <span className="text-right text-xs text-ink-muted bigtext:col-start-2 bigtext:text-left">
-                      <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} {p.unit}</strong>
-                      in {receiptsLabel(p.receipts)}
-                    </span>
-                  </li>
-                ))}
-              </ol>
-            )}
-      </div>
-
-      {health && <PosStatusCard health={health} />}
+      {ranking}
+      {pos}
 
       <div className="flex flex-wrap gap-x-5">
         <Link href="/sales/inbox" className={linkClass} data-testid="sales-inbox-link">
@@ -369,5 +327,57 @@ function DayDetail({ period, detail }: { period: AnalyticsPeriod; detail: NonNul
             </>
           )}
     </section>
+  );
+}
+
+export function SalesRanking({ period, target, top, history }: {
+  period: AnalyticsPeriod;
+  target: string;
+  top: TopProduct[] | null;
+  history: DemandAnalytics | null;
+}) {
+  const byRecipe = new Map(history?.rows.map(r=>[r.recipeId,r]));
+  function averageLine(product:TopProduct) {
+    if (!product.recipeId || product.unit!=='pz') return null;
+    const r = byRecipe.get(product.recipeId);
+    if(!r) return <span className="block text-xs text-ink-muted">Storico non disponibile</span>;
+    return <span className="block text-xs text-ink-muted">
+      {r.weighted === null ? 'Storico insufficiente' : 'Media ponderata · '+formatQuantity(r.weighted)+' pz'}
+      {' · '}{r.validDays} giorni validi
+    </span>;
+  }
+
+  return (
+    <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="sales-top-products">
+      <div className="flex flex-wrap items-center justify-between gap-x-3">
+        <h3 className="text-base font-semibold text-ink">Prodotti più venduti</h3>
+        <Link className={linkClass} href={'/analytics?vista=produzione&ordine=ponderata&dal='+period.from+'&al='+period.to+'&produci='+target}>Confronta le medie ponderate</Link>
+      </div>
+      <p className="text-xs text-ink-muted">Quantità per unità di vendita, esclusi gli annulli. Confronta solo righe con la stessa unità.</p>
+      <p className="text-xs text-ink-muted">La media riguarda le vendite al banco, esclusi i ritiri, nei giorni confrontabili con {longDay(target)}.</p>
+      {top === null ? <p className="text-sm text-warning-strong">Non posso dire quali prodotti si vendono di più.</p>
+        : top.length === 0 ? <p className="text-sm text-ink-muted">Nessuna riga di vendita negli scontrini del periodo.</p>
+          : (
+            <ol className="divide-y divide-divider">
+              {top.map((p, i) => (
+                <li key={`${p.recipeId ?? 'x'}-${p.productName}-${p.unit}`} className="grid min-h-[44px] grid-cols-[1.4rem_minmax(0,1fr)_minmax(0,35%)] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
+                  <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
+                  <span className="min-w-0 break-words text-sm">
+                    {p.recipeId
+                      ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">{p.productName}</Link>
+                      : <span className="font-semibold text-ink">{p.productName}</span>}
+                    {averageLine(p)}
+                    {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
+                  </span>
+                  {/* col testo molto grande la quantità va sotto il nome, che altrimenti finisce schiacciato sotto di lei */}
+                  <span className="text-right text-xs text-ink-muted bigtext:col-start-2 bigtext:text-left">
+                    <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} {p.unit}</strong>
+                    in {receiptsLabel(p.receipts)}
+                  </span>
+                </li>
+              ))}
+            </ol>
+          )}
+    </div>
   );
 }

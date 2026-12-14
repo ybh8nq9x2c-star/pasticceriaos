@@ -35,11 +35,14 @@ export async function listAnalyticsRequirements(orgId: string, today: string, th
 export async function listAnalyticsLotCosts(orgId: string, batchIds: string[]) {
   const db = await createClient<Database>();
   const costs = new Map<string, number | null>();
-  for (const ids of chunked(batchIds)) {
-    const { data, error } = await db.from('preparation_runs').select('batch_id, unit_cost')
-      .eq('organization_id', orgId).in('batch_id', ids);
-    if (error) throw mapSupabaseError(error);
-    for (const row of data ?? []) costs.set(row.batch_id, row.unit_cost);
+  // Mantieni il limite di URL per richiesta, con al massimo quattro letture simultanee.
+  for (const group of chunked(chunked(batchIds), 4)) {
+    const pages = await Promise.all(group.map(ids => db.from('preparation_runs').select('batch_id, unit_cost')
+      .eq('organization_id', orgId).in('batch_id', ids)));
+    for (const { data, error } of pages) {
+      if (error) throw mapSupabaseError(error);
+      for (const row of data ?? []) costs.set(row.batch_id, row.unit_cost);
+    }
   }
   return costs;
 }

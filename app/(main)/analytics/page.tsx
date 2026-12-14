@@ -9,6 +9,7 @@ import { Panel, card, heading } from '@/components/analytics/Panel';
 import { LegacySales, PeriodPicker } from '@/components/analytics/PeriodPicker';
 import { SalesDetails } from '@/components/analytics/SalesDetails';
 import { StockPanel } from '@/components/analytics/StockPanel';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { addDays, businessToday } from '@/lib/business-calendar';
 import { settleSources } from '@/lib/source-status';
@@ -28,14 +29,14 @@ const wait = (title: string) => (
 
 async function Stock({ href, detail }: { href: string; detail: boolean }) {
   const { values, reads } = await settleSources(
-    { stock: getStockAnalytics() },
+    { stock: getStockAnalytics(detail ? 'detail' : 'summary') },
     { stock: 'Giacenze, lotti e piani' },
   );
   const data = values.stock;
   return (
     <Panel section="scadenze" read={reads.stock} href={href}>
       {data ? (
-        <StockPanel detail={detail} href={href} stock={detail ? data : { ...data, lots: [], counter: null }} />
+        <StockPanel detail={detail} href={href} stock={data} />
       ) : (
         <h2 className={heading}>Scadenze</h2>
       )}
@@ -82,13 +83,14 @@ export default async function AnalyticsPage({
             href={url(k)}
             aria-current={k === view ? 'page' : undefined}
             className={
-              'inline-flex min-h-11 items-center border-b-[3px] text-[0.875rem] font-semibold sm:text-[1rem] [overflow-wrap:anywhere] ' +
+              'relative inline-flex min-h-11 items-center border-b-[3px] text-[0.875rem] font-semibold sm:text-[1rem] [overflow-wrap:anywhere] ' +
               (k === view
                 ? 'border-[color:var(--color-brand-mark)] text-ink'
                 : 'border-transparent text-ink-muted hover:text-ink')
             }
           >
             {tabs[k]}
+            <LinkPending />
           </Link>
         ))}
       </nav>
@@ -106,7 +108,7 @@ export default async function AnalyticsPage({
         {view !== 'conti' && (
           <div className="min-w-0 space-y-4">
             {(summary || view === 'magazzino') && (
-              <Suspense fallback={wait('Scadenze')}>
+              <Suspense key={view} fallback={wait('Scadenze')}>
                 <Stock href={url('magazzino')} detail={!summary} />
               </Suspense>
             )}

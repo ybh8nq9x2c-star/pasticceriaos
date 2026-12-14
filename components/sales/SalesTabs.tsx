@@ -9,7 +9,7 @@ import Link from 'next/link';
 import { cn } from '@/lib/utils';
 
 const TABS = [
-  { key: 'overview', href: '/analytics#vendite', label: 'Vendite' },
+  { key: 'overview', href: '/analytics?vista=conti#vendite', label: 'Vendite' },
   { key: 'customers', href: '/customers', label: 'Ordini cliente' },
   { key: 'pos', href: '/sales/pos', label: 'Cassa' },
 ] as const;

@@ -55,7 +55,7 @@ test.describe('area vendite', () => {
     await expect(page).toHaveURL(/\/customers$/);
     await expect(page.getByRole('heading', { name: 'Ordini cliente' })).toBeVisible();
     // I collegamenti dell'area restano visibili anche qui; il percorso è quello del Banco.
-    await expect(page.getByTestId('sales-tab-overview')).toHaveAttribute('href', '/analytics#vendite');
+    await expect(page.getByTestId('sales-tab-overview')).toHaveAttribute('href', '/analytics?vista=conti#vendite');
     await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Banco');
     await page.goto('/sales/pos');
     await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Analytics');

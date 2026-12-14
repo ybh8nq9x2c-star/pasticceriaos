@@ -3,7 +3,7 @@ import { AuthError, BusinessRuleError } from '@/lib/errors';
 import { requireSession } from '@/modules/identity/service';
 import { getSalesDaily } from './analytics';
 import { readCounterAvailability } from './counter-service';
-import { estimateDemand } from './demand-model';
+import { comparableDays, estimateDemand } from './demand-model';
 import { demandInput, observationInput } from './demand-schemas';
 import { readDemandContext, readObservationRecipes, readObservations, recordDemandObservation } from './demand-repository';
 
@@ -33,13 +33,14 @@ export async function getDemandAnalytics(from: string, to: string, targetDay: st
   // Il metodo ponderato rimane visibile come confronto. Può guidare le dosi solo
   // nelle pasticcerie che hanno già verificato anche gli esiti operativi del pilota.
   const weightedApproved = (process.env.BAKERYOS_DEMAND_VALIDATED_ORGS ?? '').split(',').map(id => id.trim()).includes(session.organizationId);
+  const days = comparableDays(today, targetDay);
   const rows = context.products.map(product => {
     const current = stock.get(product.recipeId);
     const available = targetDay !== today
       ? (product.posted ? null : 0)
       : counter?.stockKnown && counter.pickupsKnown && current && !current.unverifiedDeliveries && current.onHand >= 0
         ? current.onHand : null;
-    const row = estimateDemand(product, today, targetDay, available, context.unlinkedBookings, weightedApproved);
+    const row = estimateDemand(product, today, targetDay, available, context.unlinkedBookings, weightedApproved, days);
     if (!verifiedPeriod && row.sold === 0) row.sold = null;
     return row;
   });

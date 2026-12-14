@@ -4,6 +4,7 @@
 // analytics_products). Giorno operativo Europe/Rome. Sola lettura
 // per chiunque faccia parte dell'organizzazione; il regime lo cambia il titolare.
 // =============================================================================
+import { cache } from 'react';
 import { z } from 'zod';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { ValidationError, mapSupabaseError } from '@/lib/errors';
@@ -50,8 +51,16 @@ const num = (v: unknown) => Number(v ?? 0);
 const numOrNull = (v: unknown) => (v === null || v === undefined ? null : Number(v));
 
 export async function getSalesDaily(from: string, to: string): Promise<SalesDay[]> {
-  await requireSession();
+  const session = await requireSession();
   assertPeriod(from, to);
+  return readSalesDays(session.organizationId, session.userId, from, to);
+}
+
+// React condivide la promessa solo nel render corrente. Sessione e periodo sono
+// verificati a ogni ingresso, anche se conti e produzione chiedono gli stessi giorni.
+const readSalesDays = cache(async function readSalesDays(
+  _organizationId: string, _userId: string, from: string, to: string,
+): Promise<SalesDay[]> {
   const supabase = await db();
   const { data, error } = await supabase.rpc('analytics_sales_days', { p_from: from, p_to: to });
   if (error) throw mapSupabaseError(error);
@@ -68,7 +77,7 @@ export async function getSalesDaily(from: string, to: string): Promise<SalesDay[
       coverage: pendingReturns || missingClosures ? 'incomplete' : r.coverage as DayCoverage,
     };
   });
-}
+});
 
 export interface TopProduct { productName: string; recipeId: string | null; linked: boolean; quantity: number; receipts: number; unit: string }
 
@@ -78,10 +87,14 @@ async function productSales(from: string, to: string, ids: string[] | null, limi
   const supabase = await db();
   const { data, error } = await supabase.rpc('analytics_products', { p_from: from, p_to: to, p_ids: ids, p_limit: limit });
   if (error) throw mapSupabaseError(error);
-  return ((data ?? []) as Record<string, unknown>[]).map((r) => ({
+  return ((data ?? []) as Record<string, unknown>[]).map(toProduct);
+}
+
+function toProduct(r: Record<string, unknown>): TopProduct {
+  return {
     productName: String(r.product_name), recipeId: (r.recipe_id as string | null) ?? null, linked: r.linked === true,
     quantity: num(r.quantity), receipts: num(r.receipts), unit: String(r.unit),
-  }));
+  };
 }
 
 export async function getTopProducts(from: string, to: string, limit = 10): Promise<TopProduct[]> {
@@ -96,19 +109,42 @@ export async function getProductsByRecipeIds(from: string, to: string, recipeIds
 // L'intero insieme, anche oltre le prime 1.000 combinazioni di ricetta e unità.
 // La funzione SQL 134 ordina per quantità, nome, ID e unità prima della paginazione.
 export async function getUnitsSold(from: string, to: string): Promise<Array<{ unit: string; quantity: number }>> {
+  return (await productTotals(from, to, false)).units;
+}
+
+// In Conti la prima pagina contiene già la classifica ordinata dal database.
+// Per le pagine successive e per la sola lettura delle quantità bastano due colonne.
+export function getSalesProductReport(from: string, to: string) {
+  return productTotals(from, to, true);
+}
+
+const rankedRow = z.object({
+  product_name: z.string(), recipe_id: z.string().uuid().nullable(), linked: z.boolean(),
+  unit: z.string(), quantity: z.number().finite().nonnegative(), receipts: z.number().int().nonnegative(),
+});
+
+async function productTotals(from: string, to: string, withTop: boolean): Promise<{
+  top: TopProduct[];
+  units: Array<{ unit: string; quantity: number }>;
+}> {
   await requireSession();
   assertPeriod(from, to);
   const supabase = await db();
+  let top: TopProduct[] = [];
   const units = z.array(z.object({ unit: z.string(), quantity: z.number().finite().nonnegative() }));
   const { data, error } = await readAllPages(async (start, end) => {
+    const first = withTop && start === 0;
     const page = await supabase.rpc('analytics_products', { p_from: from, p_to: to, p_ids: null, p_limit: null })
-      .select('unit,quantity').range(start, end);
-    return { data: page.error ? null : units.parse(page.data), error: page.error };
+      .select(first ? 'product_name,recipe_id,linked,quantity,receipts,unit' : 'unit,quantity').range(start, end);
+    if (page.error) return { data: null, error: page.error };
+    const rows = units.parse(page.data);
+    if (first) top = rankedRow.array().parse(page.data?.slice(0, 10)).map(toProduct);
+    return { data: rows, error: null };
   });
   if (error) throw mapSupabaseError(error);
   const milli = new Map<string, number>();
   for (const { unit, quantity } of data) milli.set(unit, (milli.get(unit) ?? 0) + Math.round(1000 * Number(quantity)));
-  return [...milli].map(([unit, total]) => ({ unit, quantity: total / 1000 }));
+  return { top, units: [...milli].map(([unit, total]) => ({ unit, quantity: total / 1000 })) };
 }
 
 export interface DaySale extends SaleView { externalStoreId: string }

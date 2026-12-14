@@ -23,11 +23,13 @@ const lastDayOf = (month: string): string => {
 /** Riepilogo IVA degli ultimi `count` mesi (compreso quello in corso), oppure dei mesi indicati. */
 export async function getVatMonthly(opts: { count?: number; months?: string[] } = {}): Promise<VatMonthlyReport> {
   await requireSession();
-  const policy = await getFiscalPolicy();
-  const regime: VatSummaryRegime = policy.configured ? policy.regime : null;
   const months = opts.months && opts.months.length > 0 ? [...opts.months].sort() : lastMonths(romeToday(), opts.count ?? 6);
   const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.rpc('vat_monthly', { p_from: months[0], p_to: lastDayOf(months[months.length - 1]) });
+  const [policy, { data, error }] = await Promise.all([
+    getFiscalPolicy(),
+    supabase.rpc('vat_monthly', { p_from: months[0], p_to: lastDayOf(months[months.length - 1]) }),
+  ]);
+  const regime: VatSummaryRegime = policy.configured ? policy.regime : null;
   if (error) throw mapSupabaseError(error);
   const num = (v: unknown) => (v === null || v === undefined ? null : Number(v));
   const rows: VatMonthlyRow[] = (data ?? []).map((r) => ({

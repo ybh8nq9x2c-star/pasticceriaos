@@ -68,5 +68,5 @@ export function legacySalesHref(params: Record<string, string | string[] | undef
     const around = day >= period.from && day <= period.to ? period : { key: 'personalizzato' as const, from: day, to: day, label: 'Periodo scelto' };
     return `/analytics${periodQuery(around, { giorno: day })}#giorno`;
   }
-  return `/analytics${periodQuery(period)}#vendite`;
+  return `/analytics${periodQuery(period) || '?vista=conti'}#vendite`;
 }

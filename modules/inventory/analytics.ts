@@ -10,9 +10,21 @@ import { stockAnalytics, type StockAnalytics } from './analytics-model';
 
 export type { StockAnalytics, StockBand, StockLot } from './analytics-model';
 
-async function openPlans(orgId: string, today: string) {
-  const requirements = await listAnalyticsRequirements(orgId, today, addDays(today, 7));
+async function openPlans(orgId: string, today: string, reviews: ReturnType<typeof listLotReview>) {
+  const [requirements, rows] = await Promise.all([
+    listAnalyticsRequirements(orgId, today, addDays(today, 7)), reviews,
+  ]);
   if (!requirements.length) return { requirements, bases: [], inputs: [] };
+  // La verifica dei lotti indica già quali prodotti sono basi. Un ingrediente
+  // assente dalla verifica potrebbe essere una base esaurita, da preparare.
+  const kinds = new Map(rows.map((row) => [row.id, row.isPreparation]));
+  if (requirements.every((row) => kinds.get(row.ingredientProductId) === false)) {
+    return { requirements, bases: [], inputs: [] };
+  }
+  if (requirements.some((row) => kinds.get(row.ingredientProductId))) {
+    const [bases, inputs] = await Promise.all([listBases(orgId), preparationInputs(orgId)]);
+    return { requirements, bases, inputs };
+  }
   const bases = await listBases(orgId);
   const ingredients = new Set(requirements.map((row) => row.ingredientProductId));
   const inputs = bases.some((base) => ingredients.has(base.product_id)) ? await preparationInputs(orgId) : [];
@@ -20,19 +32,21 @@ async function openPlans(orgId: string, today: string) {
 }
 
 /** Stessa lettura per pagina e canali. Non accetta parametri di organizzazione o di ruolo. */
-export async function getStockAnalytics(): Promise<StockAnalytics> {
+export async function getStockAnalytics(view: 'summary' | 'detail' = 'detail'): Promise<StockAnalytics> {
   const [orgId, accountType] = await Promise.all([requireOrgId(), getAccountType()]);
   if (accountType !== 'customer') throw new AuthError('Analisi disponibile solo per la pasticceria.');
   const today = businessToday();
+  const reviews = listLotReview(orgId);
   const [stock, details, plans, counter] = await Promise.all([
     listInventoryStockFull(orgId),
-    listLotReview(orgId).then(async (reviews) => {
-      const ids = reviews.flatMap((row) => row.isPreparation ? row.lots.map((lot) => lot.id) : []);
+    reviews.then(async (rows) => {
+      const ids = rows.flatMap((row) => row.isPreparation ? row.lots.map((lot) => lot.id) : []);
       const costs = ids.length ? await listAnalyticsLotCosts(orgId, ids).catch(() => null) : new Map<string, number>();
-      return { reviews, costs };
+      return { reviews: rows, costs };
     }),
-    openPlans(orgId, today).catch(() => null),
-    listAnalyticsCounter(orgId).catch(() => null),
+    openPlans(orgId, today, reviews).catch(() => null),
+    view === 'detail' ? listAnalyticsCounter(orgId).catch(() => null) : null,
   ]);
-  return stockAnalytics({ today, stock, ...details, plans, counter });
+  const result = stockAnalytics({ today, stock, ...details, plans, counter });
+  return view === 'summary' ? { ...result, lots: [] } : result;
 }

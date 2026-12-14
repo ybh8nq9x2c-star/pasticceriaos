@@ -3,6 +3,8 @@ import { useEffect } from 'react';
 import { useRouter } from 'next/navigation';
 import { CalendarDays } from 'lucide-react';
 import Link from 'next/link';
+import Form from 'next/form';
+import { FormPending } from '@/components/ui/FormPending';
 import { PERIOD_CHOICES, type AnalyticsPeriod } from '@/modules/sales/period';
 
 export function LegacySales({ href }: { href: string }) {
@@ -65,8 +67,7 @@ export function PeriodPicker({
             </Link>
           ))}
         </nav>
-        <form
-          method="get"
+        <Form
           action="/analytics"
           className="flex flex-wrap items-end gap-3"
           data-testid="sales-period-form"
@@ -86,8 +87,10 @@ export function PeriodPicker({
               />
             </label>
           ))}
-          <button className="min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-fg">Mostra</button>
-        </form>
+          <button className="relative min-h-11 rounded-lg bg-primary px-4 font-semibold text-primary-fg">
+            Mostra <FormPending />
+          </button>
+        </Form>
         <p className="text-xs text-ink-muted">
           Fino a 366 giorni, ora italiana. Il periodo riguarda le vendite e i costi.
         </p>

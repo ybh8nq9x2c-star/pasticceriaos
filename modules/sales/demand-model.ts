@@ -14,6 +14,8 @@ const references: Method[] = [
 const weightedMethods: Method[] = [8, 12].flatMap(size => [2, 4, 8].map(half => ({
   kind: 'weighted' as const, size, half, label: `Media ponderata su ${size} giorni, peso dimezzato in ${half} settimane`,
 })));
+const minTrain = 12;
+const minFolds = 8;
 const average = (a: number[]) => a.reduce((sum, x) => sum + x, 0) / a.length;
 const median = (a: number[]) => {
   const sorted = [...a].sort((a, b) => a - b);
@@ -23,19 +25,22 @@ const median = (a: number[]) => {
 const rounded = (x: number) => Number(x.toFixed(2));
 
 /** Il tempo trascorso fra due date continua a pesare anche se manca un martedì. */
-export function weightedDemand(days: readonly Pick<Day, 'day' | 'quantity'>[], target: string, half = 4) {
+export function weightedDemand(
+  days: readonly Pick<Day, 'day' | 'quantity'>[], target: string, half = 4,
+  elapsed = (from: string, to: string) => daysBetween(from, to) - 1,
+) {
   let total = 0, weight = 0;
   for (const point of days) {
-    const w = 2 ** (-(daysBetween(point.day, target) - 1) / (7 * half));
+    const w = 2 ** (-elapsed(point.day, target) / (7 * half));
     total += w * point.quantity;
     weight += w;
   }
   return weight ? total / weight : null;
 }
 
-function apply(method: Method, samples: Day[], target: string) {
+function apply(method: Method, samples: Day[], target: string, elapsed?: (from: string, to: string) => number) {
   const recent = samples.slice(-method.size);
-  if (method.kind === 'weighted') return weightedDemand(recent, target, method.half)!;
+  if (method.kind === 'weighted') return weightedDemand(recent, target, method.half, elapsed)!;
   const values = recent.map(r => r.quantity);
   return method.kind === 'median' ? median(values) : average(values);
 }
@@ -43,14 +48,20 @@ function apply(method: Method, samples: Day[], target: string) {
 /** Ogni origine usa solo le registrazioni già disponibili a quell'orizzonte.
  * Le ultime quattro prove restano fuori dalla scelta dei parametri. */
 export function validateDemand(samples: Day[], horizon: number, weightedApproved: boolean) {
+  if (samples.length < minTrain + minFolds) return null;
   const folds = samples.flatMap((test, i) => {
+    if (i < minTrain) return [];
     const cutoff = addDays(test.day, -Math.max(1, horizon));
     const train = samples.slice(0, i).filter(s => s.day < cutoff && s.knownOn < cutoff);
-    return train.length < 12 ? [] : [{ train, test }];
+    return train.length < minTrain ? [] : [{ train, test }];
   });
-  if (folds.length < 8) return null;
+  if (folds.length < minFolds) return null;
+  // Le sei medie ponderate confrontano le stesse date in ogni prova.
+  // Una sola conversione per giorno conserva anche le distanze fra settimane non consecutive.
+  const offsets = new Map(samples.map(({ day }) => [day, daysBetween(samples[0].day, day)]));
+  const elapsed = (from: string, to: string) => offsets.get(to)! - offsets.get(from)!;
   const score = (method: Method) => {
-    const errors = folds.map(({ train, test }) => apply(method, train, test.day) - test.quantity);
+    const errors = folds.map(({ train, test }) => apply(method, train, test.day, elapsed) - test.quantity);
     const holdout = errors.slice(-4);
     return {
       method, fit: average(errors.slice(0, -4).map(Math.abs)), holdout,
@@ -89,16 +100,26 @@ export function productionNeed(forecast: number, booked: number, available: numb
   return { extraPieces, extraBatches, surplus };
 }
 
+// Tutte le ricette della stessa richiesta condividono il calendario, anche se
+// ciascuna ha una diversa data di creazione e giorni di vendita differenti.
+export function comparableDays(today: string, target: string) {
+  const start = addDays(today, -364);
+  const days: string[] = [];
+  for (let day = addDays(target, -7); day >= start; day = addDays(day, -7)) {
+    if (day < today) days.push(day);
+  }
+  return days;
+}
+
 export function estimateDemand(
   product: DemandProduct, today: string, target: string, available: number | null,
-  unlinkedBookings: boolean, weightedApproved: boolean,
+  unlinkedBookings: boolean, weightedApproved: boolean, days: readonly string[] = comparableDays(today, target),
 ) {
   const observations = new Map(product.history.map(s => [s.day, s]));
   const qualified: Day[] = [];
   const history: { day: string; quantity: number | null; reason: string | null }[] = [];
-  const start = addDays(today, -364);
-  for (let day = addDays(target, -7); day >= start && day >= product.since; day = addDays(day, -7)) {
-    if (day >= today) continue;
+  for (const day of days) {
+    if (day < product.since) break;
     const sample = observations.get(day);
     const reason = sample ? exclude(sample) : 'Disponibilità non registrata';
     if (sample && !reason) qualified.push(sample);
@@ -127,7 +148,7 @@ export function estimateDemand(
   if (unlinkedBookings) warnings.push('Ci sono prenotazioni senza ricetta.');
   if (!yieldPieces || !Number.isInteger(yieldPieces)) warnings.push('Manca una resa in pezzi interi.');
   if (planned !== null && !Number.isInteger(planned)) warnings.push('Il piano residuo non produce un numero intero di pezzi.');
-  if (!validation) warnings.push(`Storico insufficiente. ${qualified.length} giorni confrontabili, ne servono almeno 20 per la verifica.`);
+  if (!validation) warnings.push(`Storico insufficiente. ${qualified.length} giorni confrontabili, ne servono almeno ${minTrain + minFolds} per la verifica.`);
   const latest = history.slice(0, 8);
   if (latest.filter(h => h.reason?.startsWith('Esaurito')).length >= 2) warnings.push('Esaurimenti ripetuti. Le vendite sono un minimo.');
   if (latest.some(h => h.reason === 'Unità diverse dai pezzi o da verificare')) warnings.push('Controlla le unità delle vendite recenti.');

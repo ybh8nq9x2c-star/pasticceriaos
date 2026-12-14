@@ -1,5 +1,5 @@
 import { beforeEach, expect, it, vi } from 'vitest';
-import { getProductsByRecipeIds, getSalesDaily, getUnitsSold } from '../analytics';
+import { getProductsByRecipeIds, getSalesDaily, getSalesProductReport, getUnitsSold } from '../analytics';
 
 const { rpc, range } = vi.hoisted(() => ({ rpc: vi.fn(), range: vi.fn() }));
 vi.mock('@/modules/identity/service', () => ({ requireSession: async () => ({ organizationId: 'org' }) }));
@@ -35,4 +35,18 @@ it('un reso sospeso o un punto vendita mancante invalida la copertura di cassa',
     { day:from, coverage:'incomplete', pendingReturns:1 },
     { day:to, coverage:'incomplete', missingClosures:1 },
   ]);
+});
+
+it('riusa la prima pagina per la classifica e somma tutte le pagine per unità', async () => {
+  const sold = Array.from({ length: 1000 }, (_, i) => ({
+    product_name: 'Dolce ' + i, recipe_id: null, linked: false, quantity: 20, receipts: 10, unit: 'pz',
+  }));
+  range.mockResolvedValueOnce({ data: sold, error: null })
+    .mockResolvedValueOnce({ data: [{ unit: 'pz', quantity: 1 }, { unit: 'porzioni', quantity: 0.125 }], error: null });
+  const result = await getSalesProductReport(from, to);
+  expect(result.top.map((p) => p.productName)).toEqual(sold.slice(0, 10).map((p) => p.product_name));
+  expect(result.top[0]).toMatchObject({ recipeId: null, linked: false, quantity: 20, receipts: 10, unit: 'pz' });
+  expect(result.units).toEqual([{ unit: 'pz', quantity: 20001 }, { unit: 'porzioni', quantity: 0.125 }]);
+  expect(rpc).toHaveBeenCalledTimes(2);
+  expect(range.mock.calls).toEqual([[0, 999], [1000, 1999]]);
 });
