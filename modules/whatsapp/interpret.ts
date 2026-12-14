@@ -26,7 +26,7 @@ import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod, vatMonth } from './sales-period';
 import { addDays } from '@/modules/sales/coverage';
-import { courtesyFor, guideFor, guideReply, refusalFor, type RefusalRule } from './guide';
+import { ANALYTICS_READ_ONLY, STOCK_VALUE, courtesyFor, guideFor, guideReply, refusalFor, type RefusalRule } from './guide';
 import {
   buildFrame, toBatches, type Built, type Catalog, type Draft, type Frame, type IngredientItem, type IngredientRef,
   type Option, type Pending, type RecipeItem, type RecipeRef, type SaidUnit, type SupplierRef,
@@ -1076,11 +1076,11 @@ function consult(clause: Clause, ctx: InterpretContext, future: DateMention | nu
   // «che margine ho sulla brioche?», «a quanto vendo la crostata?», «quali ricette costano di più?»
   if ((MARGIN.test(t) || COST_RANK.test(t)) && ingredients === 0) {
     if (recipes > 0) return read('costs.recipe_margin', { recipeId: clause.recipes[0].ref.id });
-    // «quanto abbiamo guadagnato oggi?»: l'utile non è registrato; c'è il valore delle vendite, e lo si dice.
+    // Fuori dal turno Analisi si legge il valore delle vendite disponibile a tutti i ruoli.
     if (doubts === 0 && /\bguadagn\w*\b/u.test(t) && !/\b(?:ricett\w*|prodott\w*|dolci|porzion\w*|pezz[oi])\b/u.test(t)) {
       return [
         read('sales.summary', { ...salesPeriod(t, ctx.today) }),
-        explain('Questo è il valore delle vendite registrate, non il guadagno: BakeryOS non calcola l\'utile complessivo (non conosce lavoro, affitto, energia). Il margine sugli ingredienti di una ricetta lo vedi con «che margine ho sulla crostata?».'),
+        explain('Qui vedi il valore delle vendite registrate. Il titolare può consultare il risultato del periodo in Analisi sul sito. Per il margine di una ricetta chiedi «Che margine ho sulla crostata?».'),
       ];
     }
     if (doubts > 0) return whichRecipe(clause.recipeDoubts, 'costs.recipe_margin');
@@ -2815,3 +2815,66 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
 }
 
 export type { Option };
+
+// Turno autonomo. Solo il testo originale o il vocale trascritto possono aprirlo.
+// Nessuna risposta ad una proposta in corso, correzione del modello o conferma.
+type AnalyticsQuestion = { actionId: 'analytics.stock_value' | 'analytics.period_result' | 'analytics.production_need'; payload: Record<string, unknown> } | { reply: string };
+const ECONOMICS = /\b(?:utile|profitto|guadagnato|guadagno (?:di |del |lordo|netto|oggi|ieri|questo)|ricavi(?: netti)?|fatturato|risultato (?:economico|gestionale|operativo)|margine operativo|food ?cost|bollett[ae]|elettricita|energia|luce|affitto|cost[oi] (?:total[ei]|complet[oi]|fissi|variabili|operativi|del lavoro|del personale|dei dipendenti|dipendenti|personale|(?:delle )?materie prime)|(?:costano|costa|spendiamo per|speso per) (?:il personale|i dipendenti|le materie prime)|quanto (?:mi|ci) resta (?:a|nel|questo|questa|il mese|dopo|oggi|ieri)|spese (?:fisse|operative|del mese|di gestione))\b/u;
+const STOCK_RISK = /\b(?:rischi[oa] di (?:buttare|perdere|sprecare)|valore a rischio|scorte a rischio|valore in scadenza|valore (?:dei|delle) (?:prodotti|lotti|scorte) in scadenza|(?:vale|valgono|costa|costano).*\b(?:scad\w+))\b/u;
+const DEMAND = /\b(?:media (?:storica|ponderata|delle vendite)|medie storiche|stim[ae] (?:della domanda|delle vendite|di produzione)|prevision[ei] (?:di vendita|delle vendite|della domanda|di produzione)|domanda prevista|produzione (?:consigliata|suggerita)|(?:quant[ieoa]|cosa)\b.{0,80}\b(?:aggiungo|aggiungiamo|produrre|produco|produciamo|devo preparare|conviene preparare|dovrei preparare|dovrei fare|faccio domani|devo fare domani|fare domani))\b/u;
+const ANALYTICS_WRITE = /\b(?:salv\w*|modific\w*|aggiungi(?:mi|ci|lo|la)?|aggiorn\w*|cambi\w*|impost\w*|applic\w*|crea\w*|inseri\w*|segn[ai]\w*|registra(?:re|mi|lo|la)?|ordina\w*|prenot\w*|conferm\w*|annull\w*|corregg\w*|rimuov\w*|cancell\w*|elimin\w*|invia\w*|mett[io]|sfornato|vendi|chiudi|scarica|carica|esport\w*|mandami)\b/u;
+const MONTH = /\b(?:gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre)\b/u;
+
+export function interpretAnalytics(body: string, ctx: InterpretContext): AnalyticsQuestion | null {
+  const t = fold(body).replace(/[^\p{L}\d]+/gu, ' ').trim();
+  const stock = STOCK_VALUE.test(t) || STOCK_RISK.test(t);
+  const economics = ECONOMICS.test(t);
+  // «Cosa posso produrre?» riguarda le giacenze. «Cosa devo produrre?» chiede il piano.
+  const production = DEMAND.test(t) && !/\b(?:posso|possiamo|riesco|riusciamo|potrei|potremmo|cosa devo produrre|cosa dobbiamo produrre)\b/u.test(t);
+  if (!stock && !economics && !production && !/\banalytics\b/u.test(t)) return null;
+  if (/\b(?:bust[ae] paga|stipendi\w*|retribuzion\w*|compens\w*|dipendente|per persona|singol\w*|nominativ\w*)\b/u.test(t)) {
+    return { reply: 'Posso mostrare al titolare solo il totale del personale. I compensi individuali restano esclusi.' };
+  }
+  if (refusalFor(t) || ANALYTICS_WRITE.test(t)) {
+    return { reply: ANALYTICS_READ_ONLY };
+  }
+  if ([stock, economics, production].filter(Boolean).length !== 1) {
+    return { reply: 'Chiedimi un dato alla volta, per esempio «Quanto vale il magazzino?» o «Quanto produrre domani?».' };
+  }
+  if (stock) return { actionId: 'analytics.stock_value', payload: {} };
+
+  const tokens = tokenize(body, new Set<string>());
+  const dates = findDates(tokens, ctx.today);
+  if (tokens.some((token, i) => token.kind === 'date' && !dates.some(d => d.start === i))) {
+    return { reply: 'Controlla la data. Puoi usare il formato giorno/mese/anno.' };
+  }
+  if (production) {
+    if (dates.length > 1) return { reply: 'Indica un solo giorno di produzione.' };
+    const products = findMentions(tokens, ctx.catalog.recipes, spans(dates));
+    const recipeIds = [...new Set(products.mentions.map(m => m.ref.id))];
+    if (products.ambiguous.length || products.mentions.some(m => m.qualifier) || recipeIds.length > 4
+        || (!recipeIds.length && /\bquant[ie]\b/u.test(t) && !/\b(?:pezzi|prodotti)\b/u.test(t))) {
+      return { reply: 'Indica il nome completo di una ricetta, fino a quattro prodotti per volta.' };
+    }
+    const targetDay = dates[0]?.iso ?? ctx.defaultDay ?? addDays(ctx.today, 1);
+    return { actionId: 'analytics.production_need', payload: { targetDay, recipeIds } };
+  }
+  const badPeriod = { reply: 'Indica un periodo di massimo 366 giorni fino a oggi. Puoi scrivere «dal 01/11/2026 al 30/11/2026».' };
+  let { from, to } = salesPeriod(t, ctx.today);
+  const n = /\bultim[ie] (\d+) giorn[oi]\b/u.exec(t);
+  if (n && (Number(n[1]) < 1 || Number(n[1]) > 366)) return badPeriod;
+  if (dates.length > 2 || /\b(?:anno|trimestre|semestre|mesi|settimane|prossim[ao]|futur[ao])\b/u.test(t)
+    || (!dates.length && !MONTH.test(t) && /\b20\d{2}\b/u.test(t))) return badPeriod;
+  if (dates.length === 2) {
+    if (!/\b(?:dal|da|tra)\b/u.test(t)) return badPeriod;
+    [from, to] = dates.map(d => d.iso);
+  } else if (dates.length && !/\b(?:mese|settimana)\b/u.test(t)) {
+    from = to = dates[0].iso;
+  } else if (MONTH.test(t)) {
+    from = vatMonth(t, ctx.today);
+    const end = new Date(Date.UTC(Number(from.slice(0, 4)), Number(from.slice(5, 7)), 0)).toISOString().slice(0, 10);
+    to = end < ctx.today ? end : ctx.today;
+  }
+  if (to > ctx.today || to < from || to > addDays(from, 365)) return badPeriod;
+  return { actionId: 'analytics.period_result', payload: { from, to } };
+}

@@ -18,7 +18,7 @@ import type { OutMessage } from '../meta';
 import { FORBIDDEN_REPLY, runRead } from '../registry';
 import { notMemberNotice } from '../render';
 import { fakeTelegram } from './telegram-fake';
-import { addMember, body, count, createWorld, stockOf, verbId, type Chat, type Member, type World } from './world';
+import { addMember, body, count, createWorld, stockOf, verbId, WEB_UNDER_TEST, type Chat, type Member, type World } from './world';
 
 interface Case { id: string; said: string; after?: string; status: string; expect: string[] }
 const inventory = (JSON.parse(readFileSync(join(process.cwd(), 'reports/agent-chat/inventory.json'), 'utf8')) as { cases: Case[] }).cases;
@@ -113,7 +113,7 @@ describe('2 · solo dal sito, dato non registrato, vietato: risposte di testo', 
       expect(text, c.id).not.toContain(TECH);
       for (const sig of c.expect) {
         const [kind, key] = sig.split(':');
-        if (kind === 'guide') expect(text, c.id).toContain(guide(key));
+        if (kind === 'guide') expect(text, c.id).toContain(WEB_UNDER_TEST && key === 'site.stock_value' ? 'Scorte ai prezzi correnti' : guide(key));
         if (kind === 'forbidden') expect(text, c.id).toContain(FORBIDDEN_REPLY[key as keyof typeof FORBIDDEN_REPLY]);
         if (kind === 'courtesy') expect(text, c.id).toMatch(/^(?:Prego\.|Ciao!)/u);
         if (kind === 'ignored' && key === 'dependent') expect(text, c.id).toContain('dipendeva dalla parte che da qui non si può fare');
@@ -233,7 +233,7 @@ describe('6 · consegna', () => {
       return found;
     });
     const out = body(await m.chat.say('chi mi fornisce il burro?'));
-    expect(out).toBe(notMemberNotice('whatsapp'));
+    expect(out).toBe(notMemberNotice(WEB_UNDER_TEST ? 'web' : 'whatsapp'));
     expect(out).not.toMatch(/Bianchi|8,50/u);
   });
 

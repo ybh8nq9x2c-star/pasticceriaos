@@ -34,7 +34,7 @@ test.describe('area vendite', () => {
     await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Console', 'Analytics']);
     // Il vecchio indirizzo dell'hub resta valido e porta qui.
     await page.goto('/sales');
-    await expect(page).toHaveURL(/\/analytics#vendite$/);
+    await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
     await expect(page.getByTestId('analytics-block-vendite')).toBeVisible();
     await expect(page.getByTestId('sales-regime')).toContainText('regime manuale');
     await expect(page.getByTestId('sales-chart')).toBeVisible();
@@ -50,7 +50,7 @@ test.describe('area vendite', () => {
   });
 
   test('H · ordini cliente raggiungibili da Analytics e dal Banco (non voce di menu)', async ({ page }) => {
-    await page.goto('/analytics');
+    await page.goto('/analytics?vista=conti');
     await page.getByTestId('sales-tab-customers').click();
     await expect(page).toHaveURL(/\/customers$/);
     await expect(page.getByRole('heading', { name: 'Ordini cliente' })).toBeVisible();

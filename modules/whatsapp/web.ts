@@ -30,6 +30,7 @@ import { requireSession } from '@/modules/identity/service';
 import { getPlan } from '@/modules/production/service';
 import { getAccountType } from '@/modules/identity/workspace';
 import { opusSeconds } from './audio';
+import { analyticsAllowed, analyticsAudience } from './analytics-access';
 import { claudeDepsFromEnv } from './claude';
 import { acquireInbound, expireAcquired, processAcquired, retryConcluded, type EngineDeps } from './engine';
 import { formatDate, romeDay } from './language';
@@ -149,10 +150,23 @@ function inbound(userId: string, clientId: string, part: Pick<Inbound, 'kind' | 
 }
 
 async function readThread(link: repo.LinkRow, who: Member): Promise<WebThread> {
-  const [events, mine] = await Promise.all([
+  const [history, mine] = await Promise.all([
     repo.listThreadEvents(link.id, THREAD_EVENTS),
     repo.listMemberProposals(who.userId, who.organizationId),
   ]);
+  // La persona potrebbe essere stata declassata durante la richiesta o dopo un vecchio messaggio.
+  // Si protegge anche la domanda, che può contenere l'importo digitato dalla persona.
+  let events = history;
+  if (history.some(e => analyticsAudience(e.reply))) {
+    const [active, role] = await Promise.all([repo.getLink(link.id), repo.getMembershipRole(who.userId, who.organizationId)]);
+    if (!active || active.status !== 'active' || active.channel !== 'web' || active.user_id !== who.userId
+      || active.organization_id !== who.organizationId || !role) throw new AuthError('Accesso cambiato. Riapri la conversazione.');
+    events = history.filter(e => {
+      const audience = analyticsAudience(e.reply);
+      return !audience || (e.organization_id === who.organizationId && e.link_id === active.id
+        && analyticsAllowed(audience, role, active.channel) && analyticsAllowed(audience, who.role, active.channel));
+    });
+  }
   // Esito definitivo delle proposte confermate da qui: dopo un doppio tocco o una conferma arrivata insieme da
   // un'altra superficie la risposta dice solo «la sto eseguendo»; l'esito si legge dalla stessa proposta.
   const confirmed = [...new Set(events.flatMap((e) => confirmedProposal(e) ?? []))];

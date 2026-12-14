@@ -67,6 +67,8 @@ test.beforeAll(() => {
       update public.organizations set sales_regime = 'manual', sales_regime_since = null where id = '${orgId}';`);
   recipeId = db(`select id from public.recipes where organization_id = '${orgId}' and name = 'Brioche e2e POS' limit 1`)
     || db(`insert into public.recipes (organization_id, name, base_portions) values ('${orgId}', 'Brioche e2e POS', 20) returning id`);
+  db(`insert into public.product_mappings(organization_id,source,external_product_ref,recipe_id,portions_per_unit)
+      values ('${orgId}','pos:mipos','plu-bri','${recipeId}',1) on conflict do nothing`);
 });
 
 test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica per ricetta; ricette, produzione, documenti e ritiri raggiungibili', async ({ browser }) => {
@@ -100,7 +102,7 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
 
 test('P2 · regime manuale: Analytics lo dichiara; il passaggio al regime POS è rifiutato senza una cassa verificata', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/analytics');
+  await page.goto('/analytics?vista=conti');
   await expect(page.getByTestId('sales-regime')).toContainText('regime manuale');
   await expect(page.getByTestId('sales-manual-link')).toBeVisible();
   await page.goto('/sales/pos#regime');
@@ -185,7 +187,7 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   await expect(section.getByTestId('sales-total-units')).toContainText('120');
   const caveats = section.getByTestId('sales-caveats');
   await expect(caveats).toContainText('senza dati dalla cassa');
-  await expect(caveats).toContainText('1 giorno incompleto');
+  await expect(caveats).toContainText('Chiusure mancanti o discordanti');
   await expect(caveats).toContainText('la giornata di oggi è ancora in corso');
   await expect(section).toContainText('non l’incasso');
   await expect(section.getByTestId('sales-comparison')).toContainText('Confronto non calcolato');
@@ -194,10 +196,10 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   const table = section.getByTestId('sales-days-table');
   await expect(table.getByTestId('sales-day-row')).toHaveCount(7);
   const row = (day: string) => table.locator(`[data-testid="sales-day-row"][data-day="${day}"]`);
-  await expect(row(YESTERDAY).locator('td')).toHaveText(['60', '2', '€139,20', '116', 'Incompleto']);
+  await expect(row(YESTERDAY).locator('td')).toHaveText(['60', '2', '€139,20', '116 / 0', 'Incompleto']);
   await expect(row(NO_DATA).locator('td')).toHaveText(['—', '—', 'non noto', '—', 'Senza dati dalla cassa']);
-  await expect(row(ZERO).locator('td')).toHaveText(['0', '0', '€0,00', '0', 'Verificato con la chiusura cassa']);
-  await expect(row(VERIFIED).locator('td')).toHaveText(['2', '0', '€4,80', '4', 'Verificato con la chiusura cassa']);
+  await expect(row(ZERO).locator('td')).toHaveText(['0', '0', '€0,00', '0 / 0', 'Verificato con la chiusura cassa']);
+  await expect(row(VERIFIED).locator('td')).toHaveText(['2', '0', '€4,80', '4 / 0', 'Verificato con la chiusura cassa']);
   await expect(section.getByTestId('sales-top-row').first()).toContainText('Brioche e2e POS');
   await expect(section.getByTestId('sales-top-row').first()).toContainText('120 pz');
   await snap(page, 'R2-analytics-vendite-1440');
@@ -233,22 +235,23 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   await expect(page.getByRole('heading', { name: /Scontrino/ })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem').first()).toHaveText('Console');
   await page.getByRole('link', { name: '← Vendite' }).click();
-  await expect(page).toHaveURL(/\/analytics#vendite$/);
+  await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
   await page.context().close();
 });
 
 test('P5 · vecchi indirizzi: /sales porta ad Analytics conservando giorno e periodo', async ({ browser }) => {
   const page = await ownerPage(browser);
   await page.goto('/sales');
-  await expect(page).toHaveURL(/\/analytics#vendite$/);
+  await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
   await expect(page.getByTestId('analytics-block-vendite')).toBeVisible();
   await page.goto(`/sales?periodo=7g&giorno=${YESTERDAY}`);
   await expect(page).toHaveURL(new RegExp(`/analytics\\?periodo=7g&giorno=${YESTERDAY}#giorno$`));
   await expect(page.getByTestId('sales-day-detail')).toHaveAttribute('data-day', YESTERDAY);
   // Un parametro ostile non diventa una destinazione.
   await page.goto('/sales?giorno=%2F%2Fevil.example&next=https%3A%2F%2Fevil.example');
-  await expect(page).toHaveURL(/\/analytics#vendite$/);
+  await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
   // Periodo scelto a mano dal form.
+  await page.getByTestId('sales-period-label').click();
   const form = page.getByTestId('sales-period-form');
   await form.getByLabel('Dal', { exact: true }).fill(VERIFIED);
   await form.getByLabel('Al', { exact: true }).fill(YESTERDAY);
@@ -262,7 +265,7 @@ test('P5 · vecchi indirizzi: /sales porta ad Analytics conservando giorno e per
 test('P6 · telefono e tablet: grafico leggibile, tabella equivalente, nessuno scorrimento della pagina, comandi da 44 px', async ({ browser }) => {
   for (const [width, height] of [[375, 812], [768, 1024]] as const) {
     const page = await ownerPage(browser, { width, height });
-    await page.goto('/analytics');
+    await page.goto('/analytics?vista=conti');
     const section = page.getByTestId('analytics-block-vendite');
     await expect(section.getByTestId('sales-bar')).toHaveCount(30);
     expect(await hasHorizontalOverflow(page), `${width}px`).toBe(false);

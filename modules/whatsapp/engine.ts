@@ -32,7 +32,9 @@ import { loadCatalog } from './catalog';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
-import { amendFrame, answerPending, interpret, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
+import { amendFrame, answerPending, interpret, interpretAnalytics, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
+import { analyticsAudience, analyticsAllowed } from './analytics-access';
+import { ANALYTICS_OWNER, ANALYTICS_READ_ONLY } from './guide';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
@@ -166,16 +168,19 @@ const RESUME_WORDS = /^riprendi(?:la)?(?: \S+){0,6}$/u;
 const claimAttempts = new Map<string, { count: number; resetAt: number }>();
 
 /** Il destinatario può ancora ricevere dati della pasticceria? Letto ADESSO, mai dallo stato di inizio turno. */
-type Gate = 'ok' | 'unlinked' | 'not_member';
-async function recipientGate(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>): Promise<Gate> {
+type Gate = 'ok' | 'unlinked' | 'not_member' | 'restricted';
+async function recipientGate(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>, reply?: unknown[]): Promise<Gate> {
   const current = await repo.getLink(link.id);
   const same = !!current && ((!!current.wa_user_id && current.wa_user_id === message.userId) || (!!current.wa_phone && current.wa_phone === message.phone));
   // Collegamento chiuso perché la persona è stata rimossa: lo si dice per quello che è, senza invitare a ricollegarsi.
   if (!current || current.status !== 'active' || !same) return current?.revoked_reason === 'member_removed' ? 'not_member' : 'unlinked';
+  if (current.user_id !== link.user_id || current.organization_id !== link.organization_id || current.channel !== link.channel) return 'unlinked';
   const role = await repo.getMembershipRole(current.user_id, current.organization_id);
-  return role && isChannelRole(role) ? 'ok' : 'not_member';
+  if (!role || !isChannelRole(role)) return 'not_member';
+  const audience = analyticsAudience(reply);
+  return audience && !analyticsAllowed(audience, role, current.channel) ? 'restricted' : 'ok';
 }
-const gateNotice = (gate: Exclude<Gate, 'ok'>, channel: ChannelName): OutMessage => text(gate === 'not_member' ? notMemberNotice(channel) : linkClosedNotice(channel));
+const gateNotice = (gate: Exclude<Gate, 'ok'>, channel: ChannelName): OutMessage => text(gate === 'restricted' ? ANALYTICS_OWNER : gate === 'not_member' ? notMemberNotice(channel) : linkClosedNotice(channel));
 
 /**
  * Esito di un messaggio, per un trasporto che sa chiedere una riconsegna (Telegram: risposta non 2xx).
@@ -241,6 +246,7 @@ interface Fence { claimedAt: string; created: string[] }
  * Con `fence` l'evento si chiude solo se la presa in carico è ancora di questo tentativo.
  */
 async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
+  if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
   const recipient = { phone: message.phone, userId: message.userId };
   const created = fence?.created ?? [];
   // 2) ruolo e collegamento ricontrollati sullo stato corrente
@@ -257,11 +263,8 @@ async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.Ev
 
   let out: OutMessage[];
   try {
-    out = await runAsMember({ userId: link.user_id, email: member.email }, async () => {
+    out = await runAsMember({ userId: link.user_id, email: member.email, surface: link.channel }, async () => {
       const turn: Turn = { deps, link, role: member.role, event, today: romeDay(now), now, catalog: await loadCatalog(), out: [], created, hintDay: message.hintDay ?? null };
-      await repo.expireProposals(link.id);
-      // Una risposta persa non resta in sospeso: l'esito si verifica prima di leggere il messaggio nuovo.
-      await recoverInterrupted(turn);
       await dispatch(turn, message);
       return turn.out;
     });
@@ -307,7 +310,8 @@ async function settleRetake(link: repo.LinkRow, event: repo.EventRow): Promise<'
 async function resendStored(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>, event: repo.EventRow, deps: EngineDeps): Promise<InboundOutcome> {
   if (event.reply_sent || !Array.isArray(event.reply)) return 'handled';
   const recipient = { phone: message.phone, userId: message.userId };
-  const gate = await recipientGate(link, message);
+  if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
+  const gate = await recipientGate(link, message, event.reply);
   // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
   if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate), event, deps);
   const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
@@ -343,7 +347,7 @@ async function finish(
   guard?: { link: repo.LinkRow; message: Pick<Inbound, 'userId' | 'phone'> }, fence?: Fence,
 ): Promise<boolean> {
   if (guard) {
-    const gate = await recipientGate(guard.link, guard.message);
+    const gate = await recipientGate(guard.link, guard.message, messages);
     if (gate !== 'ok') return withhold(deps, to, event, guard.link, gate, fence);
   }
   // La risposta si salva PRIMA dell'invio: se il canale la perde, la riconsegna la ritrova.
@@ -358,7 +362,7 @@ async function withhold(
   deps: EngineDeps, to: { phone: string | null; userId: string | null }, event: repo.EventRow, link: repo.LinkRow, gate: Exclude<Gate, 'ok'>, fence?: Fence,
 ): Promise<boolean> {
   const notice = [gateNotice(gate, deps.channel ?? 'whatsapp')];
-  await repo.revokeOpenProposals(link.id);
+  if (gate !== 'restricted') await repo.revokeOpenProposals(link.id);
   if (!(await closeEvent(event, { status: 'done', reply: notice, reply_sent: false }, fence))) return true;
   console.info('[whatsapp] risposta trattenuta', { reason: gate });
   const sent = await deliver(deps.transport, to, notice);
@@ -554,11 +558,43 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
 }
 
 // ── Smistamento ──────────────────────────────────────────────────────────────
+/** Il recupero può ripetere una scrittura interrotta. Si entra solo dopo aver escluso Analisi. */
+async function beginOperations(turn: Turn): Promise<void> {
+  await repo.expireProposals(turn.link.id);
+  await recoverInterrupted(turn);
+}
+
+async function consultAnalytics(turn: Turn, body: string, attachment = false): Promise<boolean> {
+  if (turn.link.channel === 'whatsapp') return false;
+  const question = interpretAnalytics(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
+  if (!question) return false;
+  if (attachment || 'reply' in question) {
+    turn.out.push(text('reply' in question ? question.reply : ANALYTICS_READ_ONLY));
+    return true;
+  }
+  try {
+    const ctx = await contextFor(turn, randomUUID(), null);
+    const { lines } = await readAnswer(question.actionId, question.payload, turn.role, ctx);
+    // Marcatore sulla risposta, in un'unica scrittura. Nessun dato finanziario nel contesto AI.
+    turn.out.push({ type: 'text', body: lines.join('\n'), analyticsAudience: question.actionId === 'analytics.period_result' ? 'owner' : 'member' });
+  } catch (error) {
+    logTechnical('lettura', question.actionId, error);
+    turn.out.push(text(userMessage(error)));
+  }
+  return true;
+}
+
 async function dispatch(turn: Turn, message: Inbound): Promise<void> {
+  if (message.kind !== 'text' && message.kind !== 'audio') {
+    if (message.media?.caption && await consultAnalytics(turn, message.media.caption, true)) return;
+    await beginOperations(turn);
+  }
   switch (message.kind) {
     case 'button': return onButton(turn, message.buttonId ?? '');
     case 'text': {
       const body = (message.text ?? '').trim();
+      if (await consultAnalytics(turn, body)) return;
+      await beginOperations(turn);
       if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) {
         const chat = (turn.deps.channel ?? 'whatsapp') !== 'whatsapp';
         turn.out.push(text(`${chat ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
@@ -574,6 +610,8 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'audio': {
       const transcript = await readMedia(turn, message, 'audio');
       if (!transcript) return;
+      if (await consultAnalytics(turn, transcript.text)) return;
+      await beginOperations(turn);
       turn.out.push(text(`🎙️ «${transcript.text.replace(/\s+/gu, ' ').trim()}»`));
       return onText(turn, transcript.text);
     }
@@ -1464,6 +1502,12 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       return;
     case 'read':
       try {
+        // Un pulsante precedente o un testo riformulato non possono aggirare il turno
+        // isolato, che associa alle cifre il vincolo per la riconsegna e la cronologia.
+        if (outcome.draft.actionId.startsWith('analytics.')) {
+          turn.out.push(text(ANALYTICS_READ_ONLY));
+          return;
+        }
         const answer = await readAnswer(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
         // Alla consultazione manca un dato della persona: la domanda resta aperta, la risposta breve la rifà.
         if (answer.ask) {

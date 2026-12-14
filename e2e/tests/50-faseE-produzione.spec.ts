@@ -47,7 +47,7 @@ test('E28-29 · dashboard e analytics riflettono la giornata', async ({ page }) 
   await expect(page.getByText('SPESA MESE CORRENTE').filter({ visible: true })).toBeVisible();
   await expect(page.getByText('FOOD COST MEDIO').filter({ visible: true })).toBeVisible();
   await snap(page, 'E-dashboard');
-  await gotoTimed(page, '/analytics', 'analytics');
+  await gotoTimed(page, '/analytics?vista=conti', 'analytics');
   await expect(page.getByText('Spesa mensile')).toBeVisible();
   const detail = page.getByTestId('analytics-block-dettaglio');
   await detail.locator(':scope > summary').click();
@@ -145,7 +145,7 @@ test('E33 · export CSV della vista filtrata', async ({ page }) => {
 });
 
 test('E34 · drill-down analisi → ricetta → ingrediente → origine del prezzo', async ({ page }) => {
-  await gotoTimed(page, '/analytics', 'analytics · drill-down');
+  await gotoTimed(page, '/analytics?vista=conti', 'analytics · drill-down');
   const detail = page.getByTestId('analytics-block-dettaglio');
   await detail.locator(':scope > summary').click();
   await detail.getByText('Food cost per ricetta', { exact: true }).click();

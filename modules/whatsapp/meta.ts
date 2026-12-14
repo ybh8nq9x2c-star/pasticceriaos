@@ -172,7 +172,8 @@ export function parseWebhook(json: unknown, config: Pick<MetaConfig, 'businessAc
 
 // ── Messaggi in uscita ───────────────────────────────────────────────────────
 export interface OutButton { id: string; title: string }
-export type OutMessage = { type: 'text'; body: string } | { type: 'buttons'; body: string; buttons: OutButton[] };
+// Marcatore generato dal server, salvato insieme al testo per ogni eventuale riconsegna.
+export type OutMessage = { type: 'text'; body: string; analyticsAudience?: 'owner' | 'member' } | { type: 'buttons'; body: string; buttons: OutButton[] };
 
 export interface Recipient { phone: string | null; userId: string | null }
 

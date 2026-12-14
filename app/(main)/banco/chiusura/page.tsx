@@ -9,6 +9,7 @@ import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireSession } from '@/modules/identity/service';
 import { getCounterCloseSnapshot } from '@/modules/reporting/service';
+import { DemandAvailability } from '@/components/banco/DemandAvailability';
 import { CounterCloseForm } from '@/components/banco/CounterCloseForm';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { sectionSource, settleSources } from '@/lib/source-status';
@@ -52,6 +53,7 @@ export default async function CounterClosePage() {
       {readable ? (
         <CounterCloseForm orgId={session.organizationId} userId={session.userId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />
       ) : null}
+      {session.role !== 'viewer' && <DemandAvailability />}
     </div>
   );
 }

@@ -124,10 +124,26 @@
 | `web.ts`, `web-actions.ts`, `web-thread.ts`, `web-types.ts`, `webm-opus.ts`, `web-recovery.ts`, `components/agent/AgentChat.tsx` | **L'agente nel sito** (ADR 019): adattatore del terzo canale `web`. Identità dalla sessione, collegamento aperto dal server, ogni messaggio acquisito prima di essere elaborato, conversazione letta dagli eventi, file nel bucket `agent-media`, recupero senza riconsegna — vedi «Agente nel sito» |
 | `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build`. In `instrumentation.ts` l'import resta dentro `if (process.env.NEXT_RUNTIME === 'nodejs') { … }`: con un ritorno anticipato finisce nel bundle edge e la build fallisce |
 
+## Analisi sul sito e in Telegram privato
+
+`interpretAnalytics` riconosce le domande originali e i vocali trascritti prima di
+`beginOperations`. Il turno termina con la risposta, senza recuperare conferme interrotte,
+aprire proposte o inviare le cifre al modello. Separare le richieste miste. WhatsApp mantiene le
+letture preesistenti. Il server firma `bakeryos_surface` dal collegamento verificato e conserva
+`bakeryos_channel = whatsapp` su tutti e tre i canali per le protezioni della 088.
+
+- `analytics.stock_value` e `analytics.production_need` sono consultabili dai tre ruoli.
+  `analytics.period_result` è riservata al titolare. Il database blocca la cronologia dei costi
+  e tutte le loro modifiche anche quando in chat scrive il titolare.
+- `handlers/analytics.ts` usa gli stessi servizi della pagina. Il registro ricontrolla sessione,
+  ruolo, canale e pasticceria. Il marcatore `analyticsAudience` resta nella risposta salvata per
+  ricontrollare il ruolo alla consegna, alla riconsegna e in `web.readThread`.
+- Il collaudo locale `59-analytics` copre anche il cambio di ruolo e l’isolamento tra pasticcerie.
+
 ## Vendite: si leggono, non si dettano (ADR 015 · R2)
 
 `handlers/sales.ts` ha solo **letture** (`sales.summary`, `sales.top_products`, `sales.receipts`), per i tre
-ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sales_daily`, `sales_top_products`,
+ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `analytics_sales_days`, `analytics_products`,
 `sales_for_day`; parole e avvertenze da `modules/sales/coverage.ts`). Il periodo detto a parole lo risolve
 `sales-period.ts` (puro). Regole da non rompere:
 
@@ -135,6 +151,8 @@ ruoli, sugli stessi aggregati di Analytics (`modules/sales/analytics.ts` → `sa
   dal filtro «racconto»); «Ieri abbiamo venduto 60 brioche» resta un racconto;
 - un giorno senza dati dalla cassa **non è zero**: la risposta lo dice e non stampa «€0,00»;
 - si dice «valore degli scontrini», mai «incasso»;
+- tenere distinti pezzi, porzioni e unità di cassa. Nelle domande su una ricetta e nel riscontro POS
+  usare `getProductsByRecipeIds` per trovare anche i prodotti fuori classifica.
 - `sales.record` («Venduto 5 brioche») nel regime POS non apre una proposta: `preview` risponde `done` con ciò
   che la cassa ha già mandato. Il divieto vero è nel database (`P0272`), non qui.
 - Nel regime manuale la chat mostra il prezzo al pezzo e il totale, se disponibili. La vendita rapida, la chat

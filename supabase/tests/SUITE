@@ -64,3 +64,5 @@ recipe_creation.test.sql
 receipt_cross_channel.test.sql
 lot_reconciliation.test.sql
 production_usage.test.sql
+analytics_demand.test.sql
+analytics_costs.test.sql

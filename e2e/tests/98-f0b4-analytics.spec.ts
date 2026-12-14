@@ -6,7 +6,7 @@ import { hasHorizontalOverflow, snap } from '../helpers/audit';
 test.use({ storageState: BAKERY_STATE });
 
 const title = {
-  stock: 'Valore magazzino',
+  stock: 'Scorte a listino oggi',
   orders: 'Ordini in corso',
   spend: 'Spesa dell’ultimo mese',
 };
@@ -23,7 +23,7 @@ async function openDetails(page: Page) {
 }
 
 test('F0b-4 · riepilogo, tendenze e dettaglio consultabili', async ({ page }) => {
-  await page.goto('/analytics');
+  await page.goto('/analytics?vista=conti');
   await expect(page.getByTestId('analytics-block-come-va')).toBeVisible();
   const trends = page.getByTestId('analytics-block-tendenze');
   await expect(trends).toBeVisible();
@@ -102,7 +102,7 @@ test('F0b-4 · i cinque guasti lasciano disponibili le altre fonti', async ({ pa
   for (const fault of faults) {
     db('revoke', fault.relation);
     try {
-      await page.goto('/analytics');
+      await page.goto('/analytics?vista=conti');
       await expect(page.getByTestId('analytics-block-come-va')).toBeVisible();
       await expect(page.getByTestId('analytics-block-tendenze')).toBeVisible();
       await expect(detail(page)).toBeVisible();
@@ -138,7 +138,7 @@ test('F0b-4 · righe responsive e comandi da 44 px nei due temi', async ({ page 
     await page.emulateMedia({ colorScheme, reducedMotion: 'reduce' });
     for (const width of [360, 375, 768, 1024, 1440]) {
       await page.setViewportSize({ width, height: 900 });
-      await page.goto('/analytics');
+      await page.goto('/analytics?vista=conti');
       await expect(page.locator('html')).toHaveAttribute('data-theme', colorScheme);
       await openDetails(page);
       const layout = page.locator('.f0b-page');

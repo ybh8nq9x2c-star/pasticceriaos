@@ -17,6 +17,8 @@ interface ChannelStore {
   // eslint-disable-next-line @typescript-eslint/no-explicit-any
   client: SupabaseClient<any, any, any>;
   channel: 'whatsapp';
+  /** Superficie verificata dal server e firmata nel JWT dell'agente. */
+  surface?: 'web' | 'telegram' | 'whatsapp';
 }
 
 const storage = new AsyncLocalStorage<ChannelStore>();

@@ -14,7 +14,7 @@ import { saleAmount } from '@/modules/sales/amounts';
 import { availabilityNote, freeLabel, saleWarning, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { counterSaleDecision, getCounterPrices, readCounterAvailability, readCounterSnapshot, recordCounterSale } from '@/modules/sales/counter-service';
 import * as salesAnalytics from '@/modules/sales/analytics';
-import { formatQty } from '../language';
+import { formatQty, soldQuantity } from '../language';
 import { channelLabel, WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
 const uuid = z.string().uuid();
@@ -215,7 +215,10 @@ export const sale: WriteAction<{ lines: { recipeId: string; name: string; quanti
     // (il database la respingerebbe comunque: P0272).
     const regime = await salesAnalytics.getSalesRegime();
     if (regime.regime === 'pos') {
-      const [days, sold] = await Promise.all([salesAnalytics.getSalesDaily(ctx.today, ctx.today), salesAnalytics.getTopProducts(ctx.today, ctx.today, 50)]);
+      const [days, sold] = await Promise.all([
+        salesAnalytics.getSalesDaily(ctx.today, ctx.today),
+        salesAnalytics.getProductsByRecipeIds(ctx.today, ctx.today, payload.lines.map(l => l.recipeId)),
+      ]);
       const today = days[0];
       return {
         kind: 'done',
@@ -225,8 +228,8 @@ export const sale: WriteAction<{ lines: { recipeId: string; name: string; quanti
             ? `Oggi dalla cassa ${today.receipts === 1 ? 'è arrivato 1 scontrino' : `sono arrivati ${today.receipts} scontrini`}.`
             : 'Oggi dalla cassa non è ancora arrivato nessuno scontrino.',
           ...payload.lines.map((l) => {
-            const found = sold.find((p) => p.recipeId === l.recipeId);
-            return found ? `• ${l.name}: ${pieces(found.quantity)} negli scontrini di oggi.` : `• ${l.name}: non ancora negli scontrini di oggi.`;
+            const found = sold.filter(p => p.recipeId === l.recipeId).map(p => soldQuantity(p.quantity, p.unit));
+            return found.length ? `• ${l.name}: ${found.join(' e ')} negli scontrini di oggi.` : `• ${l.name}: non ancora negli scontrini di oggi.`;
           }),
           ...(today.pendingEvents > 0 ? [`${today.pendingEvents} ${today.pendingEvents === 1 ? 'scontrino è arrivato ma non è ancora registrato' : 'scontrini sono arrivati ma non sono ancora registrati'}: si sistemano dal sito, in Analytics.`] : []),
           'Se lo scontrino è stato battuto, compare alla prossima sincronizzazione; se non compare va recuperato dalla cassa, non riscritto qui.',

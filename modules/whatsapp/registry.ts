@@ -19,6 +19,10 @@
 import { createHash } from 'node:crypto';
 import { ZodError } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
+import { currentChannelStore } from '@/lib/supabase/channel-context';
+import { requireSession } from '@/modules/identity/service';
+import { ANALYTICS_OWNER } from './guide';
+import { periodResult, productionNeed, stockValue } from './handlers/analytics';
 import type { Action, ActionContext, PreviewResult, ReadAction, ReadAnswer, Receipt, WriteAction } from './contract';
 import { reasonOf } from './errors';
 import { preparations, makePreparation } from './handlers/preparations';
@@ -44,6 +48,7 @@ import { ovenCheckRead, ovenSave } from './handlers/oven';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
+  periodResult, productionNeed, stockValue,
   production.planView, production.requirements, production.planSet, production.planMove, production.quickProduce, production.planComplete, production.applyTemplate,
   // «Ne sono uscite 54 invece di 60»: la sfornata del piano di oggi riconosciuta dai pezzi previsti (stesso servizio).
   production.outputActual, preparations, makePreparation, allergens,
@@ -115,6 +120,7 @@ function parse<P>(action: Action, payload: unknown): P {
 
 function assertRole(action: Action, role: string): void {
   if (!(action.roles as readonly string[]).includes(role)) {
+    if (action.id === periodResult.id) throw new ActionRefused(ANALYTICS_OWNER, 'role');
     throw new ActionRefused(role === 'viewer'
       ? 'Il tuo profilo è in sola lettura: posso risponderti, ma questa operazione non la registro.'
       : 'Con il tuo profilo questa operazione non si può fare.', 'role');
@@ -145,8 +151,21 @@ export async function readAnswer(actionId: string, payload: unknown, role: strin
   const action = getAction(actionId);
   if (action.kind !== 'read') throw new ActionRefused('Questa operazione richiede una conferma.', 'unknown_action');
   assertRole(action, role);
-  const out = await (action as ReadAction<unknown>).answer(parse(action, payload), ctx);
+  const parsed = parse(action, payload);
+  const analytics = action.id.startsWith('analytics.');
+  if (analytics) {
+    if ((ctx.channel !== 'web' && ctx.channel !== 'telegram') || currentChannelStore()?.surface !== ctx.channel) {
+      throw new ActionRefused('Consulta Analisi dal sito o dalla chat Telegram collegata.', 'channel_rule');
+    }
+    // Rilettura con la sessione realmente firmata, anche se il ruolo è cambiato durante il messaggio.
+    const who = await requireSession();
+    if (who.userId !== ctx.userId || who.organizationId !== ctx.organizationId || who.role !== role) {
+      throw new ActionRefused('L’accesso è cambiato. Ripeti la domanda.', 'role');
+    }
+  }
+  const out = await (action as ReadAction<unknown>).answer(parsed, ctx);
   if (Array.isArray(out)) return { lines: out, offers: [] };
+  if (analytics) return { lines: out.lines, offers: [] };
   // Un'offerta porta solo a un'azione del registro: un id sconosciuto non diventa un pulsante.
   return { lines: out.lines, offers: out.offers.filter((o) => ACTIONS.has(o.actionId)), ...(out.ask ? { ask: out.ask } : {}) };
 }

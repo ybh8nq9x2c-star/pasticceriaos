@@ -19,12 +19,13 @@ import { PosStatusCard } from '@/components/sales/PosStatusCard';
 import { SalesTabs } from '@/components/sales/SalesTabs';
 import { formatCurrency } from '@/lib/utils';
 import type { PosHealth } from '@/modules/pos/service';
+import type { DemandAnalytics } from '@/modules/sales/demand';
 import type { DaySale, TopProduct } from '@/modules/sales/analytics';
 import {
   COVERAGE_LABEL, coverageDetail, isUnknown,
   type DayCoverage, type PeriodComparison, type SalesDay, type SalesPeriodSummary, type SalesRegime,
 } from '@/modules/sales/coverage';
-import { PERIOD_CHOICES, periodQuery, type AnalyticsPeriod } from '@/modules/sales/period';
+import { periodQuery, type AnalyticsPeriod } from '@/modules/sales/period';
 
 export const RECEIPTS_PER_PAGE = 50;
 
@@ -57,7 +58,7 @@ function Metric({ label, value, note, testId }: { label: string; value: string; 
   return (
     <div className="min-w-0 space-y-1" data-testid={testId}>
       <dt className="break-words text-xs font-semibold text-ink-muted">{label}</dt>
-      <dd className="break-all font-mono text-3xl font-semibold text-ink tnum">{value}</dd>
+      <dd className={'break-words font-mono font-semibold text-ink tnum '+(testId==='sales-total-units'?'text-lg':'text-3xl')}>{value}</dd>
       {note && <dd className="break-words text-xs text-ink-muted">{note}</dd>}
     </div>
   );
@@ -65,11 +66,13 @@ function Metric({ label, value, note, testId }: { label: string; value: string; 
 
 export interface SalesSectionProps {
   period: AnalyticsPeriod;
-  today: string;
   days: SalesDay[];
   summary: SalesPeriodSummary;
   comparison: PeriodComparison | null;
   top: TopProduct[] | null;
+  history: DemandAnalytics | null;
+  target: string;
+  units: {unit:string;quantity:number}[]|null;
   regime: { regime: SalesRegime; since: string | null; posVerified: boolean } | null;
   health: PosHealth | null;
   canWrite: boolean;
@@ -77,15 +80,25 @@ export interface SalesSectionProps {
   detail: { day: SalesDay; sales: DaySale[] | null; page: number } | null;
 }
 
-export function SalesSection({ period, today, days, summary, comparison, top, regime, health, canWrite, detail }: SalesSectionProps) {
+export function SalesSection({ period, days, summary, comparison, top, units, target, history, regime, health, canWrite, detail }: SalesSectionProps) {
   const max = Math.max(0, ...days.filter((d) => !isUnknown(d)).map((d) => d.netAmount));
   const present = [...new Set(days.map((d) => d.coverage))];
   const isPos = regime?.regime === 'pos';
   const unknownDays = days.filter(isUnknown).length;
   // Con tutti i giorni senza dati un totale «€0,00» sarebbe una bugia: non si mostra.
   const allUnknown = days.length > 0 && unknownDays === days.length;
-  const pending = days.reduce((n, d) => n + d.pendingEvents, 0);
+  const pending = days.reduce((n, d) => n + d.pendingEvents + (d.pendingReturns ?? 0), 0);
   const dense = days.length > 14;
+  const byRecipe = new Map(history?.rows.map(r=>[r.recipeId,r]));
+  function averageLine(product:TopProduct) {
+    if (!product.recipeId || product.unit!=='pz') return null;
+    const r = byRecipe.get(product.recipeId);
+    if(!r) return <span className="block text-xs text-ink-muted">Storico non disponibile</span>;
+    return <span className="block text-xs text-ink-muted">
+      {r.weighted === null ? 'Storico insufficiente' : 'Media ponderata · '+formatQuantity(r.weighted)+' pz'}
+      {' · '}{r.validDays} giorni validi
+    </span>;
+  }
 
   return (
     <section id="vendite" data-testid="analytics-block-vendite" aria-labelledby="analytics-sales" className="scroll-mt-20 space-y-4">
@@ -100,36 +113,6 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
 
       <SalesTabs active="overview" />
 
-      {/* Periodo: scorciatoie + date scelte a mano. Tutto nell'indirizzo, quindi condivisibile. */}
-      <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4">
-        <nav aria-label="Periodo delle vendite" className="flex flex-wrap gap-2">
-          {PERIOD_CHOICES.map((c) => (
-            <Link key={c.key} href={`/analytics${c.key === '30g' ? '' : `?periodo=${c.key}`}#vendite`} data-testid={`sales-period-${c.key}`}
-              aria-current={period.key === c.key ? 'true' : undefined}
-              className={`inline-flex min-h-[44px] items-center whitespace-nowrap rounded-full border px-4 text-sm ${period.key === c.key
-                ? 'border-primary-soft bg-primary-light font-bold text-ink' : 'border-border font-semibold text-ink-muted hover:bg-surface-offset hover:text-ink'}`}>
-              {c.label}
-            </Link>
-          ))}
-        </nav>
-        <form action="/analytics#vendite" method="get" className="flex flex-wrap items-end gap-3" data-testid="sales-period-form">
-          <label className="text-xs font-semibold text-ink-muted">Dal
-            <input type="date" name="dal" defaultValue={period.from} max={today} required
-              className="mt-1 block min-h-[44px] rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
-          </label>
-          <label className="text-xs font-semibold text-ink-muted">Al
-            <input type="date" name="al" defaultValue={period.to} max={today} required
-              className="mt-1 block min-h-[44px] rounded-lg border border-border bg-bg px-3 text-sm text-ink" />
-          </label>
-          <button type="submit" className="min-h-[44px] rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:border-[color:var(--color-primary-soft)]">
-            Mostra
-          </button>
-        </form>
-        <p className="text-xs text-ink-muted" data-testid="sales-period-label">
-          {period.label}: dal {shortDay(period.from)} al {shortDay(period.to)} · giorni di calendario italiani
-        </p>
-      </div>
-
       {/* Totali del periodo, sempre insieme alle loro avvertenze. */}
       <dl className="grid grid-cols-1 gap-4 rounded-xl border border-border bg-surface-2 p-4 sm:grid-cols-3">
         <Metric testId="sales-total-amount" label="Valore degli scontrini, al netto degli annulli"
@@ -138,8 +121,8 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
             : summary.reversedReceipts > 0 ? `${euro(summary.grossAmount)} lordi − ${euro(summary.reversedAmount)} annullati` : 'Nessun annullo nel periodo'} />
         <Metric testId="sales-total-receipts" label="Scontrini" value={allUnknown ? '—' : formatQuantity(summary.receipts)}
           note={summary.reversedReceipts > 0 ? `di cui ${formatQuantity(summary.reversedReceipts)} annullati` : undefined} />
-        <Metric testId="sales-total-units" label="Pezzi venduti" value={allUnknown ? '—' : formatQuantity(summary.units)}
-          note="Pezzi o porzioni delle righe, annulli esclusi" />
+        <Metric testId="sales-total-units" label="Quantità vendute" value={allUnknown || !units?.length ? '—' : units.map(u=>formatQuantity(u.quantity)+' '+u.unit).join(' · ')}
+          note="Annulli esclusi. Le unità diverse restano separate."  />
       </dl>
       <p className="text-xs text-ink-muted">
         È il valore degli scontrini, non l’incasso: i pagamenti non sono fra i dati ricevuti dalla cassa.
@@ -219,14 +202,14 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
           </summary>
           <div className="overflow-x-auto border-t border-divider">
             <table data-testid="sales-days-table" className="w-full min-w-[36rem] text-sm">
-              <caption className="sr-only">Vendite per giorno, {period.label.toLowerCase()}: scontrini, annulli, valore al netto degli annulli, pezzi e copertura</caption>
+              <caption className="sr-only">Vendite per giorno, {period.label.toLowerCase()}: scontrini, annulli, valore al netto degli annulli, unità e copertura</caption>
               <thead className="bg-surface-offset text-left text-xs text-ink-muted">
                 <tr>
                   <th scope="col" className="px-3 py-2 font-medium">Giorno</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Scontrini</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Annullati</th>
                   <th scope="col" className="px-3 py-2 text-right font-medium">Valore netto</th>
-                  <th scope="col" className="px-3 py-2 text-right font-medium">Pezzi</th>
+                  <th scope="col" className="px-3 py-2 text-right font-medium">Unità collegate / di cassa</th>
                   <th scope="col" className="px-3 py-2 font-medium">Copertura</th>
                 </tr>
               </thead>
@@ -244,7 +227,7 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
                       <td className="px-3 text-right font-mono tnum">{unknown ? '—' : formatQuantity(d.receipts)}</td>
                       <td className="px-3 text-right font-mono tnum">{unknown ? '—' : formatQuantity(d.reversedReceipts)}</td>
                       <td className="px-3 text-right font-mono tnum" data-testid="sales-day-amount">{unknown ? 'non noto' : euro(d.netAmount)}</td>
-                      <td className="px-3 text-right font-mono tnum">{unknown ? '—' : formatQuantity(d.unitsLinked + d.unitsUnlinked)}</td>
+                      <td className="px-3 text-right font-mono tnum">{unknown ? '—' : formatQuantity(d.unitsLinked) + ' / ' + formatQuantity(d.unitsUnlinked)}</td>
                       <td className="px-3"><Badge variant={COVERAGE_MARK[d.coverage].badge} size="sm">{COVERAGE_LABEL[d.coverage]}</Badge></td>
                     </tr>
                   );
@@ -259,24 +242,29 @@ export function SalesSection({ period, today, days, summary, comparison, top, re
 
       {/* Prodotti più venduti: quantità, non importi (il prezzo di cassa non è per porzione). */}
       <div className="space-y-2 rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid="sales-top-products">
-        <h3 className="text-base font-semibold text-ink">Prodotti più venduti</h3>
-        <p className="text-xs text-ink-muted">Per quantità (pezzi o porzioni) nel periodo, annulli esclusi.</p>
+        <div className="flex flex-wrap items-center justify-between gap-x-3">
+          <h3 className="text-base font-semibold text-ink">Prodotti più venduti</h3>
+          <Link className={linkClass} href={'/analytics?vista=produzione&ordine=ponderata&dal='+period.from+'&al='+period.to+'&produci='+target}>Confronta le medie ponderate</Link>
+        </div>
+        <p className="text-xs text-ink-muted">Quantità per unità di vendita, esclusi gli annulli. Confronta solo righe con la stessa unità.</p>
+        <p className="text-xs text-ink-muted">La media riguarda le vendite al banco, esclusi i ritiri, nei giorni confrontabili con {longDay(target)}.</p>
         {top === null ? <p className="text-sm text-warning-strong">Non posso dire quali prodotti si vendono di più.</p>
           : top.length === 0 ? <p className="text-sm text-ink-muted">Nessuna riga di vendita negli scontrini del periodo.</p>
             : (
               <ol className="divide-y divide-divider">
                 {top.map((p, i) => (
-                  <li key={`${p.recipeId ?? 'x'}-${p.productName}`} className="grid min-h-[44px] grid-cols-[2rem_minmax(0,1fr)_auto] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
+                  <li key={`${p.recipeId ?? 'x'}-${p.productName}-${p.unit}`} className="grid min-h-[44px] grid-cols-[1.4rem_minmax(0,1fr)_minmax(0,35%)] items-center gap-x-3 py-2 bigtext:grid-cols-[2rem_minmax(0,1fr)]" data-testid="sales-top-row">
                     <span className="font-mono text-xs text-ink-muted tnum">{i + 1}</span>
                     <span className="min-w-0 break-words text-sm">
                       {p.recipeId
                         ? <Link href={`/recipes/${p.recipeId}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">{p.productName}</Link>
                         : <span className="font-semibold text-ink">{p.productName}</span>}
+                      {averageLine(p)}
                       {!p.linked && <span className="block text-xs text-warning-strong">Non collegato a una ricetta: il banco non è stato scalato</span>}
                     </span>
                     {/* col testo molto grande la quantità va sotto il nome, che altrimenti finisce schiacciato sotto di lei */}
                     <span className="text-right text-xs text-ink-muted bigtext:col-start-2 bigtext:text-left">
-                      <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} pz</strong>
+                      <strong className="block font-mono text-sm text-ink tnum">{formatQuantity(p.quantity)} {p.unit}</strong>
                       in {receiptsLabel(p.receipts)}
                     </span>
                   </li>
@@ -307,7 +295,7 @@ function DayDetail({ period, detail }: { period: AnalyticsPeriod; detail: NonNul
       className="scroll-mt-20 space-y-3 rounded-xl border border-primary-soft bg-surface-2 p-4 sm:p-5">
       <div className="flex flex-wrap items-baseline justify-between gap-x-4 gap-y-1">
         <h3 id="sales-day-title" className="text-base font-semibold capitalize text-ink">{longDay(d.day)}</h3>
-        <Link href={`/analytics${periodQuery(period)}#vendite`} scroll={false} className={linkClass}>Chiudi il giorno</Link>
+        <Link href={`/analytics${periodQuery(period)}${period.key === '30g' ? '?' : '&'}vista=conti#vendite`} scroll={false} className={linkClass}>Chiudi il giorno</Link>
       </div>
       <p data-testid="sales-day-coverage" className="text-sm text-ink">
         <Badge variant={COVERAGE_MARK[d.coverage].badge} size="sm">{COVERAGE_LABEL[d.coverage]}</Badge>{' '}

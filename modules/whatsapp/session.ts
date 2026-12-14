@@ -17,6 +17,7 @@ import { createHmac } from 'node:crypto';
 import { createClient as createSupabaseClient, type SupabaseClient } from '@supabase/supabase-js';
 import { AuthError } from '@/lib/errors';
 import { runWithChannelClient } from '@/lib/supabase/channel-context';
+import type { LinkChannel } from './repository';
 
 const TTL_SECONDS = 600;
 
@@ -27,14 +28,16 @@ export function isChannelSessionConfigured(): boolean {
 }
 
 /** JWT HS256 firmato col segreto del progetto: vale solo lato server, 10 minuti. */
-export function mintChannelJwt(userId: string, now: Date = new Date()): string {
+export function mintChannelJwt(userId: string, now: Date = new Date(), surface: LinkChannel = 'whatsapp'): string {
   const secret = process.env.SUPABASE_JWT_SECRET;
   if (!secret) throw new AuthError('Canale WhatsApp non configurato (SUPABASE_JWT_SECRET).');
   const iat = Math.floor(now.getTime() / 1000);
   const header = b64url(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
   const payload = b64url(JSON.stringify({
     aud: 'authenticated', role: 'authenticated', sub: userId,
-    iat, exp: iat + TTL_SECONDS, bakeryos_channel: 'whatsapp',
+    // Il claim storico attiva le protezioni della 088 per tutti gli agenti.
+    // La superficie distinta viene soltanto dal collegamento verificato.
+    iat, exp: iat + TTL_SECONDS, bakeryos_channel: 'whatsapp', bakeryos_surface: surface,
   }));
   const signature = createHmac('sha256', secret).update(`${header}.${payload}`).digest('base64url');
   return `${header}.${payload}.${signature}`;
@@ -43,13 +46,14 @@ export function mintChannelJwt(userId: string, now: Date = new Date()): string {
 export interface ChannelIdentity {
   userId: string;
   email: string | null;
+  surface?: LinkChannel;
 }
 
 function ownerClient(identity: ChannelIdentity): SupabaseClient {
   const url = process.env.NEXT_PUBLIC_SUPABASE_URL;
   const anon = process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY;
   if (!url || !anon) throw new AuthError('Supabase non configurato.');
-  const token = mintChannelJwt(identity.userId);
+  const token = mintChannelJwt(identity.userId, new Date(), identity.surface);
   const client = createSupabaseClient(url, anon, {
     auth: { persistSession: false, autoRefreshToken: false, detectSessionInUrl: false },
     global: { headers: { Authorization: `Bearer ${token}` } },
@@ -66,7 +70,7 @@ function ownerClient(identity: ChannelIdentity): SupabaseClient {
  * utente, quindi RLS, `assert_org_writer` e i ruoli valgono per lei, mai per il titolare.
  */
 export function runAsMember<T>(identity: ChannelIdentity, fn: () => Promise<T>): Promise<T> {
-  return runWithChannelClient({ client: ownerClient(identity), channel: 'whatsapp' }, fn);
+  return runWithChannelClient({ client: ownerClient(identity), channel: 'whatsapp', surface: identity.surface ?? 'whatsapp' }, fn);
 }
 /** Nome storico (il canale era riservato al titolare): stesso comportamento. */
 export const runAsOwner = runAsMember;

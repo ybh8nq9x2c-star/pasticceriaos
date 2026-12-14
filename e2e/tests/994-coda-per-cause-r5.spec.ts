@@ -236,7 +236,7 @@ test('C4 · una correzione, una voce in meno: scartato il lotto scaduto, la caus
 
 test('C5 · grafico delle vendite con tabella equivalente, anche a 768 px', async ({ browser }) => {
   const page = await ownerPage(browser, { width: 768, height: 1024 });
-  await page.goto('/analytics');
+  await page.goto('/analytics?vista=conti');
   const disclosure = page.getByTestId('sales-days-disclosure');
   await expect(disclosure).toBeVisible({ timeout: 30_000 });
   const table = page.getByTestId('sales-days-table');

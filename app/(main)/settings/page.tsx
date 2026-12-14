@@ -88,6 +88,10 @@ export default async function SettingsPage() {
         <Row label="ID organizzazione" value={session.organizationId.slice(0, 8) + '…'} />
       </SectionCard>
 
+      {session.role === 'owner' && <SectionCard title="Gestione economica">
+        <Link href="/settings/costi" className="inline-flex min-h-11 items-center font-semibold link">Costi mensili</Link>
+      </SectionCard>}
+
       {/* Dati fiscali (profilo P.IVA introdotto in onboarding, completabile qui) */}
       <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
         <div className="px-6 py-4 border-b border-divider bg-bg">

@@ -10,13 +10,15 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(73);
+    expect(ACTIONS.size).toBe(76);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
       // ADR 015: la matrice è esplicita. Consultazioni a chi fa parte dell'organizzazione,
       // scritture a chi può scrivere anche dal sito; il viewer non scrive mai.
-      expect(action.roles, action.id).toEqual(action.kind === 'read' ? ['owner', 'baker', 'viewer'] : ['owner', 'baker']);
+      expect(action.roles, action.id).toEqual(id === 'analytics.period_result' ? ['owner']
+        : action.kind === 'read' ? ['owner', 'baker', 'viewer'] : ['owner', 'baker']);
+      if (id.startsWith('analytics.')) expect(action.kind).toBe('read');
       expect(action.effects.length, id).toBeGreaterThan(15);
       expect(action.service, id).toMatch(/^[a-zA-Z-]+\.[a-zA-Z]+/);
       expect(typeof action.schema.parse, id).toBe('function');
@@ -27,6 +29,7 @@ describe('registro delle azioni WhatsApp', () => {
 
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
+      'analytics.period_result', 'analytics.production_need', 'analytics.stock_value',
       'bookings.assign_recipe', 'bookings.balance', 'bookings.coverage', 'bookings.create', 'bookings.payment', 'bookings.plan', 'bookings.query', 'bookings.reschedule', 'bookings.set_status',
       'catalog.add_from_document', 'catalog.ingredient_info',
       'costs.recipe_change', 'costs.recipe_margin',

@@ -160,3 +160,5 @@
 130_fractional_production.sql
 131_pickup_stock_and_doses.sql
 132_movement_receipt_line.sql
+134_analytics_demand.sql
+135_analytics_costs.sql

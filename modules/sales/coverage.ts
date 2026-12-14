@@ -32,6 +32,8 @@ export interface SalesDay {
   unitsUnlinked: number;
   /** Scontrini arrivati dalla cassa ma non diventati una vendita. */
   pendingEvents: number;
+  pendingReturns?: number;
+  missingClosures?: number;
   closureReceipts: number | null;
   closureAmount: number | null;
   /** Scontrini che la chiusura dichiara e che non sono arrivati. null = nessuna chiusura. */
@@ -57,6 +59,8 @@ export function coverageDetail(d: SalesDay): string {
       const why: string[] = [];
       if (d.pendingEvents > 0) why.push(`${d.pendingEvents} ${d.pendingEvents === 1 ? 'scontrino ricevuto ma non registrato' : 'scontrini ricevuti ma non registrati'}`);
       if (d.missingReceipts !== null && d.missingReceipts > 0) why.push(`la cassa ne dichiara ${d.missingReceipts} in più di quelli ricevuti`);
+      if (d.pendingReturns) why.push(`${d.pendingReturns} resi o scontrini contestati da verificare`);
+      if (d.missingClosures) why.push(`${d.missingClosures} chiusure mancanti o discordanti per punto vendita`);
       if (why.length === 0 && d.closureReceipts !== null) why.push('il totale della chiusura della cassa non coincide con gli scontrini ricevuti');
       return `Dato parziale: ${why.join('; ')}.`;
     }
@@ -68,7 +72,7 @@ export function coverageDetail(d: SalesDay): string {
 }
 
 /** Un giorno il cui valore può essere letto come definitivo. */
-export const isReliable = (d: SalesDay) => d.coverage === 'complete' || d.coverage === 'manual';
+export const isReliable = (d: SalesDay) => d.coverage === 'complete' && d.amountMissing === 0 && !d.pendingReturns && !d.missingClosures;
 /** Un giorno che NON va letto come zero anche se non ha scontrini. */
 export const isUnknown = (d: SalesDay) => d.coverage === 'no_data' || (d.coverage === 'incomplete' && d.receipts === 0);
 
@@ -101,8 +105,16 @@ export function summarizePeriod(days: readonly SalesDay[]): SalesPeriodSummary {
     units += d.unitsLinked + d.unitsUnlinked;
   }
   const caveats: string[] = [];
+  const returns = days.reduce((sum, d) => sum + (d.pendingReturns ?? 0), 0);
+  const closures = days.reduce((sum, d) => sum + (d.missingClosures ?? 0), 0);
+  if (returns) caveats.push(`Resi o scontrini contestati da verificare (${returns})`);
+  if (closures) caveats.push(`Chiusure mancanti o discordanti per punto vendita (${closures})`);
+  if (byCoverage.manual) caveats.push(`${plural(byCoverage.manual, 'giorno con registrazione manuale', 'giorni con registrazione manuale')}, senza riscontro della cassa`);
   if (byCoverage.no_data > 0) caveats.push(`${plural(byCoverage.no_data, 'giorno', 'giorni')} senza dati dalla cassa: non ${byCoverage.no_data === 1 ? 'è contato' : 'sono contati'} come zero`);
-  if (byCoverage.incomplete > 0) caveats.push(`${plural(byCoverage.incomplete, 'giorno incompleto', 'giorni incompleti')} (scontrini mancanti o non registrati)`);
+  if (byCoverage.incomplete > 0) {
+    const count = plural(byCoverage.incomplete, 'giorno incompleto', 'giorni incompleti');
+    caveats.push(returns || closures ? count : `${count} (scontrini mancanti o non registrati)`);
+  }
   if (byCoverage.unverified > 0) caveats.push(`${plural(byCoverage.unverified, 'giorno non verificato', 'giorni non verificati')} con la chiusura della cassa`);
   if (byCoverage.open > 0) caveats.push('la giornata di oggi è ancora in corso');
   if (missing > 0) caveats.push(`${plural(missing, 'scontrino', 'scontrini')} senza importo: non ${missing === 1 ? 'è compreso' : 'sono compresi'} nel totale`);
@@ -131,9 +143,9 @@ export interface PeriodComparison {
 }
 
 export function comparePeriods(current: SalesPeriodSummary, previous: SalesPeriodSummary): PeriodComparison {
-  const weak = (s: SalesPeriodSummary) => s.byCoverage.no_data + s.byCoverage.incomplete;
-  if (weak(current) > 0 || weak(previous) > 0) {
-    return { deltaAmount: null, deltaPercent: null, note: 'Confronto non calcolato: almeno uno dei due periodi ha giorni senza dati o incompleti.' };
+  const weak = (s: SalesPeriodSummary) => !s.days || s.byCoverage.complete !== s.days || s.amountMissing > 0;
+  if (current.days !== previous.days || weak(current) || weak(previous)) {
+    return { deltaAmount: null, deltaPercent: null, note: 'Confronto non calcolato. Servono periodi di pari durata con chiusure verificate e importi completi.' };
   }
   const delta = round2(current.netAmount - previous.netAmount);
   return {

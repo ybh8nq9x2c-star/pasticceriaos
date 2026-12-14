@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 132_movement_receipt_line.sql
+// Ultima migration della catena al momento della generazione: 135_analytics_costs.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -103,6 +103,26 @@ isOneToOne: true
 isOneToOne: true
       referencedRelation: "v_recipe_costs"
       referencedColumns: ["recipe_id"]
+    }
+                  ]
+                },"analytics_cost_basis": {
+                  Row: {
+                    "cost": number | null,"organization_id": string,"origin": string,"origin_id": string,"recipe_id": string | null,"regime": string | null
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "cost"?: number | null,"organization_id": string,"origin": string,"origin_id": string,"recipe_id"?: string | null,"regime"?: string | null
+                  }
+                  Update: {
+                    "cost"?: number | null,"organization_id"?: string,"origin"?: string,"origin_id"?: string,"recipe_id"?: string | null,"regime"?: string | null
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "analytics_cost_basis_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
     }
                   ]
                 },"audit_logs": {
@@ -441,6 +461,38 @@ isOneToOne: false
       referencedColumns: ["production_plan_id"]
     }
                   ]
+                },"demand_observations": {
+                  Row: {
+                    "business_day": string,"gaps": NonNullable<Json>,"id": number,"organization_id": string,"recipe_id": string,"recorded_at": string,"recorded_by": string | null,"request_key": string,"state": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "business_day": string,"gaps": NonNullable<Json>,"id"?: never,"organization_id": string,"recipe_id": string,"recorded_at"?: string,"recorded_by"?: string | null,"request_key": string,"state": string
+                  }
+                  Update: {
+                    "business_day"?: string,"gaps"?: NonNullable<Json>,"id"?: never,"organization_id"?: string,"recipe_id"?: string,"recorded_at"?: string,"recorded_by"?: string | null,"request_key"?: string,"state"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "demand_observations_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "demand_observations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "recipes"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "demand_observations_recipe_id_fkey"
+      columns: ["recipe_id"]
+isOneToOne: false
+      referencedRelation: "v_recipe_costs"
+      referencedColumns: ["recipe_id"]
+    }
+                  ]
                 },"document_anomalies": {
                   Row: {
                     "actual_value": string | null,"anomaly_type": string,"created_at": string,"description": string,"document_id": string,"expected_value": string | null,"id": string,"resolved": boolean,"resolved_at": string | null,"resolved_by": string | null
@@ -546,6 +598,26 @@ isOneToOne: false
       columns: ["document_id"]
 isOneToOne: false
       referencedRelation: "v_documents_attention"
+      referencedColumns: ["id"]
+    }
+                  ]
+                },"expense_months": {
+                  Row: {
+                    "amounts": NonNullable<Json>,"created_at": string,"created_by": string,"estimated": boolean,"month": string,"organization_id": string,"regime": string | null,"revision": number
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "amounts": NonNullable<Json>,"created_at"?: string,"created_by": string,"estimated": boolean,"month": string,"organization_id": string,"regime"?: string | null,"revision": number
+                  }
+                  Update: {
+                    "amounts"?: NonNullable<Json>,"created_at"?: string,"created_by"?: string,"estimated"?: boolean,"month"?: string,"organization_id"?: string,"regime"?: string | null,"revision"?: number
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "expense_months_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
       referencedColumns: ["id"]
     }
                   ]
@@ -1915,14 +1987,14 @@ isOneToOne: false
                   ]
                 },"sale_lines": {
                   Row: {
-                    "absorbed_by_count_id": string | null,"exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"line_amount": number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null,"vat_rate": number | null,"vat_source": string | null
+                    "absorbed_by_count_id": string | null,"analytics_factor": number | null,"analytics_linked_at": string | null,"analytics_unit": string | null,"exception": string | null,"external_line_id": string | null,"external_product_ref": string,"id": string,"line_amount": number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id": string | null,"sale_id": string,"sort_order": number,"status": Database["public"]['Enums']["sale_line_status"],"unit_price": number | null,"vat_rate": number | null,"vat_source": string | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "absorbed_by_count_id"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"line_amount"?: number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
+                    "absorbed_by_count_id"?: string | null,"analytics_factor"?: number | null,"analytics_linked_at"?: string | null,"analytics_unit"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref": string,"id"?: string,"line_amount"?: number | null,"organization_id": string,"product_name_snapshot": string,"quantity": number,"recipe_id"?: string | null,"sale_id": string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Update: {
-                    "absorbed_by_count_id"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"line_amount"?: number | null,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
+                    "absorbed_by_count_id"?: string | null,"analytics_factor"?: number | null,"analytics_linked_at"?: string | null,"analytics_unit"?: string | null,"exception"?: string | null,"external_line_id"?: string | null,"external_product_ref"?: string,"id"?: string,"line_amount"?: number | null,"organization_id"?: string,"product_name_snapshot"?: string,"quantity"?: number,"recipe_id"?: string | null,"sale_id"?: string,"sort_order"?: number,"status"?: Database["public"]['Enums']["sale_line_status"],"unit_price"?: number | null,"vat_rate"?: number | null,"vat_source"?: string | null
                   }
                   Relationships: [
                     {
@@ -2895,6 +2967,22 @@ isOneToOne: false
 "allocate_stock_exit":
 { Args: { "p_batch_id": string,"p_ingredient": string,"p_movement": string,"p_org": string,"p_qty": number,"p_require_lot": boolean,"p_unit": Database["public"]['Enums']["unit_of_measure"] }; Returns: Json
                            },
+"analytics_demand":
+{ Args: { "p_from": string,"p_target": string,"p_to": string }; Returns: Json
+                           },
+"analytics_period":
+{ Args: { "p_from": string,"p_to": string }; Returns: Json
+                           },
+"analytics_products":
+{ Args: { "p_from": string,"p_ids": (string)[],"p_limit": number,"p_to": string }; Returns: {
+              "linked": boolean,"product_name": string,"quantity": number,"receipts": number,"recipe_id": string,"unit": string
+            }[]
+                           },
+"analytics_sales_days":
+{ Args: { "p_from": string,"p_to": string }; Returns: {
+              "day": string,"known_at": string,"missing_closures": number,"pending_returns": number,"summary": Json
+            }[]
+                           },
 "append_plan_report":
 { Args: { "addition": Json,"previous": Json }; Returns: Json
                            },
@@ -3008,6 +3096,14 @@ isOneToOne: false
                            },
 "effective_vat_regime":
 { Args: { "p_legal_form": string,"p_regime": string }; Returns: string
+                           },
+"expense_history":
+{ Args: { "p_month": string }; Returns: {
+              "amounts": Json,"created_at": string,"estimated": boolean,"regime": string,"revision": number
+            }[]
+                           },
+"expense_owner":
+{ Args: { "p_aggregate": boolean }; Returns: string
                            },
 "find_delivery_note_receipt":
 { Args: { "p_date": string,"p_number": string,"p_supplier_id": string }; Returns: string
@@ -3146,6 +3242,9 @@ isOneToOne: false
 "record_customer_payment":
 { Args: { "p_amount": number,"p_expected_paid": number,"p_kind": string,"p_order_id": string,"p_request_key": string }; Returns: Json
                            },
+"record_demand_observation":
+{ Args: { "p_day": string,"p_gaps": Json,"p_key": string,"p_recipes": (string)[],"p_state": string }; Returns: number
+                           },
 "record_finished_goods_waste":
 { Args: { "p_notes"?: string,"p_quantity": number,"p_recipe_id": string,"p_request_key"?: string }; Returns: string
                            },
@@ -3251,6 +3350,9 @@ isOneToOne: false
                            },
 "save_customer_quote":
 { Args: { "p_id": string,"p_input": Json,"p_request_key": string,"p_revision": number }; Returns: Json
+                           },
+"save_expense_month":
+{ Args: { "p_amounts": Json,"p_estimated": boolean,"p_month": string,"p_regime": string,"p_revision": number }; Returns: number
                            },
 "save_oven_profile":
 { Args: { "p_recipe_id": string,"p_values": Json }; Returns: Json

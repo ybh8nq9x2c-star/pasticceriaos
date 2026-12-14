@@ -65,6 +65,7 @@ export interface TextContext {
 
 /** Nome breve delle consultazioni, per il contesto (l'id del registro resta il riferimento). */
 const READ_LABELS: Record<string, string> = {
+  'analytics.stock_value': 'valore delle scorte', 'analytics.production_need': 'domanda prevista',
   'inventory.stock': 'giacenza', 'inventory.low_stock': 'sotto scorta', 'inventory.expiring': 'in scadenza', 'inventory.movements': 'movimenti di magazzino',
   'production.allergens': 'allergeni e lotti', 'production.preparations': 'semilavorati disponibili',
   'production.plan_view': 'piano di produzione', 'production.requirements': 'fabbisogno del piano', 'production.coverage': 'copertura delle ricette',

@@ -94,11 +94,11 @@ describe('ricette: scheda, elenco, margine', () => {
     expect(run('cornetti alla crema', { actionId: 'costs.recipe_margin', payload: {}, asked: true })).toEqual([read('costs.recipe_margin', { recipeId: 'r-cornetti-crema' })]);
   });
 
-  it('«quanto abbiamo guadagnato oggi?»: il valore delle vendite, e la dichiarazione che l\'utile non è calcolato', () => {
+  it('fuori dal turno Analisi legge le vendite e rimanda al conto riservato al titolare', () => {
     const out = run('quanto abbiamo guadagnato oggi?');
     expect(out[0]).toEqual(read('sales.summary', { from: TODAY, to: TODAY, label: 'oggi' }));
     expect(out[1]).toMatchObject({ type: 'unknown', explained: true });
-    expect(out[1].type === 'unknown' && out[1].said).toMatch(/non il guadagno/u);
+    expect(out[1].type === 'unknown' && out[1].said).toMatch(/titolare può consultare il risultato del periodo/u);
   });
 });
 

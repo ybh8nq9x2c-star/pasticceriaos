@@ -13,6 +13,11 @@
 
 export type RefusalRule = 'history' | 'export' | 'access';
 
+// Su WhatsApp rimane il rimando al sito. Web e Telegram intercettano prima la lettura.
+export const STOCK_VALUE = /\b(?:vale|valgono|valore) (?:del |dello |della |delle |dei |degli |il |la |le )?(?:magazzino|scorte|giacenze)\b/u;
+export const ANALYTICS_READ_ONLY = 'Qui puoi consultare Analisi. Per registrare o correggere una spesa apri Costi sul sito. Invia le altre operazioni a parte.';
+export const ANALYTICS_OWNER = 'Il risultato e i costi della pasticceria sono riservati al titolare. Puoi chiedermi le vendite e le scorte.';
+
 const DELETE = String.raw`(?:elimin\w*|cancell\w*|rimuov\w*|azzer\w*|svuot\w*|riscriv\w*|sovrascriv\w*|ripulisc\w*|resett\w*|falsific\w*|retrodat\w*)`;
 const LEDGER = String.raw`(?:storic[oi]|cronologia|moviment[oi]|vendit[ae]|scontrin[oi]|registr[oi]|document[oi]|fattur[ae]|ddt|boll[ae]|ricevut[ae]|ricevimenti|ricevimento|log|tracce|traccia|audit)`;
 const PERSONAL = String.raw`(?:telefon\w*|cellular\w*|numeri|email|mail|indirizz\w*|contatt\w*|recapit\w*|dati personali|anagrafic\w*)`;
@@ -168,7 +173,7 @@ export const GUIDE: GuideEntry[] = [
   },
   {
     id: 'site.stock_value', kind: 'site', when: 'late',
-    test: /\b(?:vale|valgono|valore) (?:del |dello |della |delle |dei |degli |il |la |le )?(?:magazzino|scorte|giacenze)\b/u,
+    test: STOCK_VALUE,
     reply: 'Il valore del magazzino lo trovi sul sito, in Analytics. Da qui posso dirti le giacenze («quanto burro mi resta?») e le scorte sotto soglia («cosa manca?»).',
     examples: ['quanto vale il magazzino?', 'valore delle scorte'],
   },

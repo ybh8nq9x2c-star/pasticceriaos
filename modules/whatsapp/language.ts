@@ -365,6 +365,12 @@ export function formatQty(value: number): string {
   return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 3 }).format(value);
 }
 
+/** I conti del banco mantengono le unità della riga anche per una stessa ricetta. */
+export function soldQuantity(value: number, unit: string): string {
+  const label = unit === 'pz' ? (value === 1 ? 'pezzo' : 'pezzi') : unit === 'porzioni' && value === 1 ? 'porzione' : unit;
+  return `${formatQty(value)} ${label}`;
+}
+
 /** «6650 g» → «6,65 kg», «1500 ml» → «1,5 l»: la quantità come la si dice al banco. Le altre unità restano. */
 export function amountText(value: number, unit: string): string {
   if (unit === 'g' && Math.abs(value) >= 1000) return `${formatQty(Math.round(value) / 1000)} kg`;
