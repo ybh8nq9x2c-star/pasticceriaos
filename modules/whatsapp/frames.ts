@@ -41,6 +41,7 @@ export interface SupplierRef extends Ref {
   supplierOrgId: string | null;
   /** 100 — per distinguere due omonimi e ordinare i più recenti nella domanda sul fornitore di una pratica. */
   email?: string | null;
+  phone?: string | null;
   createdAt?: string | null;
 }
 export interface Catalog {
@@ -268,6 +269,8 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           recipeId: ref.id, recipeName: ref.name, batchCount: batches.batchCount, line: batches.line,
           requestedPieces: batches.requestedPieces, piecesPerBatch: batches.piecesPerBatch,
           correctedFrom: item.correctedFrom ?? null,
+          ...(frame.kind === 'produced' && item.correctedFrom != null
+            ? { correctionUnit: batches.requestedPieces == null ? 'batches' : 'pieces' } : {}),
           // Solo per la produzione fatta: i pezzi ottenuti dichiarati viaggiano con la riga.
           ...(frame.kind === 'produced' && item.obtained !== undefined && item.obtained !== null ? { obtainedPieces: item.obtained } : {}),
         });

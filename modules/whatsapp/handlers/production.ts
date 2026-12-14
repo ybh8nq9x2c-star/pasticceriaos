@@ -143,13 +143,13 @@ interface PlanSetResolved {
   hasBases?: boolean;
 }
 
-/** In bozza il saldo è quello odierno. Dopo il salvataggio, le basi vanno verificate alla data del piano. */
-async function shortOf(items: { recipeId: string; batchCount: number }[]) {
-  const rows = await production.computePlanRequirements(items);
+/** La bozza usa le scadenze del giorno scelto. Dopo il salvataggio si calcolano anche le basi da preparare. */
+async function shortOf(items: { recipeId: string; batchCount: number }[], date: string) {
+  const rows = await production.computePlanRequirements(items, date);
   const bases = rows.length ? await internalProductIds() : new Set<string>();
   const hasBases = rows.some((r) => bases.has(r.ingredientProductId));
   const short = rows.filter((r) => r.shortage > 0 && !bases.has(r.ingredientProductId))
-    .map((r) => `${r.ingredientName.toLowerCase()} ${amountText(Math.round(r.shortage * 1000) / 1000, r.unit)}`);
+    .map((r) => `${r.ingredientName.toLowerCase()} ${amountText(r.shortage, r.unit)}`);
   const shortageLines = [
     ...(short.length > 0 ? [`⚠️ Mancano: ${short.join(', ')}.`] : []),
     ...(hasBases ? ['Dopo il salvataggio verifico quali semilavorati saranno disponibili il giorno del piano.'] : []),
@@ -190,7 +190,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     const day = formatDate(planDate, ctx.today);
     if (!existing) {
       const rows = [...wanted.entries()].map(([recipeId, w], i) => ({ recipeId, batchCount: w.batchCount, sortOrder: i }));
-      const { short, hasBases, shortageLines } = await shortOf(rows);
+      const { short, hasBases, shortageLines } = await shortOf(rows, planDate);
       return {
         kind: 'ready', title: `Piano di ${day}`, confirmLabel: 'Crea piano',
         lines: [...[...wanted.values()].map((w) => `• ${w.line}`), ...shortageLines],
@@ -220,7 +220,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
     const same = existing.items.length === merged.length && existing.items.every((i) => merged.some((m) => m.recipeId === i.recipeId && m.batchCount === i.batchCount));
     if (same) return { kind: 'done', message: `Il piano di ${day} è già così: ${existing.items.map((i) => `${i.recipeName} ${batches(i.batchCount)}`).join(', ')}.` };
     const rows = merged.map((m, i) => ({ recipeId: m.recipeId, batchCount: m.batchCount, sortOrder: i, notes: m.notes }));
-    const { short, hasBases, shortageLines } = await shortOf(rows);
+    const { short, hasBases, shortageLines } = await shortOf(rows, planDate);
     return {
       kind: 'ready', title: `Piano di ${day}: c'è già una bozza`, confirmLabel: 'Aggiorna piano', lines: [...lines, ...shortageLines],
       resolved: { mode: 'update', planId: existing.id, planDate, items: rows, short, hasBases },
@@ -262,13 +262,19 @@ function askProductionDoses(recipeId: string, name: string, obtained: number, pl
   };
 }
 interface ProducedLine { key: string; recipeId: string; recipeName: string; batchCount: number; actualOutput: number | null; expected: number | null; fingerprint: string | null }
-export const quickProduce: WriteAction<{ items: z.infer<typeof planItem>[] }, { items: ProducedLine[] }> = {
+const producedItem = planItem.extend({ correctionUnit: z.enum(['batches', 'pieces']).optional() });
+export const quickProduce: WriteAction<{ items: z.infer<typeof producedItem>[] }, { items: ProducedLine[] }> = {
   id: 'production.quick_produce', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Registra dosi GIÀ prodotte sul piano di oggi: scarica gli ingredienti (FEFO) per le dosi indicate e carica a banco i pezzi previsti dalla ricetta oppure quelli ottenuti dichiarati. Ripetibile senza doppio consumo; se la ricetta cambia dopo il riepilogo non si applica.',
   service: 'production.quickProduce (requestKey, actualOutput, expectedFingerprint)',
   idempotent: true,
-  schema: z.object({ items: z.array(planItem).min(1).max(20) }).strict(),
+  schema: z.object({ items: z.array(producedItem).min(1).max(20) }).strict(),
   async preview({ items }, ctx) {
+    // Anche alla conferma dal sito. Le vecchie autocorrezioni «anzi 52» potevano
+    // trasformare i pezzi in dosi e non indicavano quale unità era stata corretta.
+    if (items.some(i => i.correctedFrom != null && i.correctionUnit !== (i.requestedPieces == null ? 'batches' : 'pieces'))) {
+      return blocked('Questa correzione non distingue dosi e pezzi. Riscrivi la sfornata con entrambi i valori prima di confermare.');
+    }
     const lines: ProducedLine[] = [];
     const shown: string[] = [];
     // 093: le infornate dette contano prima fra quelle che il piano di oggi prevede e non sono ancora
@@ -569,7 +575,7 @@ export const planMove: WriteAction<{ from: string; to: string; recipeIds: string
     }
     const keep = source.items.filter((i) => !recipeIds.includes(i.recipeId)).map((i, n) => ({ recipeId: i.recipeId, batchCount: i.batchCount, sortOrder: n, notes: i.notes }));
     const rows = items.map((i, n) => ({ ...i, sortOrder: n }));
-    const { short, hasBases, shortageLines } = await shortOf(rows);
+    const { short, hasBases, shortageLines } = await shortOf(rows, to);
     const moved = moving.map((m) => `${m.recipeName} · ${batches(m.batchCount)}`);
     return {
       kind: 'ready', title: `Sposto su ${toDay}`, confirmLabel: `Sposta`,

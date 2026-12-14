@@ -210,16 +210,17 @@ export function NewPlanForm({
     const items = rows
       .filter((r) => r.recipeId && (Number(r.batchCount) || 0) > 0)
       .map((r) => ({ recipeId: r.recipeId, batchCount: Number(r.batchCount) || 1 }));
-    if (items.length === 0) {
+    const seq = ++reqSeq.current;
+    if (items.length === 0 || !planDate) {
       setRequirements([]);
       setReqLoading(false);
       setReqError(null);
       return;
     }
-    const seq = ++reqSeq.current;
     setReqLoading(true);
+    setRequirements([]);
     const t = setTimeout(async () => {
-      const res = await previewRequirementsAction(items);
+      const res = await previewRequirementsAction(items, planDate);
       if (seq !== reqSeq.current) return; // risposta stale: ignora
       if (res.ok) {
         setRequirements(res.requirements as LiveRequirement[]);
@@ -231,7 +232,7 @@ export function NewPlanForm({
     }, 350);
     return () => clearTimeout(t);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [itemsKey]);
+  }, [itemsKey, planDate]);
 
   function addRow() {
     setRows((p) => [...p, { key: ++keyCounter, recipeId: '', batchCount: '1', notes: '' }]);
@@ -533,7 +534,7 @@ export function NewPlanForm({
       {/* Fabbisogno LIVE — si aggiorna da solo; se il calcolo fallisce, LO DICE. */}
       {reqError && (
         <div role="alert" className="rounded-xl border border-warning-soft bg-warning-light/50 p-4 text-sm text-warning-strong">
-          Fabbisogno non aggiornato ({reqError}). I numeri sotto potrebbero essere vecchi — riprova
+          Fabbisogno non disponibile ({reqError}). Riprova
           modificando una quantità.
         </div>
       )}
@@ -585,7 +586,7 @@ export function NewPlanForm({
                   <div className="mt-1 flex items-center justify-between gap-3 pl-4">
                     {/* Numeri per intero (fino a 7 decimali): 0,4 g su una scorta in kg sono «0,0004 kg», mai «0». */}
                     <span className="text-xs font-mono text-ink-muted">
-                      serve {formatQuantityFull(req.totalRequired)} {UNIT_LABELS[req.unit]} · in casa {formatQuantityFull(req.currentStock)} {UNIT_LABELS[req.unit]}
+                      serve {formatQuantityFull(req.totalRequired)} {UNIT_LABELS[req.unit]} · disponibili {formatQuantityFull(req.currentStock)} {UNIT_LABELS[req.unit]}
                     </span>
                     {req.shortage > 0 && (
                       <Link

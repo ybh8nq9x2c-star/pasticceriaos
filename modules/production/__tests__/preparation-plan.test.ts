@@ -29,6 +29,13 @@ const need = (id: string, totalRequired: number, planDate = today, currentStock 
 describe('Piano di laboratorio', () => {
   const bases = [base('A'), base('B'), base('crema', 10)];
   const lines = [line('A', 'crema', 6), line('B', 'crema', 6), line('crema', 'latte', 8, 5)];
+  it('il piano salvato mantiene la disponibilità delle basi già filtrata e mostra il netto delle materie prime', () => {
+    const plan = planPreparations([need('crema', 1, tomorrow, 1), need('burro', 3, tomorrow, 4.75)],
+      bases, lines, [lot('crema', 2, today), lot('crema', 1, tomorrow), lot('burro', 2, today)], today);
+    expect(plan.direct[0].currentStock).toBe(1);
+    expect(plan.direct[1]).toMatchObject({ currentStock: 2.75, estimatedShortage: 0.25, estimatedShortageCost: 0.5 });
+    expect(plan.purchasing[0]).toMatchObject({ ingredientProductId: 'burro', currentStock: 2.75, estimatedShortage: 0.25 });
+  });
   it('somma i consumi di due basi, usa la scorta una volta e compra solo le materie prime', () => {
     const plan = planPreparations([need('A', 1), need('B', 1), need('latte', 2, today, 5)],
       bases, lines, [lot('crema', 10)], today);

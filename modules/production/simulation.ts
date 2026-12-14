@@ -13,7 +13,7 @@
 //      sostituiscono quelle del piano: lo decide la persona, mai il calcolo.
 //   2. Fabbisogno CONGIUNTO: le ricette che condividono un ingrediente si contano
 //      insieme (`sumRequirements`, precisione piena), poi il confronto con il
-//      saldo REGISTRATO meno ciò che useranno PRIMA gli altri piani aperti (da
+//      saldo utilizzabile alla data del piano, tolto ciò che useranno PRIMA gli altri piani aperti (da
 //      oggi al giorno prima di quello simulato, solo le dosi non ancora postate).
 //      Un saldo mai registrato resta sconosciuto, non zero. Una ricetta senza
 //      ingredienti registrati non vale zero: la copertura resta indeterminata,
@@ -36,6 +36,7 @@
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { formatQuantityFull } from '@/lib/units';
 import { doseSum } from './doses';
+import { netOfExpiry } from './planning-stock';
 import { QUANTITY_EPS as EPS, sumRequirements, type RecipeBomForReq } from './requirements';
 import type { CoverageCounter, CoverageOrder } from './pickup-coverage';
 
@@ -79,7 +80,7 @@ export interface SimWorld {
   /** Giorno simulato (YYYY-MM-DD). */
   date: string;
   recipes: SimRecipe[];
-  /** Saldi REGISTRATI per ingrediente: assente = mai registrato (sconosciuto, non zero). */
+  /** Saldi registrati, limitati ai lotti tracciati per le basi. Assente = mai registrato. */
   stock: Record<string, number>;
   /** Merce attesa da ordini aperti con invio attestato: mostrata a parte, mai sommata al saldo. */
   incoming: SimIncoming[];
@@ -111,7 +112,12 @@ export interface SimPickups {
   posted: Record<string, number>;
 }
 
-export interface SimCommitted { quantity: number; dates: string[] }
+export interface SimCommitted {
+  quantity: number;
+  dates: string[];
+  /** Quota che scadrebbe comunque prima del giorno simulato, anche senza il piano precedente. */
+  usedBeforeExpiry?: number;
+}
 
 export type ExistingMode = 'add' | 'replace';
 
@@ -146,7 +152,7 @@ export interface SimNeed {
   parts: SimNeedPart[];
   /** Saldo registrato; null = mai registrato. */
   stock: number | null;
-  /** Saldo che resta dopo i piani aperti dei giorni prima (può essere negativo); null = saldo sconosciuto. */
+  /** Saldo al netto dei lotti scaduti e dei piani precedenti. null = saldo sconosciuto. */
   available: number | null;
   shortage: number;
   /** Mancanza se gli altri piani aperti non usassero prima lo stesso ingrediente. */
@@ -157,9 +163,8 @@ export interface SimNeed {
   committed: { before: SimCommitted; after: SimCommitted } | null;
   /** Quanto mancherebbe ai piani dei giorni dopo, se questo piano si fa (0 = nulla, o mancava comunque). */
   laterShortage: number;
-  /** Quantità del saldo in lotti scaduti per il giorno simulato, e la mancanza senza di essi. */
+  /** Quota esclusa perché scade prima del giorno simulato. */
   expired: number;
-  shortageWithoutExpired: number;
 }
 
 export interface SimFit {
@@ -305,14 +310,14 @@ export function simulate(world: SimWorld, lines: readonly SimLine[]): SimResult 
     const committed = c ? { before: c.before ?? NONE, after: c.after ?? NONE } : null;
     const before = committed?.before.quantity ?? 0;
     const after = committed?.after.quantity ?? 0;
-    // I piani dei giorni prima usano il saldo per primi: il giorno simulato parte da ciò che resta.
-    const available = stock === null ? null : Math.max(stock, 0) - before;
+    const expired = stock === null ? 0 : Math.max(world.expired?.[s.ingredientProductId] ?? 0, 0);
+    const usable = stock === null ? null : Math.max(netOfExpiry(stock, expired), 0);
+    const available = usable === null ? null : usable - before;
     const gapOf = (have: number) => { const gap = s.required - Math.max(have, 0); return gap > EPS ? gap : 0; };
     const shortage = available === null ? 0 : gapOf(available);
-    const shortageWithoutOthers = stock === null ? 0 : gapOf(stock);
+    const shortageWithoutOthers = usable === null ? 0 : gapOf(usable - (committed?.before.usedBeforeExpiry ?? 0));
     const laterWith = available === null ? 0 : Math.max(after - Math.max(available - s.required, 0), 0);
     const laterWithout = available === null ? 0 : Math.max(after - Math.max(available, 0), 0);
-    const expired = available === null ? 0 : Math.max(world.expired?.[s.ingredientProductId] ?? 0, 0);
     const status: SimNeed['status'] = s.excluded.length > 0 ? 'unit_incompatible' : stock === null ? 'unknown' : shortage > 0 ? 'short' : 'ok';
     return {
       ingredientId: s.ingredientProductId, name: s.ingredientName, unit: s.unit, required: s.required, parts, stock, available,
@@ -322,7 +327,6 @@ export function simulate(world: SimWorld, lines: readonly SimLine[]): SimResult 
       committed,
       laterShortage: laterWith - laterWithout > EPS && laterWith > EPS ? laterWith : 0,
       expired: expired > EPS ? expired : 0,
-      shortageWithoutExpired: expired > EPS && available !== null ? gapOf(available - expired) : shortage,
     };
   }).sort((a, b) => rank(a) - rank(b) || b.shortage - a.shortage || a.name.localeCompare(b.name));
 
@@ -453,6 +457,14 @@ export function committedBeforeText(n: SimNeed, dayLabel: (iso: string) => strin
   return `meno ${amountText(n.committed.before.quantity, n.unit)} per ${plansOf(n.committed.before.dates, dayLabel).name}`;
 }
 
+/** La stessa riga di calcolo nella pagina e nella chat. */
+export function stockText(n: SimNeed): string | null {
+  if (n.stock === null) return null;
+  const gross = amountText(n.stock, n.unit);
+  if (n.expired <= EPS) return `in magazzino ${gross}`;
+  return `${gross} registrati, meno ${amountText(n.expired, n.unit)} per scadenza`;
+}
+
 /** Un piano dei giorni prima, sullo stesso ingrediente, cambia la risposta. */
 const othersChange = (n: SimNeed) => !!n.committed && n.committed.before.quantity > EPS && n.shortage - n.shortageWithoutOthers > EPS;
 
@@ -524,8 +536,8 @@ export function firstText(result: SimResult, dayLabel: (iso: string) => string):
       const { name, many } = plansOf(n.committed.after.dates, dayLabel);
       out.push(`Dopo, ${name} ${many ? 'resterebbero' : 'resterebbe'} senza ${amountText(n.laterShortage, n.unit)} di ${lower(n.name)}.`);
     }
-    if (n.expired > EPS && n.shortageWithoutExpired - n.shortage > EPS) {
-      out.push(`Il saldo di ${lower(n.name)} comprende ${amountText(n.expired, n.unit)} in lotti con scadenza prima di ${dayLabel(result.date)}: senza quelli ne mancano ${amountText(n.shortageWithoutExpired, n.unit)}.`);
+    if (n.expired > EPS && n.available !== null && n.status !== 'unit_incompatible') {
+      out.push(`Di ${lower(n.name)} servono ${amountText(n.required, n.unit)}. Puoi usarne ${amountText(Math.max(0, n.available), n.unit)}. Ho escluso ${amountText(n.expired, n.unit)} con scadenza prima di ${dayLabel(result.date)}.`);
     }
   }
   return out;
@@ -554,7 +566,7 @@ export function fitText(result: SimResult, dayLabel: (iso: string) => string = p
   const before = result.needs.filter((n) => fit.limitedBy.includes(n.name) && n.committed && n.committed.before.quantity > EPS);
   const what = before.length > 0
     ? `${fit.limitedBy.length === 1 ? `il saldo di ${names} che resta` : `i saldi di ${names} che restano`} dopo ${plansOf([...new Set(before.flatMap((n) => n.committed!.before.dates))], dayLabel).name}`
-    : `il saldo attuale di ${names}`;
+    : `il saldo ${result.needs.some(n => fit.limitedBy.includes(n.name) && n.expired > EPS) ? 'utilizzabile' : 'attuale'} di ${names}`;
   const keep = others.length > 0 ? `Tenendo ${joinAnd(others)}, ` : '';
   const amount = fit.maxPieces !== null
     ? `${formatQuantityFull(fit.maxPieces)} ${pieceName(fit.recipeName, fit.maxPieces)}`
@@ -581,8 +593,7 @@ export function incomingText(result: SimResult, dayLabel: (iso: string) => strin
   return out;
 }
 
-/** Il limite dei saldi: conto ciò che è registrato, non lotto per lotto. */
-export const REGISTERED_NOTE = 'Conto i saldi registrati: i lotti scaduti sono indicati a parte.';
+export const REGISTERED_NOTE = 'Escludo i lotti che scadono prima del giorno di produzione.';
 
 /** Che cosa il calcolo non prova, accanto alla decisione (ciò che la cambia sta già in `firstText`). */
 export function limitsText(result: SimResult, dayLabel: (iso: string) => string): string[] {
@@ -595,9 +606,6 @@ export function limitsText(result: SimResult, dayLabel: (iso: string) => string)
     if (n.committed && n.committed.before.quantity > EPS && !othersChange(n)) {
       const { name, many } = plansOf(n.committed.before.dates, dayLabel);
       out.push(`Ho già tolto dal saldo di ${lower(n.name)} i ${amountText(n.committed.before.quantity, n.unit)} che ${many ? 'useranno' : 'userà'} prima ${name}.`);
-    }
-    if (n.status === 'ok' && n.expired > EPS && n.shortageWithoutExpired <= EPS) {
-      out.push(`Il saldo di ${lower(n.name)} comprende ${amountText(n.expired, n.unit)} in lotti con scadenza prima di ${dayLabel(result.date)}: anche senza quelli basta.`);
     }
   }
   for (const l of result.lines) {
@@ -640,7 +648,8 @@ export function calcText(result: SimResult, dayLabel: (iso: string) => string): 
     const before = committedBeforeText(n, dayLabel);
     const others = before ? `, ${before}` : '';
     const verdict = n.status === 'short' ? ` → mancano ${amountText(n.shortage, n.unit)}` : ': basta';
-    return `${n.name}: ${total}; in magazzino ${amountText(n.stock!, n.unit)}${others}${verdict}`;
+    const net = n.expired > EPS ? ` → disponibili ${amountText(Math.max(0, n.available!), n.unit)}` : '';
+    return `${n.name}: ${total}; ${stockText(n)}${others}${net}${verdict}`;
   });
   return [
     `Calcolo per ${dayLabel(result.date)}:`,

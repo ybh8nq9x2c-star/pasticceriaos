@@ -11,9 +11,9 @@ import { expectedStock } from '@/lib/fact-state';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, mapSupabaseError } from '@/lib/errors';
-import type { UnitOfMeasure } from '@/lib/database.types';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
-import { unitConversionFactor } from '@/lib/units';
+import { planningLots, availableBases } from './preparation-repository';
+import { ingredientUnits, planningStock, type PriorUse } from './planning-stock';
 import * as repo from './repository';
 import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBomForReq, type LiveRequirement } from './requirements';
 import type { SimIncoming, SimWorld } from './simulation';
@@ -199,10 +199,20 @@ export async function getPlanSuggestions(): Promise<PlanSuggestion[]> {
   return out;
 }
 
+async function usableIngredients(orgId: string, recipes: RecipeBomForReq[], stock: Map<string, number>, day: string) {
+  const units = ingredientUnits(recipes);
+  if (!units.size) return planningStock(units, stock, new Set(), [], day);
+  const [lots, bases] = await Promise.all([planningLots(orgId, [...units.keys()]), availableBases(orgId)]);
+  return planningStock(units, stock, new Set(bases.map(b => b.product_id)), lots, day);
+}
+
 export async function computePlanRequirements(
   items: { recipeId: string; batchCount: number }[],
+  planDate?: string,
 ): Promise<LiveRequirement[]> {
   const orgId = await requireOrgId();
+  const today = romeToday();
+  const date = simulationWorldSchema.shape.planDate.optional().parse(planDate);
 
   // Aggrega i batch per ricetta (l'utente può avere righe duplicate).
   const batchByRecipe = new Map<string, number>();
@@ -213,47 +223,10 @@ export async function computePlanRequirements(
   const recipeIds = [...batchByRecipe.keys()];
   if (recipeIds.length === 0) return [];
 
-  const supabase = await createClient();
-
-  const { data: recs, error } = await supabase
-    .from('recipes')
-    .select('id, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
-    .eq('organization_id', orgId)
-    .in('id', recipeIds);
-  if (error) throw mapSupabaseError(error);
-
-  const recipes: RecipeBomForReq[] = (recs ?? []).map((r) => {
-    const rec = r as unknown as {
-      id: string;
-      recipe_ingredients: {
-        quantity: number;
-        unit: UnitOfMeasure;
-        ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null;
-      }[];
-    };
-    return {
-      id: rec.id,
-      ingredients: (rec.recipe_ingredients ?? []).map((ri) => ({
-        quantity: Number(ri.quantity),
-        unit: ri.unit,
-        product: ri.ingredient_products,
-      })),
-    };
-  });
-
-  const productIds = recipes.flatMap((r) => r.ingredients.map((i) => i.product?.id).filter((x): x is string => !!x));
-  if (productIds.length === 0) return [];
-
-  const { data: levels, error: lvlErr } = await supabase
-    .from('inventory_levels')
-    .select('ingredient_product_id, current_quantity')
-    .eq('organization_id', orgId)
-    .in('ingredient_product_id', [...new Set(productIds)]);
-  if (lvlErr) throw mapSupabaseError(lvlErr);
-  const stockById = new Map((levels ?? []).map((l) => [l.ingredient_product_id as string, Number(l.current_quantity)]));
-
-  await applyUsableStock(orgId, stockById);
-  return aggregateLiveRequirements(recipes, batchByRecipe, stockById);
+  const recipes = await repo.getSimulationRecipes(orgId, recipeIds);
+  const stock = await repo.getRegisteredStock(orgId, [...ingredientUnits(recipes).keys()]);
+  const { available: usable } = await usableIngredients(orgId, recipes, new Map(Object.entries(stock)), date && date > today ? date : today);
+  return aggregateLiveRequirements(recipes, batchByRecipe, usable);
 }
 
 export interface RecipeCoverageReport {
@@ -270,8 +243,7 @@ export interface RecipeCoverageReport {
  * ingredienti per N dosi di X?». Sola lettura, con la sessione di chi chiede
  * (RLS + organizzazione della sessione: un id di un'altra pasticceria non
  * trova nulla). Senza `items`: tutte le ricette attive, una dose ciascuna.
- * Il confronto usa il SOLO saldo registrato (`inventory_levels`): non toglie i
- * lotti scaduti né gli ingredienti che i piani aperti consumeranno. Un errore
+ * La copertura usa il saldo utilizzabile oggi, senza gli impegni dei piani aperti. Un errore
  * di lettura è propagato: mai un elenco vuoto o un «non lo so» al suo posto.
  */
 export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCoverageReport> {
@@ -282,12 +254,12 @@ export async function getRecipeCoverage(raw: unknown = {}): Promise<RecipeCovera
   const wanted = new Map<string, number>();
   for (const it of items ?? []) wanted.set(it.recipeId, (wanted.get(it.recipeId) ?? 0) + it.batches);
 
-  const { recipes, stockById } = await repo.getCoverageData(orgId, items ? [...wanted.keys()] : null);
-  await applyUsableStock(orgId, stockById);
+  const { recipes, stockById: registered } = await repo.getCoverageData(orgId, items ? [...wanted.keys()] : null);
+  const { available: stockById, expired } = await usableIngredients(orgId, recipes, registered, romeToday());
   const byId = new Map(recipes.map((r) => [r.id, r]));
   const evaluated = items
-    ? [...wanted.entries()].flatMap(([id, batches]) => (byId.has(id) ? [recipeCoverage(byId.get(id)!, batches, stockById)] : []))
-    : recipes.map((r) => recipeCoverage(r, 1, stockById));
+    ? [...wanted.entries()].flatMap(([id, batches]) => (byId.has(id) ? [recipeCoverage(byId.get(id)!, batches, stockById, expired)] : []))
+    : recipes.map((r) => recipeCoverage(r, 1, stockById, expired));
   return {
     recipes: evaluated,
     notFound: items ? [...wanted.keys()].filter((id) => !byId.has(id)) : [],
@@ -314,11 +286,10 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
   const allIds = new Set([...dayIds, ...others.flatMap((p) => p.items.map((i) => i.recipeId))]);
   const recipes = await repo.getSimulationRecipes(orgId, [...allIds]);
   const dayRecipes = recipes.filter((r) => dayIds.has(r.id));
-  const units = new Map<string, UnitOfMeasure>();
-  for (const r of dayRecipes) for (const i of r.ingredients) if (i.product) units.set(i.product.id, i.product.unit);
+  const units = ingredientUnits(dayRecipes);
 
-  const [stock, openLines, lots, bookings, produced] = await Promise.all([
-    repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines(), repo.getExpiredLots(orgId, [...units.keys()], planDate),
+  const [registered, openLines, lots, bases, bookings, produced] = await Promise.all([
+    repo.getRegisteredStock(orgId, [...units.keys()]), listOpenOrderLines(), planningLots(orgId, [...units.keys()]), availableBases(orgId),
     getPickupSummary(planDate), plan ? repo.getPlanOutputs(orgId, plan.id) : Promise.resolve({} as Record<string, number>),
   ]);
   // Ritiri del giorno sulle ricette simulate (e le voci senza ricetta): l'anteprima dice se le dosi li coprono e
@@ -343,6 +314,7 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
   }
 
   const committed: SimWorld['committed'] = {};
+  const prior: PriorUse[] = [];
   for (const other of others) {
     const batches = new Map(other.items.map((i) => [i.recipeId, i.remainingBatches]));
     const side = other.planDate < planDate ? 'before' : 'after';
@@ -350,17 +322,14 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
       if (!units.has(sum.ingredientProductId) || sum.required <= QUANTITY_EPS) continue;
       const c = (committed[sum.ingredientProductId] ??= { before: { quantity: 0, dates: [] }, after: { quantity: 0, dates: [] } })[side];
       c.quantity += sum.required;
+      if (side === 'before') prior.push({ ingredientId: sum.ingredientProductId, date: other.planDate, quantity: sum.required });
       if (!c.dates.includes(other.planDate)) c.dates.push(other.planDate);
     }
   }
 
-  // Lotti che il giorno simulato saranno scaduti, nell'unità di magazzino (un'unità non convertibile resta fuori).
-  const expired: Record<string, number> = {};
-  for (const lot of lots) {
-    const factor = unitConversionFactor(lot.unit, units.get(lot.ingredientId)!);
-    if (factor === null || !(lot.quantity > 0)) continue;
-    expired[lot.ingredientId] = (expired[lot.ingredientId] ?? 0) + lot.quantity * factor;
-  }
+  const { stock, expired, usedBeforeExpiry } = planningStock(units, new Map(Object.entries(registered)),
+    new Set(bases.map(b => b.product_id)), lots, planDate > today ? planDate : today, prior);
+  for (const [id, quantity] of usedBeforeExpiry) committed[id].before.usedBeforeExpiry = quantity;
 
   const world: SimWorld = {
     date: planDate,

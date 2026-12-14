@@ -310,11 +310,14 @@ describe('altri piani aperti e lotti', () => {
       .toContain('Dopo, il piano di giovedì 10 dicembre resterebbe senza 500 g di burro.');
   });
 
-  it('lotti scaduti entro il giorno simulato: il limite è detto con la quantità', () => {
+  it('la quota scaduta cambia il verdetto, la proposta e la spiegazione, anche se il saldo lordo basterebbe', () => {
     const w = world({ expired: { burro: 0.2 } });
     const result = simulate(w, linesOf(w, ask(2)));
     const answer = answerOf(result, day);
-    expect(answer.first).toContain('Il saldo di burro comprende 200 g in lotti con scadenza prima di domani, martedì 8 dicembre: senza quelli ne mancano 200 g.');
-    expect(calcText(result, day).join('\n')).toContain('Conto i saldi registrati: i lotti scaduti sono indicati a parte.');
+    expect(result.verdict).toBe('short');
+    expect(answer.headline).toBe('Per 60 brioche e 2 crostate mancano 200 g di burro');
+    expect(answer.first).toContain('Di burro servono 1,4 kg. Puoi usarne 1,2 kg. Ho escluso 200 g con scadenza prima di domani, martedì 8 dicembre.');
+    expect(result.fit).toMatchObject({ recipeId: 'crostata', maxBatches: 1 });
+    expect(calcText(result, day).join('\n')).toContain('1,4 kg registrati, meno 200 g per scadenza → disponibili 1,2 kg → mancano 200 g');
   });
 });

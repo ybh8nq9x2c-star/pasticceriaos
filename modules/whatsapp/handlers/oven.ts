@@ -11,7 +11,7 @@ import { doses } from '@/modules/production/doses';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import * as production from '@/modules/production/service';
-import { headlineText, pieceName, resolveLines, simulate } from '@/modules/production/simulation';
+import { answerOf, pieceName, resolveLines, simulate } from '@/modules/production/simulation';
 import {
   OVEN_FIELDS, givenText, minutesText, missingOvenFields, ovenAnswerLines, ovenQuestionText, romeInstant, scheduleOven,
   type OvenField, type OvenProcess, type OvenResource,
@@ -60,7 +60,10 @@ async function ingredientsLine(date: string, recipeId: string, recipeName: strin
     ? { recipeId, pieces: null, batches }
     : { recipeId, pieces, batches: null }], 'replace');
   switch (resolution.kind) {
-    case 'lines': return `${lowerFirst(headlineText(simulate(world, resolution.lines), (iso) => formatDate(iso, ctx.today)))}.`;
+    case 'lines': {
+      const { headline, first } = answerOf(simulate(world, resolution.lines), (iso) => formatDate(iso, ctx.today));
+      return [`${lowerFirst(headline)}.`, ...first].join(' ');
+    }
     case 'plan_locked': return 'il piano di quel giorno è già in lavorazione: la copertura la trovi nel piano.';
     case 'missing_yield': return `non so quante ${pieceName(recipeName, 2)} escono da una dose: per questo conto chiedimelo in dosi.`;
     default: return 'non riesco a fare il conto con i dati di adesso.';

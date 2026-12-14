@@ -31,7 +31,7 @@ import { coverageSummary } from '@/modules/reporting/requirement-state';
 import {
   getDashboardSummary,
   getOpenOrders,
-  getIngredientRequirements,
+  getIngredientRequirementsForDate,
   getRecipeCosts,
   getIngredientPurchaseStats,
   getTodayFinishedGoodsTheoreticalSummary,
@@ -231,11 +231,11 @@ export default async function TodayPage() {
       })
     : null;
 
-  let todayRequirements: Awaited<ReturnType<typeof getIngredientRequirements>> = [];
+  let todayRequirements: Awaited<ReturnType<typeof getIngredientRequirementsForDate>> = [];
   let requirementsOk = true;
   if (summary.todayPlan) {
     try {
-      todayRequirements = await getIngredientRequirements(summary.todayPlan.id);
+      todayRequirements = await getIngredientRequirementsForDate(today);
     } catch {
       requirementsOk = false;
     }

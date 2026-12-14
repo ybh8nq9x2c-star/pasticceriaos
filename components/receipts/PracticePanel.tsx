@@ -8,7 +8,8 @@ import { ButtonLink } from '@/components/ui/Button';
 import { formatDateShort } from '@/lib/utils';
 import { PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
 import { loadPractice, sheetOf, type Basis } from '@/modules/goods-receipts/practice-state';
-import * as service from '@/modules/goods-receipts/service';
+import { listSuppliers } from '@/modules/catalog/service';
+import { documentSupplier, supplierWarning } from '@/modules/goods-receipts/supplier-names';
 import { practicePreview } from '@/modules/whatsapp/site-practice';
 import { PracticeRegister } from './PracticeRegister';
 import { PracticeSupplierLink } from './PracticeSupplierLink';
@@ -23,7 +24,9 @@ export async function PracticePanel({ receiptId, documentId, canWrite, fromChat 
     ? <p role="alert" id="pratica-in-chat" className="scroll-mt-24 text-warning-strong">Non riesco a leggere la pratica indicata nella chat. Controlla il documento prima di registrare il carico.</p> : null;
   const open = ['draft', 'expected', 'partial'].includes(practice.status);
   const read = practice.document.supplierRead;
-  const suppliers = !practice.supplierId && open && canWrite ? await service.listSupplierOptions() : [];
+  const suppliers = !practice.supplierId && open && canWrite ? await listSuppliers(true) : [];
+  const identity = read && suppliers.length ? documentSupplier(read, suppliers) : null;
+  const warning = supplierWarning(identity?.notice ?? null, read?.name ?? null);
   const a = practice.document.amounts;
   // «Registra questo DDT»: solo chi scrive, a pratica aperta e con un fornitore; l'anteprima è quella della chat.
   // Un errore imprevisto dell'anteprima non rompe la pagina del ricevimento: il pulsante semplicemente non c'è.
@@ -50,8 +53,11 @@ export async function PracticePanel({ receiptId, documentId, canWrite, fromChat 
           </p>
           {open && canWrite ? (
             <>
-              <ButtonLink href={`/suppliers/new?pratica=${practice.id}`} size="sm">Aggiungi fornitore</ButtonLink>
-              <PracticeSupplierLink receiptId={practice.id} suppliers={suppliers} />
+              {warning && <p className="text-sm font-semibold text-warning-strong">{warning}</p>}
+              <PracticeSupplierLink receiptId={practice.id} suppliers={suppliers.map(s => ({
+                id: s.id, name: warning && identity?.candidates.includes(s) && s.email ? `${s.name} (${s.email})` : s.name,
+              }))} />
+              {!warning && <ButtonLink href={`/suppliers/new?pratica=${practice.id}`} size="sm">Aggiungi fornitore</ButtonLink>}
             </>
           ) : (
             <p className="text-sm text-ink-muted">Il fornitore lo aggiunge o lo collega chi può scrivere (titolare o laboratorio): la pratica resta qui.</p>

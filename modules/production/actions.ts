@@ -28,11 +28,11 @@ export type PreviewRequirementsResult =
   | { ok: false; error: string };
 
 /** Fabbisogno LIVE per un piano non salvato (chiamato debounced dal form). */
-export async function previewRequirementsAction(rawItems: unknown): Promise<PreviewRequirementsResult> {
+export async function previewRequirementsAction(rawItems: unknown, planDate?: string): Promise<PreviewRequirementsResult> {
   try {
     const items = previewItemsSchema.parse(rawItems);
     if (items.length === 0) return { ok: true, requirements: [] };
-    const requirements = await service.computePlanRequirements(items);
+    const requirements = await service.computePlanRequirements(items, planDate);
     return { ok: true, requirements };
   } catch (err) {
     return { ok: false, error: getErrorMessage(err) };

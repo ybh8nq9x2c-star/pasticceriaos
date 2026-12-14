@@ -7,9 +7,35 @@ import { usageFor } from '@/modules/production/actual-usage';
 import * as production from '@/modules/production/service';
 import { getProductionUsage } from '@/modules/production/usage-period-service';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
+import { confirmFromSite } from '../site';
 import { count, createWorld, linkTelegramChat, stockOf } from './world';
 
 describe('Dosi e pezzi della stessa sfornata', () => {
+  it.each(['Telegram', 'sito'])('blocca la conferma da %s di una vecchia correzione senza unità', async channel => {
+    const w = await createWorld('vecchia-correzione', { link: false });
+    const chatId = 15_000_000 + Math.floor(Math.random() * 1_000_000);
+    await linkTelegramChat(w, chatId);
+    const tg = new TelegramTestChat(chatId, w.chat);
+    const proposal = await tg.say('Ho sfornato 52 dosi di brioche, ottenuti 54 pezzi');
+    const { data: row } = await w.db.from('whatsapp_proposals').select('id, revision, payload')
+      .eq('organization_id', w.orgId).eq('status', 'open').eq('action_id', 'production.quick_produce').single();
+    expect(row).toBeTruthy();
+    // Riproduce l'anteprima precedente alla correzione, con l'impronta delle 52 dosi.
+    const stored = row!.payload as { draft: { payload: { items: { correctedFrom: number }[] } } };
+    stored.draft.payload.items[0].correctedFrom = 3;
+    const { error } = await w.db.from('whatsapp_proposals').update({ payload: stored }).eq('id', row!.id);
+    expect(error).toBeNull();
+    if (channel === 'Telegram') {
+      expect(tgText(await tg.tap(tgVerb(proposal, 'confirm')))).toContain('non distingue dosi e pezzi');
+    } else {
+      expect(await w.site(() => confirmFromSite(row!.id, row!.revision))).toMatchObject({
+        outcome: 'closed', message: expect.stringContaining('non distingue dosi e pezzi'),
+      });
+    }
+    expect(await stockOf(w, w.ingredients.farina)).toBe(50);
+    expect(await stockOf(w, w.ingredients.burro)).toBe(12);
+  });
+
   it.each([
     ['Ne sono uscite 70 invece di 60', '3 dosi', 3],
     ['Ho sfornato 70 brioche', '3,5', 3.5],

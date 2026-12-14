@@ -492,6 +492,11 @@ export function findQuantities(tokens: readonly Token[], skip: ReadonlySet<numbe
     if (tokens[end]?.norm === 'e' && /^mezz[oa]$/u.test(tokens[end + 1]?.norm ?? '') && !skip.has(end + 1)) {
       amount += 0.5;
       end += 2;
+      // «Tre e mezza dosi» ha l'unità dopo la frazione.
+      if (!info && !unitHole && !skip.has(end) && /^dos[ei]$/u.test(tokens[end]?.norm ?? '')) {
+        info = unitOf(tokens[end].norm);
+        end++;
+      }
     }
     if (!Number.isFinite(amount) || amount < 0) continue;
     out.push({ amount, unit: info, unitHole, start: i, end, raw: tokens.slice(i, end).map((x) => x.raw).join(' ') });

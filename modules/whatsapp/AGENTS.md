@@ -522,6 +522,9 @@ fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id
   scheda di quel lotto tramite `receipt.next`. La configurazione della base rimane sul sito.
 - `production.allergens` legge la dichiarazione della materia prima, l’anteprima di una ricetta o le schede
   storiche dei lotti. Le domande successive sullo stesso lotto conservano i vincoli sulla ricetta e sulla giornata.
+  In `laboratory.ts` il nome completo prevale su un frammento dello stesso nome nell’altro catalogo.
+  Se una ricetta e un ingrediente hanno lo stesso nome, si chiede quale scheda leggere. Una rettifica
+  può indicare entrambi i tipi di scheda. Un codice lotto continua a vincolare la ricerca.
   La stampa è un collegamento al sito solo per il lotto verificato. Mai dedurre allergeni dal nome o dalla ricetta
   corrente di un lotto storico. Si veda [ADR 021](../../docs/adr/021-allergeni.md).
 - Prove in `50-laboratorio.itest.ts` nei due canali e `9994-allergeni.spec.ts` nel browser.
@@ -538,6 +541,11 @@ fra una ricetta e il suo prodotto di magazzino viene da `preparations.product_id
   della ricetta (`state.recipes`): se cambia, la conferma non applica la versione vecchia (`P0274` nel database).
 - **Chiavi derivate.** Più ricette in un messaggio = una proposta, una conferma, una chiave per ricetta
   (`derivedKey(ctx.requestKey, …)`): il recupero ripete solo ciò che manca.
+- **Correzioni delle sfornate.** In «3 dosi di brioche, 54 pezzi, anzi 52» l’ultimo numero
+  corregge i pezzi. Se dice «anzi 3,5 dosi» cambia solo l’impasto. Con entrambi i valori
+  già letti, `preserveOriginal` evita che il modello chieda di nuovo la quantità. In caso di
+  ambiguità `production_quantities` chiede i due valori con le unità. Alla conferma, anche
+  dal sito, `quickProduce.preview` ferma le vecchie correzioni prive di `correctionUnit`.
 - **Contato ≠ scartato ≠ venduto.** `counter.close` porta per riga `counted` e `waste`. «Sono rimaste 7 brioche» è
   una rilevazione (`closing: false`, scarto 0); lo scarto esiste solo se detto («butto», «scarto», «invenduto»…);
   alla chiusura la destinazione non detta si chiede con `counter_destination` («Li butto» / «Li conservo»).
@@ -623,8 +631,9 @@ per la crostata?», «che cosa mi manca per 3 infornate di brioche?», «che cos
   saldo di Zucchero)»), non come un ingrediente che manca. Collaudi: `__tests__/coverage-answer.test.ts`,
   sezioni 4 e 4a di `21-copertura-ricette`.
 - **Copertura delle ricette** (`COVERAGE_BASIS`). Per i semilavorati conta solo i lotti validi oggi.
-  Per le materie prime usa il saldo registrato, inclusi i lotti scaduti. La verifica della singola ricetta
-  esclude gli impegni dei piani aperti. Il piano salvato considera invece la data della produzione.
+  Per le materie prime sottrae al saldo registrato i lotti già scaduti. La verifica della singola ricetta
+  esclude gli impegni dei piani aperti. Piano, simulazione e forno valutano le scadenze alla data richiesta.
+  Il giorno di scadenza è compreso. In simulazione si esclude solo il residuo non usato dai piani precedenti.
 - **Una ricetta per volta.** Ogni ricetta è confrontata da sola con l'intero saldo; quando due ricette coperte
   usano lo stesso ingrediente la risposta lo dichiara (`sharedStock`), e dice se insieme ci stanno.
 - **Letture paginate, niente `.in()` lungo** (`production/repository.getCoverageData`): una lettura troncata
@@ -940,6 +949,9 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
   variabili solo nei log). Su Railway solo l'API ufficiale. Non allentare: un controllo tolto qui accende il canale vero.
 - **Banco** (`readTelegramBenchConfig`): `TELEGRAM_TEST_ENGINE=1`, Supabase su `127.0.0.1`/`localhost`,
   nessuna variabile `RAILWAY_*`. Le variabili del banco non accendono mai la produzione.
+- Per aprire da Telegram i piani e le proposte, impostare `NEXT_PUBLIC_APP_URL` sul dominio
+  HTTPS pubblico del servizio. Dopo il rilascio, «Fammi vedere il piano di ieri» mostra il
+  collegamento se esiste un piano. La prova è di sola lettura.
 - La **route** verifica il segreto prima di leggere il corpo (403). **Testo e pulsanti** si elaborano PRIMA di
   rispondere e l'esito di `handleInbound` (`InboundOutcome`) decide: `handled` → 200; `busy` / `undelivered` /
   errore prima di uno stato salvato → 503 e Telegram riconsegna (dedup persistente su
@@ -1148,6 +1160,10 @@ La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza co
     «Pagina 1 di 2»), mai il destinatario («Spett.le», «Destinatario», «Cliente»), si ferma all'intestazione
     della tabella; con solo la P. IVA → nessun nome («Sul DDT non leggo con certezza il nome del fornitore»).
     Un nome salvato prima della correzione passa da `usableSupplierName` (riepilogo e precompilato di `/suppliers/new`).
+  - `documentSupplier` confronta solo i recapiti del mittente. Se nome e recapiti indicano ditte
+    diverse, o se ci sono quasi omonimi senza un’email risolutiva, la pratica resta da assegnare.
+    Per recuperare un refuso occorrono un solo candidato, l’email univoca, le stesse cifre nel nome
+    e nessun conflitto con il telefono. Mostrare sempre il nome originale e l’avviso.
   - **«Fornitore aggiunto»** (`added` nel payload) rilegge pratica e `ctx.catalog` (ricaricato a ogni turno):
     collegata → prossima domanda; non collegata → i candidati col nome letto (o i più recenti se il mittente è
     incerto) come scelta numerata. **Mai un collegamento senza la scelta e «Collega»**, nemmeno col fornitore appena creato.

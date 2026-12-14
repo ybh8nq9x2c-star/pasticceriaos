@@ -3,6 +3,7 @@ import { unitConversionFactor } from '@/lib/units';
 import type { IngredientRequirement as Requirement } from '@/modules/reporting/types';
 import type { Base, Input, Lot } from './preparation-repository';
 import { QUANTITY_EPS } from './requirements';
+import { netOfExpiry } from './planning-stock';
 
 type Formula = Pick<Base, 'product_id' | 'recipe_id' | 'name' | 'yield_per_batch' | 'unit' | 'expiry_days' | 'on_hand' | 'is_active'>;
 type Component = Omit<Input, 'organization_id' | 'line_id'>;
@@ -125,7 +126,7 @@ export function planPreparations(
         lot.quantity -= used;
         take -= used;
       }
-      const currentStock = Math.max(Math.min(0, row.currentStock), row.currentStock - expired);
+      const currentStock = netOfExpiry(row.currentStock, expired);
       const diff = totalRequired - currentStock;
       const estimatedShortage = diff > QUANTITY_EPS ? diff : 0;
       purchases.set(id, { ...row, currentStock, totalRequired, estimatedShortage,
@@ -135,5 +136,16 @@ export function planPreparations(
   const purchasing = [...purchases.values()];
   const raw = purchasing.map(r => ({ id: r.ingredientProductId, name: r.ingredientName, unit: r.unit,
     required: r.totalRequired, missing: r.estimatedShortage }));
-  return { steps, raw, productIds: [...formulas.keys()], purchasing };
+  // Il dettaglio del piano mostra la distinta diretta. Non sommare qui gli
+  // ingredienti delle basi, che sono già nel fabbisogno per gli acquisti.
+  // Per le basi la vista SQL ha già limitato il saldo ai lotti validi.
+  const direct = rows.map(row => {
+    const currentStock = purchases.get(row.ingredientProductId)?.currentStock;
+    if (currentStock === undefined || currentStock === row.currentStock) return row;
+    const gap = row.totalRequired - currentStock;
+    const estimatedShortage = gap > QUANTITY_EPS ? gap : 0;
+    return { ...row, currentStock, estimatedShortage,
+      estimatedShortageCost: row.currentUnitPrice == null ? null : row.currentUnitPrice * estimatedShortage };
+  });
+  return { steps, raw, productIds: [...formulas.keys()], purchasing, direct };
 }

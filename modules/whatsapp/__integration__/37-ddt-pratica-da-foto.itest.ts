@@ -252,7 +252,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     });
     const stock = (await stockOf(w, w.ingredients.farina))!;
     const rows = ['FAR00 | FARINA 00 | 1 | KG | 7.0 | LF9 | 31/10/2027 | 1.00000 | | 7.00'];
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ supplier: 'MOLINO VERDI S.R.L.', number: 'MV-77', date: '09/12/2026', rows, footer: false }));
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ supplier: 'MOLINO VERDI S.R.L.', supplierDetails: [], number: 'MV-77', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     expect(show('molino: apertura', o)).toMatch(/ordine del 09\/12\/2026/u);
     const t = show('molino: riepilogo', o);
@@ -304,6 +304,19 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     console.info(`conferme concorrenti:\n${both.join('\n---\n')}`);
     expect(both.filter((t) => /merce registrata a magazzino/u.test(t))).toHaveLength(1);
     expect(await count(w, 'inventory_movements')).toBe(moves + 1);
+  });
+
+  it('il nome del Molino con i recapiti di Dolce Forniture richiede una scelta prima del carico', async () => {
+    const stock = await stockOf(w, w.ingredients.farina);
+    const rows = ['FAR00 | FARINA 00 | 1 | KG | 7.0 | LF9 | 31/10/2027 | 1.00000 | | 7.00'];
+    const menu = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({
+      supplier: 'MOLINO VERDI S.R.L.', number: 'MV-78', date: '09/12/2026', rows, footer: false,
+    }));
+    const practice = await tg.tap(button(menu, 'Merce arrivata'));
+    expect(tgText(practice)).toContain('i recapiti del mittente indicano un altro fornitore');
+    expect(tgText(practice)).toContain('Quale fornitore collego?');
+    expect(() => tgVerb(practice, 'confirm')).toThrow();
+    expect(await stockOf(w, w.ingredients.farina)).toBe(stock);
   });
 
   it('due organizzazioni con lo stesso numero di DDT: due pratiche separate', async () => {

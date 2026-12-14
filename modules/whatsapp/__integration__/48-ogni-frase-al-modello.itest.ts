@@ -71,6 +71,22 @@ describe('preventivi e saldi', () => {
 });
 
 describe('dati di laboratorio', () => {
+  it.each([
+    ['Ho sfornato 3 dosi di brioche, 54 pezzi', 54],
+    ['Ho sfornato tre dosi di brioche, 54 pezzi, anzi 52', 52],
+  ] as const)('non richiede la quantità già dichiarata · %s', async (text, pieces) => {
+    await reset();
+    tg.claude = deps('haiku');
+    queue.fast.push(said('chiarimento', '', 'quantita'));
+    const initial = await stockOf(w, w.ingredients.farina);
+    const proposal = await tg.say(text);
+    expect(calls).toHaveLength(0);
+    expect(tgText(proposal)).toContain('Brioche · 3 dosi · ottenuti ' + pieces);
+    expect(tgVerb(proposal, 'confirm')).toBeTruthy();
+    expect(await stockOf(w, w.ingredients.farina)).toBe(initial);
+    await reset();
+  });
+
   it('con Haiku attivo legge schede e codici dal gestionale senza riscrivere il messaggio', async () => {
     await reset();
     tg.claude = deps('haiku');

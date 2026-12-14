@@ -29,6 +29,38 @@ const ADDRESS = /(?<![\p{L}])(?:via|viale|v\.le|piazza|p\.zza|corso|c\.so|strada
 const COLUMN = /(?<![\p{L}])(?:descrizione|articolo|quantit[aà]|q\.?\s?t[aà]|u\.?\s?m\.?|prezzo|importo|lotto|scadenza|sconto|colli|codice|cod\.)(?![\p{L}])/giu;
 /** Una riga di intestazione della tabella (almeno tre nomi di colonna). */
 const TABLE_HEADER = { test: (line: string) => (line.match(COLUMN) ?? []).length >= 3 };
+const cellsOf = (line: string) => line.split(/\s*\|\s*|\t+|\s{3,}/u).map(s => s.trim());
+
+/** I recapiti possono identificare il mittente solo se appartengono al suo blocco.
+ * La colonna del destinatario non si usa nemmeno quando la cella accanto è vuota. */
+export function senderContactLines(lines: readonly string[]): string[] {
+  const block: string[] = [];
+  let column: { index: number; count: number } | null = null;
+  for (const raw of lines.slice(0, 16)) {
+    const line = raw.trim();
+    if (!line) continue;
+    if (TABLE_HEADER.test(line) || /^(?:vettore(?!\s+mittente)|trasportatore)\b/iu.test(line)) break;
+    const cells = cellsOf(line);
+    if (column) {
+      if (cells.length !== column.count || !cells[column.index] || RECIPIENT.test(cells[column.index])) break;
+      block.push(cells[column.index]);
+      continue;
+    }
+    if (RECIPIENT.test(line)) {
+      const index = cells.findIndex(c => SENDER_LABEL.test(c) && !RECIPIENT.test(c));
+      if (index < 0 || !cells.some(c => RECIPIENT.test(c))) break;
+      column = { index, count: cells.length };
+      block.push(cells[index]);
+      continue;
+    }
+    if (line.includes('|')) {
+      if (DOC_LABEL.test(line) && !ADDRESS.test(line)) continue;
+      break;
+    }
+    block.push(line);
+  }
+  return block;
+}
 
 /** Un pezzo di riga che può essere un nome di fornitore (senza contare la forma societaria). */
 function plausibleName(segment: string): boolean {
@@ -66,7 +98,7 @@ export function senderName(lines: readonly string[]): string | null {
     if (TABLE_HEADER.test(line)) break;
     // Anche dopo il titolo, «Mittente» può intestare una colonna. Allineare
     // solo colonne esplicite e complete, mai scorrere sul destinatario.
-    const cells = line.split(/\s*\|\s*|\t+|\s{3,}/u).map(s => s.trim());
+    const cells = cellsOf(line);
     if (senderColumn) {
       const { index, columns }: { index: number; columns: number } = senderColumn;
       senderColumn = null;
@@ -178,6 +210,52 @@ function distance(a: string, b: string): number {
   return row[b.length];
 }
 const sameWord = (a: string, b: string) => a === b || (a.length >= 5 && b.length >= 5 && distance(a, b) <= 1);
+
+type Contact = { email?: string | null; phone?: string | null };
+export type SupplierNotice = 'contacts' | 'similar' | 'corrected';
+const mailKey = (s?: string | null) => s?.trim().toLowerCase();
+const phoneKey = (s?: string | null) => s?.trim().replace(/^(?:\+|00)39/u, '').replace(/\D/gu, '');
+
+/** Un nome letto sulla foto può coincidere per errore con un altro fornitore.
+ * Un recapito assegnato a un'altra ditta impedisce il collegamento. L'email
+ * univoca può confermare un solo refuso, mai sostituire un nome mancante. */
+export function documentSupplier<T extends Contact & { name: string }>(
+  read: Contact & { name: string | null }, suppliers: readonly T[],
+): { supplier: T | null; candidates: T[]; notice: SupplierNotice | null } {
+  const key = supplierKey(read.name ?? '');
+  if (!key.split(' ').some(w => w.length >= 3)) return { supplier: null, candidates: [], notice: null };
+  const exact: T[] = [], near: T[] = [];
+  for (const s of suppliers) {
+    const other = supplierKey(s.name);
+    if (other === key) exact.push(s);
+    else if (key.length <= 120 && sameWord(key, other)) near.push(s);
+  }
+  const email = mailKey(read.email), phone = phoneKey(read.phone);
+  const byEmail = email ? suppliers.filter(s => mailKey(s.email) === email) : [];
+  const byPhone = phone && phone.length >= 7 ? suppliers.filter(s => phoneKey(s.phone) === phone) : [];
+  const candidates = [...new Set([...exact, ...byEmail, ...byPhone, ...near])];
+  const match = exact[0];
+  const conflict = (s: T | undefined) => [byEmail, byPhone].some(list => list.length && (!s || !list.includes(s)));
+  if (!match && near.length === 1 && byEmail.length === 1 && byEmail[0] === near[0] && !conflict(near[0])) {
+    const savedPhone = phoneKey(near[0].phone);
+    const digits = (s: string) => s.replace(/\D/gu, '');
+    if ((!phone || !savedPhone || phone === savedPhone) && digits(key) === digits(supplierKey(near[0].name))) {
+      return { supplier: near[0], candidates, notice: 'corrected' };
+    }
+  }
+  if (conflict(match) && exact.length <= 1) return { supplier: null, candidates, notice: 'contacts' };
+  if (exact.length > 1 || (match && near.length && (byEmail.length !== 1 || byEmail[0] !== match))) {
+    return { supplier: null, candidates, notice: 'similar' };
+  }
+  return { supplier: match ?? null, candidates, notice: null };
+}
+
+export function supplierWarning(notice: SupplierNotice | null, name: string | null): string | null {
+  if (notice === 'contacts') return `Leggo «${name}», ma i recapiti del mittente indicano un altro fornitore. Controlla il documento e scegli la ditta.`;
+  if (notice === 'similar') return `Leggo «${name}». Ci sono più fornitori con nomi uguali o molto simili. Controlla il documento e scegli la ditta.`;
+  if (notice === 'corrected') return `Nella foto leggo «${name}». Ho riconosciuto il fornitore dall’email e dal nome simile. Controlla il nome prima di confermare.`;
+  return null;
+}
 
 /**
  * Un nome (detto o letto) contro i fornitori: `exact` con la stessa chiave; altrimenti `close` quando tutte le

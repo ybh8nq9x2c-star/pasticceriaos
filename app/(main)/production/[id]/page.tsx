@@ -65,11 +65,12 @@ export default async function ProductionDetailPage({
   const pending = isPendingConfirmation(plan.planDate, plan.status);
   const retryHref = `/production/${plan.id}`;
   const requirementsRead = getIngredientRequirements(plan.id);
-  const preparationRead = open ? requirementsRead.then(getPreparationPlan) : Promise.resolve(null);
+  const preparationRead = open ? requirementsRead.then(getPreparationPlan) : null;
+  const directRead = preparationRead ? preparationRead.then(result => result.direct) : requirementsRead;
   const { reads, values } = await settleSources({
     products: canComplete ? getSubstitutes() : Promise.resolve([]),
-    bases: preparationRead,
-    requirements: requirementsRead,
+    bases: preparationRead ?? Promise.resolve(null),
+    requirements: directRead,
     preflight: open ? getPlanPreflight(plan.id) : Promise.resolve(null),
     finished: completed ? getFinishedGoodsTheoretical(plan.planDate) : Promise.resolve(null),
     movements: completed ? getPlanMovements(plan.id) : Promise.resolve(null),
@@ -88,7 +89,7 @@ export default async function ProductionDetailPage({
   const incomplete = preflight && hasIncompleteRecipe(preflight);
   const canChooseCompleteVersion = preflight?.versions?.every(v => v.posted >= v.total ||
     canPostRecipe(v.current.lines) || (v.planned && canPostRecipe(v.planned.lines)));
-  const preflightShortages = preflight?.exceptions.filter((entry) => entry.kind === 'insufficient_stock').length;
+  const missingIngredients = requirements?.filter(row => row.estimatedShortage > 0).length;
   const toMake = values.bases?.steps ?? [];
   const baseMissingNow = toMake.length > 0 && preflight?.exceptions.some(entry =>
     entry.kind === 'insufficient_stock' && values.bases?.productIds.includes(entry.ingredientProductId),
@@ -186,7 +187,7 @@ export default async function ProductionDetailPage({
             ) : preflight ? (
               <p className="text-sm text-ink">
                 Servono {preflight.totals.ingredients} ingredienti
-                {' · '}{preflightShortages} mancanti
+                {missingIngredients !== undefined && ` · ${missingIngredients} mancanti`}
               </p>
             ) : <p className="text-sm font-semibold text-warning-strong">Anteprima non disponibile</p>}
             <SourceStamp section="preflight" source={sectionSource([reads.preflight])} retryHref={retryHref} />
@@ -301,7 +302,7 @@ export default async function ProductionDetailPage({
 
       <DetailDisclosure label="Dettaglio" testId="plan-block-dettaglio">
         <DetailDisclosure label="Fabbisogno ingredienti">
-          <p className="text-xs text-ink-muted">Quantità dalle ricette e dalle scorte attuali</p>
+          <p className="text-xs text-ink-muted">{open ? 'Quantità dalle ricette e dalle scorte utilizzabili il giorno della produzione' : 'Quantità dalle ricette e dalle scorte attuali'}</p>
           <SourceStamp section="fabbisogno" source={sectionSource([reads.requirements])} retryHref={retryHref} />
           {!requirements ? <p className="text-sm text-warning-strong">Non posso dire se basta.</p> : requirements.length === 0 ? (
             <p className="text-sm text-ink-muted">Nessun fabbisogno registrato per questo piano.</p>

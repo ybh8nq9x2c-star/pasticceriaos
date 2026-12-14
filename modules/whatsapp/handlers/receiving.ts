@@ -21,7 +21,7 @@ import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
 import type { PurchaseOrder } from '@/modules/ordering/types';
 import { fold, formatDate, formatQty, ofDate } from '../language';
-import { sourceCoverage } from '../reading';
+import { sourceCoverage, supplierQuestionText } from '../reading';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import type { Catalog } from '../frames';
@@ -154,7 +154,7 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
   if (!supplier) {
     return {
       kind: 'ask', field: 'supplier',
-      question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente, oppure aggiungilo dall'app (Fornitori › Nuovo) e poi scrivimi il suo nome. Tengo il documento da parte.`,
+      question: `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente, oppure aggiungilo dall'app (Fornitori › Nuovo) e poi scrivimi il suo nome. Tengo il documento da parte.`,
     };
   }
   if (payload.lines.length === 0) {

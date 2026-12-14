@@ -17,7 +17,7 @@
 //     è INCOMPLETA, non «coperta» per assenza di fabbisogno.
 // Ogni ricetta è valutata DA SOLA contro l'intero saldo: due ricette coperte che
 // usano lo stesso ingrediente non è detto che lo siano insieme (`sharedStock`).
-// Si usa il solo saldo: lotti scaduti e impegni dei piani aperti non si tolgono.
+// Il servizio esclude i lotti scaduti. Qui non si sottraggono gli impegni dei piani aperti.
 // =============================================================================
 
 import type { UnitOfMeasure } from '@/lib/database.types';
@@ -44,8 +44,10 @@ export interface CoverageLine {
   status: CoverageLineStatus;
   /** Fabbisogno per le dosi richieste; null se l'unità non si converte. */
   required: number | null;
-  /** Saldo registrato così com'è (anche negativo); null = mai registrato. */
+  /** Saldo al netto delle scadenze (anche negativo se già tale). null = mai registrato. */
   stock: number | null;
+  /** Quantità già esclusa dalla disponibilità per scadenza. */
+  expired?: number;
   /** Quanto manca, contando un saldo negativo come zero; null se non calcolabile. */
   missing: number | null;
   /** Solo per `unit_incompatible`: l'unità scritta nella ricetta. */
@@ -86,7 +88,7 @@ function incompleteReason(recipe: CoverageRecipe): IncompleteReason | null {
  * Copertura di UNA ricetta per `batches` dosi. `stockById` contiene SOLO gli
  * ingredienti che hanno un saldo registrato: un id assente è «saldo sconosciuto».
  */
-export function recipeCoverage(recipe: CoverageRecipe, batches: number, stockById: ReadonlyMap<string, number>): RecipeCoverage {
+export function recipeCoverage(recipe: CoverageRecipe, batches: number, stockById: ReadonlyMap<string, number>, expiredById: Record<string, number> = {}): RecipeCoverage {
   const base = { recipeId: recipe.id, recipeName: recipe.name, batches };
   const reason = incompleteReason(recipe);
   if (reason || !Number.isFinite(batches) || !(batches > 0)) {
@@ -97,7 +99,8 @@ export function recipeCoverage(recipe: CoverageRecipe, batches: number, stockByI
 
   let maxBatches: number | null = Number.POSITIVE_INFINITY;
   const lines: CoverageLine[] = perBatch.map((r): CoverageLine => {
-    const head = { ingredientProductId: r.ingredientProductId, ingredientName: r.ingredientName, unit: r.unit };
+    const expired = expiredById[r.ingredientProductId];
+    const head = { ingredientProductId: r.ingredientProductId, ingredientName: r.ingredientName, unit: r.unit, ...(expired > EPS ? { expired } : {}) };
     const stock = stockById.has(r.ingredientProductId) ? stockById.get(r.ingredientProductId)! : null;
     if (r.excluded.length > 0) {
       maxBatches = null;

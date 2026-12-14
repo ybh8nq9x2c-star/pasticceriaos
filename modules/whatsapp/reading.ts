@@ -8,8 +8,8 @@
 //   • il segnaposto [illeggibile] lascia APERTO il campo che copre (quantità o
 //     lotto) e non fa sparire la riga;
 //   • una cella vuota non diventa zero;
-//   • il fornitore è riconosciuto solo se una riga dell'intestazione contiene
-//     per intero il nome di UN fornitore già in anagrafica;
+//   • solo fornitori in anagrafica. Un singolo refuso richiede l'email
+//     univoca del mittente. Nomi e recapiti in conflitto restano da scegliere;
 //   • una tabella con intestazioni esplicite si legge cella per cella
 //     (goods-receipts/ddt-table): Colli non è Quantità, CFZ non è pezzi;
 //   • tre cose distinte: QUALITÀ DELLA FONTE (tagli segnalati e dove cadono:
@@ -30,7 +30,7 @@ import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
 import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing } from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
-import { matchSuppliers, senderName, unnamedSenderHeader } from '@/modules/goods-receipts/supplier-names';
+import { documentSupplier, senderContactLines, senderName, supplierWarning, unnamedSenderHeader, type SupplierNotice } from '@/modules/goods-receipts/supplier-names';
 import type { Catalog, IngredientRef, RecipeDraft } from './frames';
 import { resolveExactName, resolveSameName } from './resolve';
 
@@ -133,6 +133,7 @@ export interface DocumentReading {
   documentType: 'delivery_note' | 'invoice';
   supplierSaid: string | null;
   supplierId: string | null;
+  supplierNotice?: SupplierNotice;
   number: string | null;
   /** Il numero c'è sul foglio ma la foto lo taglia: non si usa ciò che resta, si chiede. */
   numberOpen: boolean;
@@ -170,13 +171,21 @@ const PHONE = /\btel(?:efono|\.)?\s*[:.]?\s*([+\d][\d .\-/]{5,20}\d)/iu;
  * mittente (le righe prima di «Codice cliente», «Destinatario», «Spett.»: la P. IVA del cliente non è sua).
  */
 export function readSupplier(lines: readonly string[], name: string | null): SupplierRead {
-  const block: string[] = [];
-  for (const line of lines.slice(0, 14)) {
-    if (/cod(?:ice|\.)?\s*cliente|destinatari|spett\.?|\|/iu.test(line)) break;
-    block.push(line);
-  }
-  const find = (re: RegExp) => block.map((l) => re.exec(l)?.[1] ?? null).find((v) => v) ?? null;
-  return { name, vat: find(VAT), email: find(EMAIL)?.toLowerCase() ?? null, phone: find(PHONE)?.trim() ?? null };
+  const block = senderContactLines(lines);
+  const unique = (re: RegExp) => {
+    const values = new Set(block.flatMap(line => [...line.matchAll(new RegExp(re.source, re.flags + 'g'))].map(m => m[1].trim().toLowerCase())));
+    return values.size === 1 ? [...values][0] : null;
+  };
+  return { name, vat: unique(VAT), email: unique(EMAIL), phone: unique(PHONE) };
+}
+
+/** Anche le azioni chieste nella didascalia devono spiegare perché manca il collegamento. */
+export function supplierQuestionText(text: string, said: string | null, catalog: Catalog): string {
+  if (!said) return 'Non leggo il fornitore sul documento.';
+  const read = readSupplier(normalizeTranscript(text).split(/\r?\n/u), said);
+  const match = documentSupplier(read, catalog.suppliers);
+  return supplierWarning(match.notice, said)
+    ?? (match.supplier ? `Sul documento leggo «${said}». Conferma il fornitore.` : `Sul documento leggo «${said}», che non è tra i tuoi fornitori.`);
 }
 
 const AMOUNT = String.raw`(?:eur(?:o)?|€)?\s*(\d{1,3}(?:[.\s]\d{3})*,\d{1,2}|\d+(?:[.,]\d{1,2})?)`;
@@ -636,21 +645,20 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   const rows: DocumentReading['rows'] = found.length > 0 ? (table ? 'columns' : 'text')
     : (table ? false : hasItemLikeRows(structure.lines)) ? 'unparsed' : 'absent';
 
-  // Mittente stampato (mai il contatore di pagina né il destinatario). Fornitore: UN fornitore esistente con lo
-  // stesso nome del mittente (a meno di forma societaria e punteggiatura), o una riga dell'intestazione che ne
-  // contiene per intero il nome.
+  // Conserva il mittente stampato anche quando il recapito permette di correggere un refuso.
   const sender = senderName(rawLines);
-  const sameName = sender ? matchSuppliers(sender, catalog.suppliers).exact : [];
-  const top = unnamedSenderHeader(rawLines).map((l) => fold(l));
-  // Se il mittente è leggibile ma sconosciuto, un nome in un'altra colonna
-  // (per esempio quello del destinatario) non autorizza alcun collegamento.
-  const named = sender ? sameName : catalog.suppliers.filter((s) => top.some((h) => h.includes(fold(s.name))));
-  const supplier = named.length === 1 ? named[0] : null;
+  const supplierRead = readSupplier(rawLines, sender);
+  // Se il nome è leggibile, non cercarne un altro nelle colonne del destinatario.
+  const top = sender ? [] : unnamedSenderHeader(rawLines).map(l => fold(l));
+  const names = sender ? [] : catalog.suppliers.filter(s => top.some(h => h === fold(s.name)));
+  const identity = sender ?? (names.length === 1 ? names[0].name : null);
+  const { supplier, notice } = documentSupplier({ ...supplierRead, name: identity }, catalog.suppliers);
 
   return {
     documentType: invoice ? 'invoice' : 'delivery_note',
-    supplierSaid: sender,
+    supplierSaid: identity,
     supplierId: supplier?.id ?? null,
+    ...(notice ? { supplierNotice: notice } : {}),
     number, numberOpen: source.numberCut,
     date, transportDate: fields.transportDate,
     total: source.cuts.some((c) => c.zone === 'total') ? null : fields.total,
@@ -662,7 +670,7 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
     ...(unsure.unplaced.length > 0 ? { uncertainUnplaced: unsure.unplaced } : {}),
     cut: source.blocking,
     coverage: source.blocking ? 'partial' : 'complete',
-    supplierRead: readSupplier(rawLines, sender),
+    supplierRead: { ...supplierRead, name: identity },
     amounts: readAmounts(rawLines),
   };
 }
@@ -696,6 +704,8 @@ export function openFields(reading: DocumentReading): string[] {
  * data, righe riconosciute, campi aperti, totale se letto. Niente recapiti, banche o pubblicità.
  */
 export function documentSummary(reading: DocumentReading, supplierName: string | null): string[] {
+  const warning = supplierWarning(reading.supplierNotice ?? null, reading.supplierSaid);
+  if (warning && !reading.supplierId) supplierName = null;
   const invoice = reading.documentType === 'invoice';
   const known = reading.number !== null;
   const what = invoice ? (known ? 'la fattura' : 'una fattura') : (known ? 'il DDT' : 'un DDT');
@@ -711,6 +721,7 @@ export function documentSummary(reading: DocumentReading, supplierName: string |
         ? `Ho riconosciuto ${head}, ma non sono riuscito a ricostruire le righe degli articoli. La foto si legge: è un limite della mia elaborazione, quindi non serve rimandarla.`
         : `Ho riconosciuto ${head}, ma nella lettura non ci sono le righe degli articoli. Se sul foglio ci sono, rimandami la foto con la tabella intera nell'inquadratura.`,
       ...(total ? [`${total[0].toUpperCase()}${total.slice(1)}.`] : []),
+      ...(warning ? [warning] : []),
       ...todo.filter(() => reading.numberOpen || reading.date === null),
     ];
   }
@@ -719,7 +730,7 @@ export function documentSummary(reading: DocumentReading, supplierName: string |
   const rows = n === 1 ? 'C\'è 1 riga da verificare' : `Ci sono ${n} righe da verificare`;
   return [
     `Ho riconosciuto ${head}. ${rows}${total ? ` e ${total}` : ''}.`,
-    ...todo, ...notes,
+    ...(warning ? [warning] : []), ...todo, ...notes,
   ];
 }
 

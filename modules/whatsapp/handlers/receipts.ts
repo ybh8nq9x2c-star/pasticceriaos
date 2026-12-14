@@ -18,7 +18,7 @@ import { convertQty } from '@/modules/goods-receipts/units';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { answerQty, formatDate, formatQty, ofDate } from '../language';
-import { sourceCoverage } from '../reading';
+import { sourceCoverage, supplierQuestionText } from '../reading';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
 import { planPractice, practiceLineSchema, receiptFacts } from './receiving';
@@ -408,7 +408,7 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     if (!supplier) {
       return {
         kind: 'ask', field: 'supplier',
-        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente.`,
+        question: `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente.`,
       };
     }
     const missing = payload.lots.findIndex((l) => l.unreadable && l.lotNumber === null);

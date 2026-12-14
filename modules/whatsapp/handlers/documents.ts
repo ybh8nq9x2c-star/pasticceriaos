@@ -22,7 +22,7 @@ import { loadReceivingState, resolveItemLinks, setItemLink } from '@/modules/goo
 import { itemKey, proposeLink } from '@/modules/goods-receipts/item-links';
 import { chooseLinks, lineHead, type UndecidedLink } from './link-choice';
 import { fold, formatDate, formatQty, ofDate } from '../language';
-import { readDocument, sourceCoverage } from '../reading';
+import { readDocument, sourceCoverage, supplierQuestionText } from '../reading';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import { chooseOrder } from './choose-order';
@@ -236,7 +236,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     if (!supplier) {
       return {
         kind: 'ask', field: 'supplier',
-        question: `${payload.supplierSaid ? `Sul documento leggo «${payload.supplierSaid}», che non è tra i tuoi fornitori.` : 'Non leggo il fornitore sul documento.'} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
+        question: `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente e tengo il documento da parte.`,
       };
     }
     if (payload.lines.length === 0) {

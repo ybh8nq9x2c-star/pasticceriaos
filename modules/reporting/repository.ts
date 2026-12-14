@@ -98,18 +98,16 @@ export async function listIngredientRequirements(
   planDate?: string,
 ): Promise<IngredientRequirement[]> {
   const supabase = await createClient();
-  let query = supabase
-    .from('v_ingredient_requirements')
-    .select('*')
-    .eq('organization_id', orgId)
-    .order('plan_date')
-    .order('ingredient_name');
-
-  if (planId) query = query.eq('production_plan_id', planId);
-  // Per giorno: la home legge il fabbisogno di oggi insieme al piano, senza aspettarne l'id.
-  if (planDate) query = query.eq('plan_date', planDate);
-
-  const { data, error } = await query;
+  const { data, error } = await readAllPages((start, end) => {
+    let query = supabase
+      .from('v_ingredient_requirements')
+      .select('*')
+      .eq('organization_id', orgId);
+    if (planId) query = query.eq('production_plan_id', planId);
+    if (planDate) query = query.eq('plan_date', planDate);
+    return query.order('plan_date').order('ingredient_name').order('production_plan_id')
+      .order('ingredient_product_id').range(start, end);
+  });
   if (error) throw mapSupabaseError(error);
 
   return (data ?? []).map((r) => ({

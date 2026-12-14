@@ -5,6 +5,7 @@
 // =============================================================================
 
 import { requireOrgId } from '@/modules/identity/service';
+import { getPreparationPlan } from '@/modules/production/preparation-service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { todayISODate } from '@/lib/utils';
 import * as repo from './repository';
@@ -38,10 +39,12 @@ export async function getIngredientRequirements(
   return repo.listIngredientRequirements(orgId, planId);
 }
 
-/** Fabbisogno del piano di un giorno (YYYY-MM-DD): una lettura, senza conoscere l'id del piano. */
+/** Fabbisogno del giorno al netto dei lotti scaduti, senza conoscere l'id del piano. */
 export async function getIngredientRequirementsForDate(planDate: string): Promise<IngredientRequirement[]> {
   const orgId = await requireOrgId();
-  return repo.listIngredientRequirements(orgId, undefined, planDate);
+  const rows = await repo.listIngredientRequirements(orgId, undefined, planDate);
+  if (!rows.length) return [];
+  return (await getPreparationPlan(rows)).direct;
 }
 
 /** Conteggi per la checklist di attivazione giorno-1 (sola lettura, head-only). */

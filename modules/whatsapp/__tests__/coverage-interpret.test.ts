@@ -17,6 +17,13 @@ const one = (recipeId: string, batches = 1, more: Record<string, unknown> = {}) 
 const opensNothing = (out: Outcome[]) => out.every((o) => o.type === 'read' || o.type === 'unknown' || o.type === 'ignored' || o.type === 'forbidden');
 
 describe('quali ricette posso fare con quello che ho', () => {
+  it('il vincolo sui lotti scaduti riguarda il saldo utilizzabile, senza cambiare la ricetta', () => {
+    expect(run('Mi basta il burro per 6 dosi di brioche senza usare i lotti scaduti?')).toEqual([
+      coverage({ items: [{ recipeId: 'r-brioche', batches: 6 }], ingredientProductIds: ['i-burro'] }),
+    ]);
+    expect(run('Mi basta il burro per 6 dosi di brioche senza zucchero?').some(o => o.type === 'read')).toBe(false);
+  });
+
   it('la frase esatta della schermata, da sola e dopo «Quanto farina ho?»', () => {
     expect(run('Quanto farina ho?')).toEqual([{ type: 'read', draft: { actionId: 'inventory.stock', payload: { ingredientProductIds: ['i-farina'] } } }]);
     expect(run('Con gli ingredienti che ho che ricette posso fare?')).toEqual([coverage()]);

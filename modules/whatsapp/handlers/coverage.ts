@@ -5,6 +5,7 @@
 // BakeryOs (modules/production/coverage.ts via production.getRecipeCoverage),
 // con la sessione di chi scrive: un id di un'altra pasticceria non trova nulla.
 import { doses as doseCount } from '@/modules/production/doses';
+import { amountText } from '@/modules/production/simulation';
 import { z } from 'zod';
 import { formatQuantityFull } from '@/lib/units';
 import { unitConversionFactor } from '@/modules/goods-receipts/units';
@@ -17,7 +18,7 @@ const uuid = z.string().uuid();
 
 /** Che cosa il calcolo NON considera: detto in ogni risposta, non solo nei casi dubbi. */
 export const COVERAGE_BASIS =
-  'Per i semilavorati conto i lotti validi oggi. Per le materie prime uso la giacenza registrata, inclusi i lotti scaduti. Non sottraggo gli impegni dei piani aperti.';
+  'Escludo i lotti già scaduti. Per i semilavorati conto solo i lotti validi oggi. Non sottraggo gli impegni dei piani aperti.';
 
 const MAX_COVERED = 10;
 const MAX_OTHERS = 6;
@@ -36,10 +37,15 @@ const INCOMPLETE: Record<NonNullable<RecipeCoverage['incompleteReason']>, string
   invalid_quantity: 'la ricetta ha una dose che non è un numero positivo',
 };
 
+function expiryDetail(l: CoverageLine): string {
+  return `${l.ingredientName} · servono ${amountText(l.required!, l.unit)}, disponibili ${amountText(l.stock!, l.unit)} (esclusi ${amountText(l.expired!, l.unit)} già scaduti)`;
+}
+
 function missingLine(l: CoverageLine): string {
   if (l.status === 'negative') {
     return `• ${l.ingredientName}: servono ${qty(l.required!, l.unit)}; il saldo è negativo (${qty(l.stock!, l.unit)}, da verificare) e lo conto come zero → mancano ${qty(l.missing!, l.unit)}`;
   }
+  if (l.expired) return `• ${expiryDetail(l)} → mancano ${amountText(l.missing!, l.unit)}`;
   return `• ${l.ingredientName}: servono ${qty(l.required!, l.unit)}, in magazzino ${qty(l.stock!, l.unit)} → mancano ${qty(l.missing!, l.unit)}`;
 }
 
@@ -134,6 +140,7 @@ function detail(c: RecipeCoverage, item: CoverageItem | undefined, focus: readon
   const asked = focus.flatMap((id) => {
     const l = c.lines.find((x) => x.ingredientProductId === id);
     if (!l || l.status !== 'covered') return [];
+    if (l.expired) return [`${expiryDetail(l)}.`];
     return [`${l.ingredientName}: servono ${qty(l.required!, l.unit)}, in magazzino ${qty(l.stock!, l.unit)}: basta.`];
   });
   return [

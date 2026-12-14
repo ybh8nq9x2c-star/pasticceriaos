@@ -23,8 +23,12 @@ export async function getPreparationPlan(requirements: IngredientRequirement[]) 
   const bases = requirements.length ? await repo.listBases(org) : [];
   const products = new Set(bases.map(b => b.product_id));
   if (!requirements.some(r => products.has(r.ingredientProductId))) {
-    // Conserva inalterate le righe originali per il riordino di più giorni senza basi.
-    return { ...planPreparations(requirements, [], [], [], today), productIds: [...products], purchasing: requirements };
+    const ids = [...new Set(requirements.map(r => r.ingredientProductId))];
+    const lots = ids.length ? await repo.planningLots(org, ids) : [];
+    const plan = planPreparations(requirements, [], [], lots, today);
+    // Il riordino di più giorni somma le righe originali e usa una sola volta
+    // il saldo al netto dei residui scaduti nel periodo.
+    return { ...plan, productIds: [...products], purchasing: plan.direct };
   }
   const lines = await repo.preparationInputs(org);
   const lots = await repo.planningLots(org, [...new Set([...products, ...lines.map(l => l.input_id), ...requirements.map(r => r.ingredientProductId)])]);

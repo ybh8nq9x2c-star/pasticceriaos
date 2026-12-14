@@ -117,6 +117,10 @@ interface Stranger {
 // Verbi che aprono una nuova richiesta dopo «e»: «ordina … e dimmi …».
 const VERB_START = /^(?:dimmi|dammi|fammi|mostra\w*|ordin[ai]\w*|riordin\w*|invia\w*|manda\w*|spedisci\w*|prepar\w*|archivi\w*|conserv\w*|controll\w*|confront\w*|registr\w*|apri\w*|chiudi\w*|annulla\w*|crea\w*|aggiungi\w*|segna\w*|complet\w*|applic\w*|ricord\w*|prendi\w*|cambia\w*|modific\w*|imposta\w*|quant[oaie])$/u;
 
+const PRODUCED_VERB = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*|fatta (?:un |una )?(?:altra )?infornata)\b/u;
+const PRODUCTION_FIX = /\b(?:anzi|volevo dire|no aspetta|correggo|rettifico|scusa)\b/u;
+const startsCorrection = (tokens: Token[], i: number) => PRODUCTION_FIX.exec(words(tokens.slice(i, i + 2)))?.index === 0;
+
 // Nella risposta sugli avanzi accettiamo un elenco di pezzi o un conteggio.
 // La presenza del nome di una ricetta, da sola, non basta a farne un conteggio.
 function counterList(tokens: Token[], ctx: InterpretContext): boolean {
@@ -164,6 +168,8 @@ function splitClauses(tokens: Token[], ctx: InterpretContext): Token[][] {
       // L'introduzione alla sfornata e il riepilogo delle dosi fanno parte dello stesso carico.
       if (t.norm === '.' && (/^(?:nuova|altra) (?:infornata|sfornata)$/u.test(words(current))
           || (/\b(?:infornata|sfornat\w*)\b/u.test(words(current)) && /^dosi (?:usate|impastate)\b/u.test(words(tokens.slice(i + 1, i + 4)))))) continue;
+      // La dettatura inserisce talvolta un punto prima di «anzi 52 pezzi».
+      if (t.norm === '.' && startsCorrection(tokens, i + 1) && PRODUCED_VERB.test(words(current))) continue;
       if (t.norm === '?') current.push(t);
       push();
       continue;
@@ -195,7 +201,7 @@ const FLAVOUR_LEAD = /^a(?:l|llo|lla|i|gli|lle)$/u;
 // Parole che stanno accanto a una quantità o reggono «al …» senza essere il nome di un prodotto.
 const NOT_A_PRODUCT = new RegExp(String.raw`^(?:oltre|insieme|assieme|rispetto|fino|vicino|accanto|riguardo|grazie|quanto|dentro|davanti|merito|` +
   String.raw`aggiung\w*|mett\w*|unisc\w*|pens\w*|arriv\w*|consegn\w*|ricev\w*|scaric\w*|aspett\w*|ordin\w*|riordin\w*|ritir\w*|dovevano|attes[oaie]|manc\w*|rest\w*|riman\w*|rimast\w*|avanz\w*|uscit\w*|ottenut\w*|previst\w*|butt\w*|conserv\w*|teng[oa]|teniamo|` +
-  String.raw`sono|erano|era|solo|soltanto|anche|ancora|circa|invece|anzi|senza|tranne|gia|forse|annulla|altr[oaie]|differenza|dopo|prima|poi|piu|meno|troppo|` +
+  String.raw`sono|erano|era|solo|soltanto|anche|ancora|circa|invece|anzi|correggo|rettifico|scusa|senza|tranne|gia|forse|annulla|altr[oaie]|differenza|dopo|prima|poi|piu|meno|troppo|` +
   String.raw`oggi|ieri|domani|stamattina|stasera|stanotte|adesso|ora|subito|appena|finora|mattina|sera|pomeriggio|notte|ne|lott[oi]|scadenz[ae]|scart\w*|peso|` +
   String.raw`total[ei]|nett[oi]|lord[oi]|precis[oi]|esatt[oi]|scars[oi]|abbondant[ei]|cadauno|roba|merce|prodott[oi]|material[ei]|cos[ae]|quell[oaie]|quest[oaie]|` +
   String.raw`euro|minut[oi]|or[ae]|giorn[oi]|settiman[ae]|mes[ei]|ann[oi]|volt[ae]|person[ae]|banco|piano|magazzino|forno|fornitor[ei]|client[ei]|` +
@@ -466,6 +472,58 @@ function outputWithoutProduct(clause: Clause): { obtained: number; expected: num
   return { obtained: (expected === qs[0] ? qs[1] : qs[0]).amount, expected: expected.amount };
 }
 
+/** Nella risposta a una domanda e in «Correggi» servono entrambe le unità. */
+function explicitProduction(quantities: Quantity[], tokens: Token[]) {
+  if (quantities.length !== 2 || quantities.some(q => tokens[q.start].negative) || /\b(?:o|oppure|anzi)\b/u.test(words(tokens))) return null;
+  const batch = quantities.find(q => q.unit?.kind === 'batch');
+  const output = quantities.find(q => q.unit?.kind === 'stock' && q.unit.unit === 'pz');
+  if (!batch || !output || batch.amount <= 0 || batch.amount !== Number(batch.amount.toFixed(4)) || !Number.isInteger(output.amount)) return null;
+  return { amount: batch.amount, unit: 'batches' as const, obtained: output.amount };
+}
+
+/** «3 dosi di brioche, 54 pezzi, anzi 52». La quantità vicina al nome è
+ * l'impasto. La correzione senza unità riguarda l'ultimo valore detto.
+ * Un'unità esplicita, invece, individua il valore anche a distanza. */
+function correctedProduction(clause: Clause, notes: string[]): RecipeItem | Outcome | null {
+  const { tokens, quantities, recipes } = clause;
+  if (quantities.length < 2 || !quantities.some(q => q.unit?.kind === 'batch')) return null;
+  const fixes = tokens.flatMap((t, i) => i >= quantities[0].end && t.kind === 'word' && startsCorrection(tokens, i) ? [i] : []);
+  const ambiguous = /\b(?:o|oppure)\b/u.test(clause.text) || quantities.some(q => tokens[q.start].negative);
+  if (!fixes.length && !ambiguous) return null;
+  if (!recipes.length || !recipes.every(r => r.ref.id === recipes[0].ref.id) || clause.recipeDoubts.length ||
+      clause.ingredients.length || clause.strangers.length) {
+    return explain('Quale sfornata vuoi correggere? Scrivi il prodotto, le dosi e i pezzi ottenuti per una ricetta alla volta.');
+  }
+  const recipe = recipes[0].ref;
+  const ask = (): Outcome => ({
+    type: 'ask', notes, question: `Quante dosi di ${recipe.name} hai usato e quanti pezzi hai ottenuto? Scrivi entrambi i valori con le unità.`,
+    pending: { field: 'production_quantities', frame: { kind: 'produced', items: [{ recipeId: recipe.id, amount: null, unit: 'batches' }] } },
+  });
+  if (ambiguous || clause.hasHole || fixes.length !== 1) return ask();
+  const [fix] = fixes;
+  const replacement = quantities.find(q => q.start > fix);
+  if (!replacement) return ask();
+  const original = quantities.filter(q => q !== replacement);
+  const actual = original.filter(q => !markedExpected(clause, q));
+  const batch = actual.find(q => q.unit?.kind === 'batch');
+  const pieces = actual.find(pieceLike);
+  if (!batch || actual.length !== (pieces ? 2 : 1) || (pieces && !Number.isInteger(pieces.amount))) return ask();
+  const last = original.filter(q => q.end <= fix).at(-1);
+  const target = !replacement.unit ? last : replacement.unit.kind === 'batch' ? batch : pieceLike(replacement) ? pieces : null;
+  if (!target || target.end > fix || (target !== batch && target !== pieces)) return ask();
+  // «54 brioche con 3 dosi, anzi 52» può riferirsi anche alle brioche.
+  if (target === batch && pieces && pieces.end <= fix && !replacement.unit && Number.isInteger(replacement.amount)) return ask();
+  const doses = target === batch ? replacement.amount : batch.amount;
+  const obtained = target === pieces ? replacement.amount : pieces?.amount;
+  if (doses <= 0 || doses !== Number(doses.toFixed(4)) || (obtained != null && !Number.isInteger(obtained))) return ask();
+  const unit = target === batch ? (doses === 1 ? 'dose' : 'dosi') : (obtained === 1 ? 'pezzo' : 'pezzi');
+  notes.push(`Uso ${answerQty(replacement.amount)} ${unit} al posto di ${answerQty(target.amount)}.`);
+  return {
+    recipeId: recipe.id, amount: doses, unit: 'batches', obtained,
+    correctedFrom: target === batch ? target.amount : undefined,
+  };
+}
+
 function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose: Quantity[] }, items: RecipeItem[]): RecipeItem[] {
   // «Brioche, 3 dosi e 54 pezzi» e «3 dosi di brioche, uscite 54 brioche»
   // descrivono una sola sfornata. Le due quantità possono essere entrambe
@@ -476,7 +534,7 @@ function producedItems(clause: Clause, rec: { pairs: Paired<RecipeRef>[]; loose:
     const batch = actual.find(q => q.unit?.kind === 'batch');
     const pieces = actual.find(q => pieceLike(q) && !q.unitHole && Number.isInteger(q.amount));
     const output = /\b(?:uscit[ie]|ottenut[ie]|ricavat[ie])\b/u.test(clause.text);
-    if (actual.length === 2 && batch && pieces && (output || (items.length === 1 && pieces.unit))) {
+    if (actual.length === 2 && batch && pieces && (output || (items.length === 1 && (pieces.unit || rec.pairs[0].quantity === pieces)))) {
       return [{ ...items[0], amount: batch.amount, unit: 'batches', obtained: pieces.amount }];
     }
   }
@@ -557,6 +615,7 @@ const CAN_MAKE = new RegExp(String.raw`\b${CAN} (?:(?:ancora|gia|oggi|adesso|ora
 /** «fare» da solo è troppo generico («cosa posso fare?» chiede che cosa sa fare il canale). */
 const PRODUCE_VERB = /\b(?:produrre|sfornare|infornare|cucinare)\b/u;
 const ENOUGH = /\b(?:bast\w+|abbastanza|sufficient\w*|a sufficienza|ce la faccio|ce la facciamo)\b/u;
+const EXCLUDE_EXPIRED = /\bsenza (?:usare|utilizzare|contare|includere|considerare) (?:i )?lotti scaduti\b/iu;
 const ON_HAND = /\b(?:ingredient\w*|scort\w*|giacenz\w*|magazzino|dispensa|materie prime|(?:quello|quel|cio) che (?:ho|abbiamo|c e|mi resta|mi rimane|ci resta|ci rimane|resta|rimane))\b/u;
 const MISSING_FOR = /\b(?:cosa|cos|che|quali ingredienti|quanto) (?:e che )?(?:mi |ci )?(?:manca|mancano|serve|servono|occorre|occorrono) (?:ancora )?per\b/u;
 const NEEDS = /\b(?:serv\w+|occorr\w+|ci vuole|ci vogliono|manc\w+)\b/u;
@@ -1648,23 +1707,28 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
   if (/\b(?:complet\w*|chiud\w*|conferm\w*)\b/u.test(t) && /\b(?:piano|produzione)\b/u.test(t)) {
     return { type: 'write', frame: { kind: 'direct' }, notes, draft: { actionId: 'production.plan_complete', payload: { planDate: planDay(future, ctx) } } };
   }
-  const producedVerb = /\b(?:sfornat\w*|appena (?:fatt|prodott|cott|uscit)\w*|(?:ho|abbiamo) (?:appena |gia )?(?:fatto|prodotto|finito|cotto|sfornato)|sono uscit\w*|fatta (?:un |una )?(?:altra )?infornata)\b/u.test(t);
+  const producedVerb = PRODUCED_VERB.test(t);
   const planVerb = /\b(?:facciamo|faremo|produciamo|prepariamo|da fare|in piano|pianific\w*|in produzione|metti\w*|aggiung\w*|servono|faccio|preparo)\b/u.test(t);
   if (producedVerb && future && future.iso > ctx.today) {
     return explain('Questa data è futura. Puoi preparare il piano e registrare la sfornata il giorno della produzione.');
   }
-  const produced = producedVerb ? producedItems(clause, rec, recipeItems) : null;
+  const correction = producedVerb || (!future && !planVerb && clause.quantities.length >= 3)
+    ? correctedProduction(clause, notes) : null;
+  if (correction && 'type' in correction) {
+    return producedVerb ? correction : explain('Vuoi modificare il piano o registrare una sfornata? Indica il prodotto, le dosi e i pezzi.');
+  }
+  const produced = correction ? [correction] : producedVerb ? producedItems(clause, rec, recipeItems) : null;
   if (clause.recipes.length > 0 && (rec.pairs.some((p) => p.quantity) || produced?.some(item => item.obtained != null))) {
-    noteCorrections(recipeItems);
-    if (produced) return build({ kind: 'produced', items: produced });
+    if (!correction) noteCorrections(recipeItems);
+    if (producedVerb && produced) return build({ kind: 'produced', items: produced });
     if (future || planVerb) return build({ kind: 'plan', date: planDay(future, ctx), items: recipeItems });
     // Nessun verbo e nessuna data: restano plausibili due letture, e solo quelle.
     return {
       type: 'choice', notes,
       question: `${clause.said}: le metto nel piano di ${pageDayWord(ctx)} o sono già sfornate?`,
       options: [
-        { label: `Piano di ${pageDayWord(ctx)}`, frame: { kind: 'plan', date: planDay(null, ctx), items: recipeItems } },
-        { label: 'Già sfornate', frame: { kind: 'produced', items: producedItems(clause, rec, recipeItems) } },
+        { label: `Piano di ${pageDayWord(ctx)}`, frame: { kind: 'plan', date: planDay(null, ctx), items: correction ? [{ ...correction, obtained: undefined }] : recipeItems } },
+        { label: 'Già sfornate', frame: { kind: 'produced', items: produced ?? producedItems(clause, rec, recipeItems) } },
       ],
     };
   }
@@ -1907,7 +1971,9 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   // L'inciso iniziale sugli avanzi non fa parte dei dati della prenotazione.
   const request = text.replace(/^\s*(?:lascia (?:gli )?avanzi come sono|non (?:toccare|cambiare) (?:gli )?avanzi|cambiando discorso)\s*[,.:;]\s*(?=(?:prenot\w*|segna\w*)\b)/iu, '');
   const vocabulary = buildVocabulary(names);
-  const tokens = tokenize(request, vocabulary);
+  // In una domanda di copertura «senza usare i lotti scaduti» descrive il
+  // saldo già usato dal calcolo. «Brioche senza zucchero» resta un nome distinto.
+  const tokens = tokenize(ENOUGH.test(fold(request)) ? request.replace(EXCLUDE_EXPIRED, ' ') : request, vocabulary);
   const clauses = splitClauses(tokens, ctx).map((c) => analyse(c, ctx));
   const original = fold(request).replace(/[^\p{L}\d]+/gu, ' ').trim();
   // Nessuna consultazione del messaggio composto aggira un rifiuto.
@@ -2036,6 +2102,12 @@ const RECEIPT_QUESTION = /\bcome (?:lo |la |li |le )?(?:carico|registro la conse
  * quando il modello non risponde o suggerisce un'operazione differente. */
 export function preserveOriginal(text: string, outcomes: readonly Outcome[]): boolean {
   const t = fold(text).replace(/[^\p{L}\d]+/gu, ' ');
+  if (EXCLUDE_EXPIRED.test(t) && outcomes.some(o => o.type === 'read' && o.draft.actionId === COVERAGE)) return true;
+  if (PRODUCTION_FIX.test(t) && /\b(?:dos[ei]|infornat[ae])\b/u.test(t) &&
+      (PRODUCED_VERB.test(t) || outcomes.some(o => o.type === 'choice' && o.options.some(option => option.frame.kind === 'produced')))) return true;
+  if (outcomes.some(o => (o.type === 'write' && o.frame.kind === 'produced' &&
+      o.frame.items.every(item => item.unit === 'batches' && (item.obtained != null || item.correctedFrom != null)))
+      || (o.type === 'ask' && o.pending.field === 'production_quantities'))) return true;
   if (NO_CHANGE.test(t) || DISTRIBUTION.test(t) || SHIFT_STATUS.test(t) || DUPLICATE_WARNING.test(t) || RECEIPT_QUESTION.test(t)
       || (COUNTED.test(t) && /\b(?:banco|scart\w*|butt\w*|conserv\w*)\b/u.test(t)) || /\b(?:scart\w*|butt\w*) \w+ (?:delle|dei|su)\b/u.test(t)
       || /\b(?:lascia (?:gli )?avanzi|riga \d+|anzi alle|non alle|volevo dire alle|correggo alle)\b/u.test(t)) return true;
@@ -2171,7 +2243,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
   // La domanda è su UNA voce («Quante dosi di Crostata?»). Un messaggio che nomina un'altra ricetta o un altro
   // ingrediente («9 dosi di brioche», «ho sfornato 2 crostate e 5 cornetti») è una richiesta nuova, non la risposta:
   // prima il suo primo numero finiva sulla voce chiesta.
-  const ITEM_FIELDS = ['recipe_unit', 'recipe_batches', 'recipe_pieces', 'recipe_yield', 'ingredient_amount'];
+  const ITEM_FIELDS = ['recipe_unit', 'recipe_batches', 'recipe_pieces', 'recipe_yield', 'ingredient_amount', 'production_quantities'];
   if (ITEM_FIELDS.includes(pending.field)) {
     if (separateRequest(frame, reply, ctx)) return null;
     const asked = pending.field === 'ingredient_amount'
@@ -2239,18 +2311,17 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
         },
       };
     }
+    case 'production_quantities':
     case 'recipe_batches': {
       const item = recipeItems(frame)?.[pending.index ?? 0];
-      if (item && frame.kind === 'produced' && quantities.length === 2 && dates.length === 0) {
-        const batch = quantities.find(q => q.unit?.kind === 'batch');
-        const output = quantities.find(q => q.unit?.kind === 'stock' && q.unit.unit === 'pz');
-        if (batch && output && batch.amount > 0 && batch.amount === Number(batch.amount.toFixed(4)) && Number.isInteger(output.amount)) {
-          item.amount = batch.amount;
-          item.unit = 'batches';
-          item.obtained = output.amount;
+      if (item && frame.kind === 'produced' && dates.length === 0) {
+        const amounts = explicitProduction(quantities, tokens);
+        if (amounts && !NO_CHANGE.test(text)) {
+          Object.assign(item, amounts);
           return rebuild(frame);
         }
       }
+      if (pending.field === 'production_quantities') return null;
       if (item && first?.amount === 0 && quantities.length === 1 && (!first.unit || first.unit.kind === 'batch')) return dropRecipe(frame);
       if (!item || !first || quantities.length !== 1 || first.amount !== Number(first.amount.toFixed(4)) || first.amount <= 0 || (first.unit && first.unit.kind !== 'batch')) return null;
       if (frame.kind === 'produced' && (item.unit === 'pieces' || !item.unit) && item.obtained == null) {
@@ -2458,7 +2529,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
  */
 export function amendFrame(original: Frame, reply: string, ctx: InterpretContext): Outcome | null {
   if (original.kind === 'commercial') return commercialReply({ frame: original, field: 'amend' }, reply, ctx);
-  if (['counter_close', 'counter_waste', 'sale', 'count', 'waste'].includes(original.kind) && separateRequest(original, reply, ctx)) return null;
+  if (['counter_close', 'counter_waste', 'sale', 'count', 'waste', 'produced'].includes(original.kind) && separateRequest(original, reply, ctx)) return null;
   const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map((r) => r.name);
   // «da 12 a 17»: il valore nuovo è il secondo, il primo è quello che si corregge.
   const said = reply.replace(/\bda\s+\d+(?:[.,]\d+)?\s+a\s+(\d+(?:[.,]\d+)?)/giu, '$1');
@@ -2488,11 +2559,31 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
       : frame.kind === 'counter_waste' ? [frame.item] : null;
   const ingredientList = frame.kind === 'order' ? frame.lines : frame.kind === 'count' || frame.kind === 'waste' ? [frame.item] : null;
 
+  // Il riepilogo non conserva l'ordine in cui erano stati detti i due valori.
+  // «52» da solo non basta per cambiare le dosi o i pezzi di una sfornata.
+  if (frame.kind === 'produced' && frame.items.length === 1 && clause.quantities.length &&
+      clause.recipes.every(m => m.ref.id === frame.items[0].recipeId)) {
+    if (clause.ingredients.length || clause.strangers.length || clause.recipeDoubts.length || clause.dates.length || clause.question) return null;
+    if (NO_CHANGE.test(clause.text) || clause.quantities.some(q => tokens[q.start].negative)) return null;
+    const amounts = explicitProduction(clause.quantities, tokens);
+    if (amounts) {
+      frame.items[0] = { recipeId: frame.items[0].recipeId, ...amounts };
+      return buildFrame(frame, ctx.catalog);
+    }
+    const item = frame.items[0];
+    const [q] = clause.quantities;
+    if (item.unit === 'batches' && item.obtained != null && (clause.quantities.length !== 1 ||
+        (!q.unit && !clause.recipes.length) || q.unitHole || (q.unit?.kind !== 'batch' && (!pieceLike(q) || !Number.isInteger(q.amount))))) {
+      return { type: 'ask', notes: [], question: 'Vuoi correggere le dosi o i pezzi ottenuti? Scrivi la quantità con la sua unità.',
+        pending: { field: 'amend', frame } };
+    }
+  }
+
   const reviseRecipe = (before: RecipeItem, after: RecipeItem): RecipeItem => {
     if (frame.kind === 'produced') {
       // «Correggi → 3,5 dosi» lascia intatti i pezzi. «Correggi → 70 pezzi»
       // non modifica la quantità di impasto già dichiarata.
-      if (before.unit === 'batches' && after.unit === 'pieces') return { ...before, obtained: after.amount };
+      if (before.unit === 'batches' && (after.unit === 'pieces' || (!after.unit && before.obtained != null))) return { ...before, obtained: after.amount };
       if (after.unit === 'batches') {
         const obtained = before.obtained ?? (before.unit === 'pieces' || !before.unit ? before.amount : null);
         return obtained == null ? after : { ...after, obtained };

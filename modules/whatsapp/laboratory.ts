@@ -4,6 +4,7 @@ import type { Clause, InterpretContext, Outcome } from './interpret';
 import { buildFrame, type Frame, type RecipeRef } from './frames';
 import { guideReply } from './guide';
 import { fold, type Quantity } from './language';
+import type { Mention, Ref } from './resolve';
 
 const ALLERGENS = 'production.allergens';
 const BASES = 'production.preparations';
@@ -36,11 +37,11 @@ export function laboratoryTurn(outcomes: Outcome[]) {
 
 /** Una correzione esplicita vale solo se identifica un singolo nome
  * esatto. Non si scarta mai un codice lotto per consultare la ricetta. */
-export function correctedAllergy(raw: string, ctx: InterpretContext): Outcome | null {
-  const text = fold(raw);
+export function correctedAllergy(message: string, ctx: InterpretContext): Outcome | null {
+  const text = fold(message);
   if (!ALLERGY.test(text) || CHANGE.test(text) || LABEL.test(text)) return null;
   const correction = /\b(?:per sbaglio|per errore|intendo|anzi|mi correggo|volevo dire)\b/u.exec(text);
-  const excluded = /[,;]\s*non (?:quella |dell[ao] |del |la |il )/u.exec(text);
+  const excluded = /[,;]\s*non (?:quella |dell[ao] |del |la |il )|[.,;?!]\s*(?:avevo|ho) detto .+ per (?:errore|sbaglio)[.!?]*$/u.exec(text);
   const prefix = /^non .+?[,;]\s*(?:chiedo|intendo)\b/u.exec(text);
   if (!correction && !excluded && !prefix) return null;
   const clarify = () => ask('Per quale prodotto devo controllare gli allergeni? Scrivi il nome completo o il codice del lotto.', ALLERGENS);
@@ -50,17 +51,44 @@ export function correctedAllergy(raw: string, ctx: InterpretContext): Outcome | 
       : text.slice(correction!.index + correction![0].length);
   const words = target.replace(/[^\p{L}\d]+/gu, ' ').trim();
   if (/\b(?:oppure|o|non|tranne|senza|con|altro|altra)\b/u.test(words)) return clarify();
-  const requested = words.replace(/\s+che allergeni ha$/u, '').replace(/^(?:(?:voglio|gli|che|quali|sono|allergen[ei]|della|dell|del|delle|di|la|il|ha|quella|nella|ricetta|per)\s+)+/u, '');
-  const matches = ctx.catalog.recipes.filter(r => {
-    const name = fold(r.name).replace(/[^\p{L}\d]+/gu, ' ').trim();
-    if (!name) return false;
-    if (requested === name) return true;
+  const requested = words.replace(/\s+che allergeni ha$/u, '').replace(/^(?:(?:voglio|gli|che|quali|sono|allergen[ei]|della|dell|del|delle|di|la|il|ha|quella|nella|ricetta|ingrediente|per)\s+)+/u, '');
+  const name = (ref: Ref) => fold(ref.name).replace(/[^\p{L}\d]+/gu, ' ').trim();
+  const recipes = /\bingrediente\b/u.test(words) ? [] : ctx.catalog.recipes;
+  const bases = new Set(ctx.catalog.recipes.map(r => r.preparation?.productId));
+  const ingredients = /\bricetta\b/u.test(words) ? [] : ctx.catalog.ingredients.filter(i => !bases.has(i.id));
+  let matches = recipes.filter(r => name(r) === requested);
+  let raw = ingredients.filter(i => name(i) === requested);
+  if (!matches.length && !raw.length) {
     // «Crema al limone per sbaglio ... della catalana» riprende «crema».
-    const [noun, ...rest] = name.split(' ');
-    return rest.length > 0 && text.split(/\s+/u).includes(noun) && requested === rest.join(' ');
-  });
-  if (matches.length !== 1 || ctx.catalog.ingredients.some(i => fold(i.name) === requested)) return clarify();
-  return read(ALLERGENS, { recipeId: matches[0].id });
+    const shortened = (ref: Ref) => {
+      const [noun, ...rest] = name(ref).split(' ');
+      return rest.length > 0 && text.split(/\s+/u).includes(noun) && requested === rest.join(' ');
+    };
+    matches = recipes.filter(shortened);
+    raw = ingredients.filter(shortened);
+  }
+  if (!requested || matches.length + raw.length !== 1) return clarify();
+  return read(ALLERGENS, matches.length ? { recipeId: matches[0].id } : { ingredientProductId: raw[0].id });
+}
+
+// Solo per le schede. «Crema» può essere l'inizio di molte materie prime,
+// ma non rende ambigua la ricetta «Crema Catalana» scritta per intero, e viceversa.
+// Restano i nomi omonimi, le varianti non riconosciute e i dubbi su altre parole.
+function allergySubjects(c: Clause, ctx: InterpretContext) {
+  const exact = (m: Mention<Ref>) => m.full && !m.fuzzy && !m.qualifier;
+  const covered = (names: Mention<Ref>[]) => (m: { start: number; end: number; full?: boolean; fuzzy?: boolean }) =>
+    names.some(n => exact(n) && n.start <= m.start && n.end >= m.end
+      && (n.start < m.start || n.end > m.end || m.full === false || m.fuzzy));
+  const inRecipe = covered(c.recipes);
+  const inIngredient = covered(c.ingredients);
+  const filtered = {
+    ...c,
+    recipes: c.recipes.filter(m => !inIngredient(m)),
+    ingredients: c.ingredients.filter(m => !inRecipe(m)),
+    ingredientDoubts: c.ingredientDoubts.filter(d => !inRecipe(d)),
+    recipeDoubts: c.recipeDoubts.filter(d => !inIngredient(d)),
+  };
+  return { ...subjects(filtered, ctx), recipeDoubts: filtered.recipeDoubts };
 }
 
 function subjects(c: Clause, ctx: InterpretContext) {
@@ -91,11 +119,11 @@ function allergyQuery(c: Clause, ctx: InterpretContext, follow: boolean, last?: 
   const recent = follow && !!previous;
   if (!explicit && !recent && !(code && !OTHER.test(t) && !MADE.test(t))) return null;
   if (CHANGE.test(t) && !LABEL.test(t)) return explain(guideReply('site.allergens')!);
-  const { recipes, raw, ingredientDoubts } = subjects(c, ctx);
+  const { recipes, raw, ingredientDoubts, recipeDoubts } = allergySubjects(c, ctx);
   const label = LABEL.test(t) || ((recent || !!code) && previous?.label === true);
   const today = /\b(?:oggi|odiern[oi]|al banco|a banco|stamattina)\b/u.test(t) || (recent && previous?.today === true);
   const filter = { ...(label ? { label: true } : {}), ...(today ? { today: true } : {}) };
-  const doubts = [...c.recipeDoubts, ...ingredientDoubts];
+  const doubts = [...recipeDoubts, ...ingredientDoubts];
   if (doubts.length || recipes.length > 1 || c.hasHole) {
     const candidates = doubts[0]?.candidates ?? recipes;
     return ask('Quale prodotto intendi? ' + candidates.slice(0, 4).map(r => r.name).join(' · ') + '. Puoi anche scrivere il codice del lotto.', ALLERGENS, filter);
@@ -113,8 +141,15 @@ function allergyQuery(c: Clause, ctx: InterpretContext, follow: boolean, last?: 
   if (codes.length || /\b(?:questo lotto|quel lotto|lotto numero)\b/u.test(t) || c.dates.some(d => d.iso !== ctx.today)) return needCode();
   // «La brioche contiene latte?» riguarda la brioche, non la scheda del latte.
   const ingredientOnly = /\b(?:ingrediente|scheda del fornitore|dichiarazione del fornitore)\b/u.test(t);
+  const recipeOnly = /\bricetta\b/u.test(t);
   const exactPair = recipe && raw.some(m => c.recipes.some(r => r.start === m.start && r.ref.id === recipe.id));
-  if (exactPair && !ingredientOnly && !/\bricetta\b/u.test(t)) return ask('Intendi la ricetta o l’ingrediente? Specifica quale insieme al nome.', ALLERGENS, filter);
+  if ((exactPair && ingredientOnly === recipeOnly) || (recipeOnly && !recipe && raw.length)) {
+    return ask('Intendi la ricetta o l’ingrediente? Specifica quale insieme al nome.', ALLERGENS, filter);
+  }
+  if (recipe && raw.length && !exactPair && /\b(?:oppure|o|e|anche)\b/u.test(t)
+      && !/\b(?:contiene|contengono|tracce|senza|allergic\w*|intolleran\w*)\b/u.test(t)) {
+    return ask('Hai indicato più prodotti. Scrivi un solo nome o il codice del lotto.', ALLERGENS, filter);
+  }
   if (recipe && !ingredientOnly) return read(ALLERGENS, { recipeId: recipe.id, ...filter, ...(/\blott[oi]\b/u.test(t) && { label: true }) });
   // Dopo la scheda di un lotto «e le tracce di latte?» chiede ancora quel lotto.
   // Non si restringono i risultati all’allergene nominato, né si certifica l’assenza degli altri.

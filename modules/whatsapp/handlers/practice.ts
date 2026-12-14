@@ -24,7 +24,7 @@ import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
 import type { PurchaseOrder } from '@/modules/ordering/types';
-import { matchSuppliers, spokenSupplier, supplierKey, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
+import { documentSupplier, matchSuppliers, spokenSupplier, supplierKey, supplierWarning, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { practiceLink, siteLink } from '../site-link';
@@ -153,7 +153,12 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   if (payload.numberOpen && !payload.number) {
     return { kind: 'ask', field: 'number', question: 'Il numero di questo DDT nella foto non si legge per intero. Scrivimelo com\'è stampato, oppure tocca «Senza numero».', options: [{ label: 'Senza numero', value: 'senza numero' }] };
   }
-  const supplier = payload.supplierId ? ctx.catalog.suppliers.find((s) => s.id === payload.supplierId) ?? null : null;
+  // Tra foto e apertura l'anagrafica può cambiare. Un nuovo dubbio rende
+  // necessaria una scelta esplicita, senza associare alla pratica un ordine.
+  const identity = payload.supplierRead?.name ? documentSupplier(payload.supplierRead, ctx.catalog.suppliers) : null;
+  const previous = ctx.catalog.suppliers.find(s => s.id === payload.supplierId);
+  const supplier = previous && (!identity || identity.supplier?.id === previous.id) ? previous : null;
+  const warning = supplierWarning(identity?.notice ?? null, payload.supplierRead?.name ?? null);
   const name = `DDT${payload.number ? ` ${payload.number}` : ''}`;
 
   // ── Lo stesso file è già una pratica: la si riprende, senza rileggere nulla ──
@@ -244,9 +249,10 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   const goods = goodsCheck(sheet, payload.amounts.goods);
   return {
     kind: 'ready',
-    title: `Apri la pratica · ${name} · ${supplier?.name ?? payload.supplierRead?.name ?? payload.supplierSaid ?? 'fornitore da indicare'}`,
+    title: `Apri la pratica · ${name} · ${supplier?.name ?? (warning ? null : payload.supplierRead?.name ?? payload.supplierSaid) ?? 'fornitore da indicare'}`,
     confirmLabel: 'Apri pratica',
     lines: [
+      ...(warning ? [warning] : []),
       `${attention.head}${attention.items.length > 0 ? ` Da verificare: ${joinItaliano(attention.items)}.` : ' Nessuna eccezione nella lettura.'}`,
       `DDT del ${dmy(payload.date)}${payload.deliveryDate ? ` · consegna ${dmy(payload.deliveryDate)}` : ''} · ${order ? `ordine del ${dmy(order.orderDate)}` : 'senza ordine'}`,
       ...(goods && !goods.ok ? [`Totale merce stampato ${goods.printed.toFixed(2).replace('.', ',')} € ≠ somma delle righe ${goods.sum.toFixed(2).replace('.', ',')} €: i prezzi restano da verificare.`] : []),
@@ -587,6 +593,14 @@ async function supplierQuestion(p: PracticeState, ctx: ActionContext, how: { sai
     ], [...suppliers].sort(byRecent));
   }
 
+  const identity = read && readName ? documentSupplier({ ...read, name: readName }, suppliers) : null;
+  if (identity?.notice) {
+    const warning = supplierWarning(identity.notice, readName);
+    return ask([
+      `${name} · ${warning}`,
+      `Quale fornitore collego? Tocca il nome oppure scrivimi quello corretto. Puoi anche lasciare la pratica aperta.`,
+    ], identity.candidates, false);
+  }
   const fromRead = readName ? matchSuppliers(readName, suppliers) : { exact: [], close: [] };
   const candidates = fromRead.exact.length > 0 ? fromRead.exact : fromRead.close;
   if (how.added) {

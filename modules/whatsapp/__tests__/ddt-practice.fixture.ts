@@ -23,15 +23,17 @@ export const PRACTICE_ROWS = [
   'SAL01 | SALE FINO | 1 | KG | 1.0 | LS1 | 31/12/2029 | 0.60000 | | 0.60',
 ];
 
-export interface PracticeDdt { number?: string; date?: string; rows?: string[]; supplier?: string; footer?: boolean }
+export interface PracticeDdt { number?: string; date?: string; rows?: string[]; supplier?: string; footer?: boolean; supplierDetails?: string[] }
 
 export function practiceDdt(o: PracticeDdt = {}): string {
   return [
     o.supplier ?? PRACTICE_SUPPLIER,
-    'Via del Forno 8 - 00000 Città Sintetica (XX)',
-    'P. IVA 09876543210',
-    'E-mail: ordini@dolce-forniture.example.test',
-    'Tel. 0000.11.22.33',
+    ...(o.supplierDetails ?? [
+      'Via del Forno 8 - 00000 Città Sintetica (XX)',
+      'P. IVA 09876543210',
+      'E-mail: ordini@dolce-forniture.example.test',
+      'Tel. 0000.11.22.33',
+    ]),
     'DOCUMENTO DI TRASPORTO (D.D.T.)',
     `Codice Cliente: 000123 | Partita IVA o Codice Fiscale: IT 00000000000 | Data Documento: ${o.date ?? '05/12/2026'} | Numero Documento: ${o.number ?? '3304'}`,
     'Data trasporto: 06/12/2026',

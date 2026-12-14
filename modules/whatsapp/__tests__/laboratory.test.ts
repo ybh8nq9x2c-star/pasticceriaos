@@ -21,6 +21,47 @@ const bases = (payload: Record<string, unknown> = {}) => ({ actionId: 'productio
 const load = { actionId: 'production.make_preparation', payload: { recipeId: 'cream', doses: 2, actual: 8, unit: 'kg' } };
 const lot = 'L-20261212-3F49A8B1-474A';
 
+describe('Allergeni con ricette e materie prime dal nome simile', () => {
+  const mixed: Catalog = {
+    ...catalog,
+    recipes: [...catalog.recipes, { ...catalog.recipes[0], id: 'cat', name: 'Crema Catalana' }],
+    ingredients: [...catalog.ingredients, ...['Crema al limone', 'Crema diplomatica', 'Crema Chiboust']
+      .map(name => ({ ...catalog.ingredients[0], id: name, name }))],
+  };
+  const query = (s: string, previous?: PreviousTopic, data = mixed) => interpret(s, { ...ctx, catalog: data, previous });
+  it.each([
+    ['Che allergeni ha Crema Catalana?', { recipeId: 'cat' }],
+    ['Voglio gli allergeni della crema catalana. Avevo detto crema al limone per errore', { recipeId: 'cat' }],
+    ['Che allergeni ha la crema diplomatica?', { ingredientProductId: 'Crema diplomatica' }],
+    ['Che allergeni ha la crema al limone, anzi la crema diplomatica?', { ingredientProductId: 'Crema diplomatica' }],
+    ['Allergeni della Crema Catalana lotto ' + lot, { recipeId: 'cat', lot }],
+  ] as const)('conserva il nome completo · %s', (s, payload) => {
+    expect(query(s)).toEqual([{ type: 'read', draft: allergens(payload) }]);
+  });
+  it('accetta il nome precisato in risposta e non sceglie in caso di omonimia', () => {
+    const [which] = query('Che allergeni ha la crema?');
+    expect(which).toMatchObject({ type: 'unknown', topic: allergens() });
+    expect(query('Crema Catalana', { ...allergens(), asked: true })).toEqual([{ type: 'read', draft: allergens({ recipeId: 'cat' }) }]);
+    const same = { ...mixed, ingredients: [...mixed.ingredients, { ...catalog.ingredients[0], id: 'other', name: 'Crema Catalana' }] };
+    for (const phrase of ['Che allergeni ha Crema Catalana?', 'Allergeni della crema diplomatica, anzi crema catalana']) {
+      expect(query(phrase, undefined, same)).toMatchObject([{ type: 'unknown', topic: allergens() }]);
+    }
+    expect(query('Allergeni della ricetta Crema Catalana', undefined, same)).toEqual([
+      { type: 'read', draft: allergens({ recipeId: 'cat' }) },
+    ]);
+    expect(query('Allergeni dell’ingrediente Crema Catalana', undefined, same)).toEqual([
+      { type: 'read', draft: allergens({ ingredientProductId: 'other' }) },
+    ]);
+  });
+  it.each([
+    'Allergeni della ricetta Crema diplomatica',
+    'Allergeni della Crema catalana o della Crema diplomatica',
+    'Che allergeni ha la crema catalana, anzi la crema al limone o la crema diplomatica?',
+  ])('non sostituisce una scheda con un’altra · %s', s => {
+    expect(query(s)).toMatchObject([{ type: 'unknown', topic: allergens() }]);
+  });
+});
+
 describe('Allergeni, composizione e lotti', () => {
   it.each([
     ['Che allergeni ha la brioche?', { recipeId: 'r-brioche' }],

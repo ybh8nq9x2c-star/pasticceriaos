@@ -19,7 +19,7 @@ import { StickyActionBar } from '@/components/ui/StickyActionBar';
 import { cn } from '@/lib/utils';
 import { formatQuantityFull } from '@/lib/units';
 import {
-  REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, saveLabel, shortText,
+  REGISTERED_NOTE, amountText, answerOf, committedBeforeText, doseOutputText, fitText, incomingText, limitsText, pieceName, resolveLines, saveLabel, shortText, stockText,
   simulate, yieldQuestion, type ExistingMode, type SimLine, type SimRequest, type SimWorld,
 } from '@/modules/production/simulation';
 import { simulationPickupLines, simulationPickups } from '@/modules/production/pickup-coverage';
@@ -438,7 +438,7 @@ export function SimulationClient(props: Props) {
                         <p className="text-sm text-ink-muted">
                           {n.parts.map((p) => `${p.recipeName} ${doses(p.batches)} × ${amountText(p.perBatch, n.unit)}`).join(' + ')}
                           {' = '}{amountText(n.required, n.unit)}
-                          {n.stock !== null ? ` · in magazzino ${amountText(n.stock, n.unit)}` : ''}
+                          {n.stock !== null ? ` · ${stockText(n)}` : ''}
                           {committedBeforeText(n, dayLabel) ? ` · ${committedBeforeText(n, dayLabel)}` : ''}
                         </p>
                       </li>

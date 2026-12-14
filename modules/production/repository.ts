@@ -511,18 +511,22 @@ export interface SimulationRecipeRow {
 export async function getSimulationRecipes(orgId: string, recipeIds: readonly string[]): Promise<SimulationRecipeRow[]> {
   if (recipeIds.length === 0) return [];
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('recipes')
-    .select('id, name, base_portions, yield_quantity, yield_unit, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
-    .eq('organization_id', orgId)
-    .in('id', [...recipeIds])
-    .order('name');
-  if (error) throw mapSupabaseError(error);
   type Row = {
     id: string; name: string; base_portions: number | null; yield_quantity: number | null; yield_unit: string | null;
     recipe_ingredients: { quantity: number; unit: UnitOfMeasure; ingredient_products: { id: string; name: string; unit: UnitOfMeasure } | null }[] | null;
   };
-  return ((data ?? []) as unknown as Row[]).map((r) => ({
+  const rows: Row[] = [];
+  for (const group of chunked(recipeIds)) {
+    const { data, error } = await supabase
+      .from('recipes')
+      .select('id, name, base_portions, yield_quantity, yield_unit, recipe_ingredients(quantity, unit, ingredient_products(id, name, unit))')
+      .eq('organization_id', orgId)
+      .in('id', group)
+      .order('name').order('id');
+    if (error) throw mapSupabaseError(error);
+    rows.push(...((data ?? []) as unknown as Row[]));
+  }
+  return rows.map((r) => ({
     id: r.id,
     name: r.name,
     piecesPerBatch: piecesPerBatchOf(r.yield_quantity, r.yield_unit),
@@ -563,37 +567,19 @@ export async function getRegisteredStock(orgId: string, ingredientIds: readonly 
   const out: Record<string, number> = {};
   if (ingredientIds.length === 0) return out;
   const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('inventory_levels')
-    .select('ingredient_product_id, current_quantity')
-    .eq('organization_id', orgId)
-    .in('ingredient_product_id', [...ingredientIds]);
-  if (error) throw mapSupabaseError(error);
-  for (const l of data ?? []) {
-    if (l.current_quantity === null || !Number.isFinite(Number(l.current_quantity))) continue;
-    out[l.ingredient_product_id as string] = Number(l.current_quantity);
+  for (const group of chunked(ingredientIds)) {
+    const { data, error } = await supabase
+      .from('inventory_levels')
+      .select('ingredient_product_id, current_quantity')
+      .eq('organization_id', orgId)
+      .in('ingredient_product_id', group);
+    if (error) throw mapSupabaseError(error);
+    for (const l of data ?? []) {
+      if (l.current_quantity === null || !Number.isFinite(Number(l.current_quantity))) continue;
+      out[l.ingredient_product_id as string] = Number(l.current_quantity);
+    }
   }
   return out;
-}
-
-/**
- * Lotti attivi con residuo che scadono PRIMA del giorno simulato, per ingrediente e unità del lotto: la parte
- * del saldo registrato che quel giorno non si può usare (la conferma della produzione salta i lotti scaduti, 066).
- */
-export async function getExpiredLots(orgId: string, ingredientIds: readonly string[], beforeDate: string): Promise<{ ingredientId: string; quantity: number; unit: UnitOfMeasure }[]> {
-  if (ingredientIds.length === 0) return [];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('ingredient_batches')
-    .select('ingredient_product_id, quantity_remaining, unit')
-    .eq('organization_id', orgId)
-    .eq('is_active', true)
-    .gt('quantity_remaining', 0)
-    .lt('expiry_date', beforeDate)
-    .in('ingredient_product_id', [...ingredientIds])
-    .limit(2000);
-  if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((b) => ({ ingredientId: b.ingredient_product_id as string, quantity: Number(b.quantity_remaining), unit: b.unit as UnitOfMeasure }));
 }
 
 /** Piani aperti (bozza o in corso) da `fromDate` in poi, escluso il giorno simulato: le dosi non ancora postate. */
@@ -602,14 +588,14 @@ export async function listOpenPlansFrom(orgId: string, fromDate: string, exclude
   items: { recipeId: string; remainingBatches: number }[];
 }[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  const { data, error } = await readAllPages((start, end) => supabase
     .from('production_plans')
     .select('plan_date, production_plan_items(recipe_id, batch_count, posted_batch_count)')
     .eq('organization_id', orgId)
     .in('status', ['draft', 'in_progress'])
     .gte('plan_date', fromDate)
     .neq('plan_date', excludeDate)
-    .order('plan_date');
+    .order('plan_date').order('id').range(start, end));
   if (error) throw mapSupabaseError(error);
   type Row = { plan_date: string; production_plan_items: { recipe_id: string; batch_count: number; posted_batch_count: number | null }[] | null };
   return ((data ?? []) as unknown as Row[]).map((p) => ({
