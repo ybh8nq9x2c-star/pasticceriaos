@@ -1,50 +1,45 @@
-// =============================================================================
-// app/(main)/ingredients/page.tsx
-// Lista ingredienti — Server Component.
-// =============================================================================
-
 import type { Metadata } from 'next';
-import Link from 'next/link';
+import { Wheat } from 'lucide-react';
 import { listIngredients, listSuppliers } from '@/modules/catalog/service';
+import { requireSession } from '@/modules/identity/service';
+import { sectionSource, settleSources } from '@/lib/source-status';
+import { ButtonLink } from '@/components/ui/Button';
 import { PageHeader } from '@/components/ui/PageHeader';
 import { EmptyState } from '@/components/ui/EmptyState';
+import { SourceStamp } from '@/components/ui/SourceStamp';
 import { IngredientsManager } from '@/components/ingredients/IngredientsManager';
-import { Wheat } from 'lucide-react';
 
 export const metadata: Metadata = { title: 'Ingredienti' };
 
 export default async function IngredientsPage() {
-  const [ingredients, suppliers] = await Promise.all([listIngredients(), listSuppliers()]);
-
+  const [session, { values, reads }] = await Promise.all([
+    requireSession(),
+    settleSources(
+      { ingredients: listIngredients(false), suppliers: listSuppliers(false) },
+      { ingredients: 'ingredienti', suppliers: 'fornitori' },
+    ),
+  ]);
+  const canEdit = session.role !== 'viewer';
+  const source = sectionSource([reads.ingredients, reads.suppliers]);
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
-      <PageHeader
-        title="Ingredienti"
-        subtitle={`${ingredients.length} ingrediente/i attivi`}
-        action={
-          <Link
-            href="/ingredients/new"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] px-4 py-2.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
-          >
-            + Nuovo ingrediente
-          </Link>
-        }
+    <div className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8">
+      <PageHeader title="Ingredienti" action={canEdit &&
+        <ButtonLink variant="primary" href="/ingredients/new">Nuovo ingrediente</ButtonLink>}
       />
-
-      {ingredients.length === 0 ? (
+      <SourceStamp source={source} retryHref="/ingredients" section="ingredienti" className="-mt-5 mb-4" />
+      {values.ingredients && (values.ingredients.length === 0 ? (
         <EmptyState
           icon={Wheat}
-          title="Nessun ingrediente ancora"
-          description="Aggiungi gli ingredienti per costruire le tue ricette."
-          ctaHref="/ingredients/new"
-          ctaLabel="Aggiungi ingrediente"
+          title="Nessun ingrediente"
+          description={canEdit ? 'Aggiungi il primo ingrediente per usarlo nelle ricette.' : 'Il catalogo è ancora vuoto.'}
         />
       ) : (
         <IngredientsManager
-          ingredients={ingredients}
-          suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, email: s.email }))}
+          ingredients={values.ingredients}
+          canEdit={canEdit}
+          suppliers={values.suppliers?.map(({ id, name, email, isActive }) => ({ id, name, email, isActive }))}
         />
-      )}
+      ))}
     </div>
   );
 }

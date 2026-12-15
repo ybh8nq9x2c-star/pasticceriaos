@@ -8,12 +8,11 @@
 
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getErrorMessage, ForbiddenError, NotFoundError } from '@/lib/errors';
+import { getErrorMessage, ForbiddenError, DatabaseError, mapSupabaseError } from '@/lib/errors';
 import type { ActionState } from '@/lib/utils';
 import * as service from './service';
 import { requireSession } from '@/modules/identity/service';
 import { generateSupplierToken } from '@/lib/supplier-token';
-import { mapSupabaseError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 
 // ---------------------------------------------------------------------------
@@ -132,20 +131,19 @@ export async function updateIngredientAction(
   formData: FormData,
 ): Promise<ActionState> {
   try {
-    await service.updateIngredient(id, {
-      name:       formData.get('name'),
-      sku:        formData.get('sku'),
-      unit:       formData.get('unit'),
-      supplierId: formData.get('supplierId'),
-      unitPrice:  formData.get('unitPrice'),
-      vatRate:    formData.get('vatRate') as string | null,
-      notes:      formData.get('notes'),
-    });
+    const fields = ['name', 'sku', 'unit', 'supplierId', 'unitPrice', 'vatRate', 'notes', 'updatedAt'];
+    await service.editIngredient(id, Object.fromEntries(
+      fields.filter(key => formData.has(key)).map(key => [key, formData.get(key)]),
+    ));
   } catch (err) {
+    if (err instanceof DatabaseError && err.pgCode === 'P0290') {
+      return { status: 'error', code: 'ingredient_changed', error: 'La scheda è cambiata. Copia le modifiche che vuoi conservare, poi ricarica e ricontrolla i dati.' };
+    }
     return { status: 'error', error: getErrorMessage(err) };
   }
 
   revalidatePath('/ingredients');
+  revalidatePath(`/ingredients/${id}`);
   return { status: 'success', message: 'Ingrediente aggiornato.' };
 }
 

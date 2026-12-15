@@ -4,6 +4,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { IN_CHUNK } from '@/lib/supabase/paging';
 import { vatRateField } from '@/modules/fiscal/vat';
 
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
@@ -31,28 +32,43 @@ export const updateSupplierSchema = createSupplierSchema.partial().extend({
 // IngredientProduct
 // ---------------------------------------------------------------------------
 
+// In scheda e in creazione accettiamo l'intero importo, senza separatori delle migliaia.
+// La colonna del registro prezzi è numeric(18,8).
+export const ingredientPriceField = z.string().trim()
+  .regex(/^(?:\d+(?:[.,]\d{1,8})?|[.,]\d{1,8})?$/, 'Scrivi il prezzo senza separatori delle migliaia e con al massimo 8 decimali, per esempio 1,25.')
+  .transform((value) => value === '' ? null : Number(value.replace(',', '.')))
+  .pipe(z.number().finite().lt(10_000_000_000, 'Il prezzo può avere al massimo 10 cifre intere.').nullable());
+
 export const createIngredientSchema = z.object({
   name: z.string().trim().min(1, 'Il nome è obbligatorio').max(200),
   sku: z.string().trim().max(50).optional().or(z.literal('')),
   unit: z.enum(UNITS, { errorMap: () => ({ message: 'Unità di misura non valida' }) }),
   supplierId: z.string().uuid().nullish().or(z.literal('')),
-  unitPrice: z
-    .string()
-    .optional()
-    .transform((v) => (v ? parseFloat(v.replace(',', '.')) : null))
-    .pipe(z.number().min(0, 'Il prezzo non può essere negativo').nullable()),
+  unitPrice: ingredientPriceField.optional(),
   /** 105 — aliquota IVA d'acquisto (il prezzo resta IVA esclusa). */
   vatRate: vatRateField,
   notes: z.string().trim().max(1000).optional().or(z.literal('')),
 });
 
 export const updateIngredientSchema = createIngredientSchema.partial().extend({
+  // «Completa il costo» passa String(numero), anche in notazione scientifica per i prezzi minimi.
+  unitPrice: z.string().trim().transform(v => v ? Number(v.replace(',', '.')) : null)
+    .pipe(z.number().finite().min(0, 'Il prezzo non può essere negativo').nullable()).optional(),
   isActive: z.boolean().optional(),
 });
 
+// La modifica della scheda non abilita la disattivazione e richiede la versione letta.
+export const editIngredientSchema = createIngredientSchema.partial().extend({
+  updatedAt: z.string().datetime({ offset: true }),
+  unitPrice: ingredientPriceField.refine((value): value is number => value !== null,
+    'Un prezzo registrato non si può cancellare. Ripristina il prezzo o inseriscine uno nuovo.').optional(),
+}).strict();
+export type EditIngredientInput = z.infer<typeof editIngredientSchema>;
+
 // Assegnazione massiva di un fornitore a più ingredienti (colma i "buchi").
 export const assignSupplierBulkSchema = z.object({
-  ingredientIds: z.array(z.string().uuid()).min(1, 'Seleziona almeno un ingrediente'),
+  ingredientIds: z.array(z.string().uuid()).min(1, 'Seleziona almeno un ingrediente')
+    .max(IN_CHUNK, 'Seleziona una pagina alla volta.'),
   supplierId: z.string().uuid('Fornitore non valido'),
 });
 

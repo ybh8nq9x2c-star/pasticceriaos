@@ -6,18 +6,23 @@
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
+import { redirect } from 'next/navigation';
 import { listIngredients, listSuppliers } from '@/modules/catalog/service';
+import { requireSession } from '@/modules/identity/service';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import { NewIngredientForm } from './NewIngredientForm';
 
 export const metadata: Metadata = { title: 'Nuovo ingrediente' };
 
 export default async function NewIngredientPage() {
-  const [suppliers, ingredients] = await Promise.all([listSuppliers(), listIngredients()]);
+  const session = await requireSession();
+  if (session.role === 'viewer') redirect('/ingredients');
+  const [suppliers, ingredients] = await Promise.all([listSuppliers(), listIngredients(false)]);
 
-  const catalog: CatalogProductRef[] = ingredients.map((i) => ({
+  const catalog: CatalogProductRef[] = ingredients.filter((i) => i.isActive).map((i) => ({
     id: i.id, name: i.name, unit: i.unit, sku: null, barcode: null,
   }));
+  const inactive = ingredients.filter((i) => !i.isActive).map(({ id, name, unit }) => ({ id, name, unit }));
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-xl mx-auto">
@@ -30,6 +35,7 @@ export default async function NewIngredientPage() {
       <NewIngredientForm
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, email: s.email }))}
         catalog={catalog}
+        inactive={inactive}
       />
     </div>
   );

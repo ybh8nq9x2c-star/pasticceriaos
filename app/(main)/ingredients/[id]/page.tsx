@@ -25,6 +25,7 @@ import { expectedStock } from '@/lib/fact-state';
 import { requireSession } from '@/modules/identity/service';
 import { NotFoundError } from '@/lib/errors';
 import { Badge } from '@/components/ui/Badge';
+import { ReactivateIngredient } from '@/components/ingredients/ReactivateIngredient';
 import { IngredientEditForm } from './IngredientEditForm';
 
 export const metadata: Metadata = { title: 'Ingrediente' };
@@ -69,11 +70,17 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         <div className="flex items-center justify-between gap-3 mt-3">
           <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{ingredient.name}</h1>
           <Badge variant={ingredient.isActive ? 'success' : 'neutral'}>
-            {ingredient.isActive ? 'Attivo' : 'Inattivo'}
+            {ingredient.isActive ? 'Attivo' : 'Disattivato'}
           </Badge>
         </div>
       </div>
 
+      {!ingredient.isActive && session.role !== 'viewer' && (
+        <div className="mb-4 flex flex-wrap items-center justify-between gap-3">
+          <p className="text-sm text-ink-muted">Riattiva la scheda per usare di nuovo l’ingrediente.</p>
+          <ReactivateIngredient ingredientId={ingredient.id} name={ingredient.name} />
+        </div>
+      )}
       {ingredient.isActive && <AgentEntry day="Oggi" subject={ingredient.name} className="mb-4" autoAsk
         questions={[{ label: 'Allergeni e tracce', ask: base
           ? { question: 'allergeni.ricetta', recipeId: base.recipe_id }
@@ -89,6 +96,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
           <Link className="link inline-flex min-h-11 items-center font-semibold" href={`/recipes/${base.recipe_id}`}>Apri ricetta</Link>
         </div>
       </section> : <IngredientEditForm
+        key={`${ingredient.id}-${ingredient.isActive}`}
         ingredient={ingredient}
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, email: s.email }))}
         currentQuantity={level?.currentQuantity ?? 0}

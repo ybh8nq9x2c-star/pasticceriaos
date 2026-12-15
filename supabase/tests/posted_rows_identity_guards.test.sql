@@ -53,6 +53,7 @@ end; $$;
 -- ═══ A) contratto uniforme di assert_org_writer ══════════════════════════════
 create temp table writer_calls (label text, q text);
 insert into writer_calls values
+  ('edit_ingredient', $q$select public.edit_ingredient(gen_random_uuid(),now(),'{}')$q$),
   ('record_demand_observation', $q$select public.record_demand_observation(current_date,array[gen_random_uuid()],'available','[]',gen_random_uuid())$q$),
   ('save_customer_quote', $q$select public.save_customer_quote(null,null,'{}',gen_random_uuid())$q$),
   ('decide_customer_quote', $q$select public.decide_customer_quote(gen_random_uuid(),1,true,gen_random_uuid())$q$),
@@ -93,14 +94,15 @@ grant select on writer_calls to authenticated;
 -- e le firme della 113 per i movimenti manuali e della 117 per gli spostamenti di piano.
 -- Le migrazioni 123 e 124 aggiungono sei firme per preventivi, prenotazioni e incassi.
 -- La 134 aggiunge la registrazione di disponibilità al banco.
+-- La 139 aggiunge la modifica atomica della scheda ingrediente.
 -- Dalla 125 alla 127 si aggiungono la creazione della ricetta, il ricevimento totale e il conteggio dei lotti.
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 37 then raise exception '[080-A0] attese 37 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 38 then raise exception '[080-A0] attese 38 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 35 then raise exception '[080-A0] attesi 35 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 36 then raise exception '[080-A0] attesi 36 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

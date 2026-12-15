@@ -26,7 +26,7 @@ export async function ensureEmailSupplier(page: Page, supplier: { name: string; 
 /** Crea l'ingrediente se non già presente nella lista. */
 export async function ensureIngredient(page: Page, ing: IngredientSeed): Promise<void> {
   await page.goto('/ingredients');
-  if (await page.getByRole('cell', { name: ing.name, exact: true }).count()) {
+  if (await page.getByRole('link', { name: ing.name, exact: true }).count()) {
     note(`Ingrediente già presente, skip: ${ing.name}`);
     return;
   }
@@ -38,8 +38,8 @@ export async function ensureIngredient(page: Page, ing: IngredientSeed): Promise
   await page.getByLabel(/^Prezzo per unità/).fill(ing.unitPrice);
   await page.getByRole('button', { name: 'Salva ingrediente' }).click();
   // post-success: redirect alla lista
-  await page.waitForURL(/\/ingredients$/, { timeout: 30_000 });
-  await expect(page.getByRole('cell', { name: ing.name, exact: true })).toBeVisible();
+  await page.waitForURL(url => url.pathname === '/ingredients', { timeout: 30_000 });
+  await expect(page.getByRole('link', { name: ing.name, exact: true })).toBeVisible();
 }
 
 /** Crea la ricetta se non già presente. Compila le righe dinamiche. */

@@ -35,6 +35,8 @@ export interface IngredientProduct {
   updatedAt: string;
 }
 
+export type IngredientListItem = IngredientProduct & { isPreparation: boolean };
+
 export interface RecipeIngredient {
   id: string;
   recipeId: string;

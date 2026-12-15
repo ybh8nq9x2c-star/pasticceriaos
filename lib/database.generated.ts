@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 139_document_reading_detail.sql
+// Ultima migration della catena al momento della generazione: 140_edit_ingredient.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -3098,6 +3098,9 @@ isOneToOne: false
 { Args: { "p_codes": (string)[],"p_supplier": string }; Returns: {
               "item": Json
             }[]
+                           },
+"edit_ingredient":
+{ Args: { "p_expected_updated_at": string,"p_ingredient_product_id": string,"p_patch": Json }; Returns: string
                            },
 "effective_vat_regime":
 { Args: { "p_legal_form": string,"p_regime": string }; Returns: string

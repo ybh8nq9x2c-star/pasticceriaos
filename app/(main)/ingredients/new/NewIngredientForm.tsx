@@ -6,12 +6,15 @@
 // SERVER via props (P0-1): niente fetch client che degradano a liste mute.
 // =============================================================================
 
-import { useMemo, useState, useActionState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
-import { IDLE_STATE, UNIT_LABELS, cn } from '@/lib/utils';
+import { useRouter } from 'next/navigation';
+import { ReactivateIngredient } from '@/components/ingredients/ReactivateIngredient';
+import { UNIT_LABELS, cn } from '@/lib/utils';
 import { createIngredientAction } from '@/modules/catalog/actions';
-import { suggestProducts, type CatalogProductRef } from '@/modules/goods-receipts/matching';
-import { SubmitButton } from '@/components/ui/SubmitButton';
+import { normalizeName, suggestProducts, type CatalogProductRef } from '@/modules/goods-receipts/matching';
+import { Button } from '@/components/ui/Button';
+import { useIngredientForm } from '@/components/ingredients/useIngredientForm';
 import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { supplierLabel } from '@/lib/entity-label';
 
@@ -34,11 +37,14 @@ const UNITS = [
 export function NewIngredientForm({
   suppliers,
   catalog,
+  inactive,
 }: {
   suppliers: SupplierOption[];
   catalog: CatalogProductRef[];
+  inactive: Pick<CatalogProductRef, 'id' | 'name' | 'unit'>[];
 }) {
-  const [state, formAction] = useActionState(createIngredientAction, IDLE_STATE);
+  const router = useRouter();
+  const { state, pending, onSubmit, errorRef } = useIngredientForm(createIngredientAction);
   const [supplierId, setSupplierId] = useState('');
   const [name, setName] = useState('');
 
@@ -48,12 +54,17 @@ export function NewIngredientForm({
     [catalog, name],
   );
   const exactDuplicate = suggestions.find((s) => s.matchedBy === 'name');
+  // Il vincolo di unicità del nome comprende anche le schede disattivate.
+  const archived = useMemo(() => {
+    const query = normalizeName(name);
+    return query ? inactive.filter((item) => normalizeName(item.name) === query) : [];
+  }, [inactive, name]);
 
   return (
     <div className="bg-surface-2 rounded-xl border border-border p-6">
-      <form action={formAction} className="space-y-5">
+      <form method="post" onSubmit={onSubmit} className="space-y-5">
         {state.status === 'error' && (
-          <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+          <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
             {state.error}
           </div>
         )}
@@ -78,13 +89,33 @@ export function NewIngredientForm({
             onChange={(e) => setName(e.target.value)}
             className={fieldClass}
             autoComplete="off"
+            aria-describedby={archived.length ? 'ingredient-inactive-match' : undefined}
           />
+          {archived.length > 0 && (
+            <div id="ingredient-inactive-match" className="mt-2 space-y-2 rounded-xl bg-warning-light p-3" aria-live="polite">
+              <p className="text-sm text-warning-strong">
+                Questo nome è già in uso. Riattiva la scheda disattivata per conservarne lo storico oppure scegli un altro nome.
+              </p>
+              {archived.map((item) => (
+                <div key={item.id} className="flex flex-wrap items-center justify-between gap-2">
+                  <Link href={`/ingredients/${item.id}`} className="link inline-flex min-h-11 items-center text-sm font-semibold [overflow-wrap:anywhere]">
+                    {item.name} ({UNIT_LABELS[item.unit]})
+                  </Link>
+                  <ReactivateIngredient
+                    ingredientId={item.id}
+                    name={item.name}
+                    onSuccess={(id) => router.replace(`/ingredients/${id}`)}
+                  />
+                </div>
+              ))}
+            </div>
+          )}
           {suggestions.length > 0 && (
             <div className="mt-2 rounded-xl bg-warning-light p-3">
               <p className="text-xs font-semibold text-warning-strong mb-2">
                 {exactDuplicate
-                  ? '⚠ Esiste già un ingrediente con questo nome — usa quello per non frammentare le giacenze:'
-                  : 'Forse intendi uno di questi? Evita i doppioni:'}
+                  ? 'Esiste già un ingrediente attivo con questo nome.'
+                  : 'Forse intendi uno di questi ingredienti?'}
               </p>
               <ul className="space-y-1.5">
                 {suggestions.map((s) => (
@@ -207,12 +238,12 @@ export function NewIngredientForm({
           >
             Annulla
           </Link>
-          <SubmitButton
-            pendingLabel="Salvataggio…"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
+          <Button type="submit" loading={pending}
+            disabled={archived.length > 0}
+            className="min-h-11 flex-1 !whitespace-normal"
           >
-            Salva ingrediente
-          </SubmitButton>
+            {pending ? 'Salvataggio…' : 'Salva ingrediente'}
+          </Button>
         </div>
       </form>
     </div>

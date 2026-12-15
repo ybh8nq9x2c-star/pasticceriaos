@@ -7,10 +7,11 @@
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
+import { readAllPages } from '@/lib/supabase/paging';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
-import type { Supplier, IngredientProduct, Recipe, RecipeListItem } from './types';
+import type { Supplier, IngredientProduct, IngredientListItem, Recipe, RecipeListItem } from './types';
 import type { IngredientPriceSource, OrgRole, UnitOfMeasure } from '@/lib/database.types';
-import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, UpdateIngredientInput, CreateRecipeInput, CompleteRecipeYieldInput } from './schemas';
+import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, CreateIngredientInput, EditIngredientInput, UpdateIngredientInput, CreateRecipeInput, CompleteRecipeYieldInput } from './schemas';
 
 // ---------------------------------------------------------------------------
 // Suppliers
@@ -18,15 +19,11 @@ import type { UpdateRecipeInput, CreateSupplierInput, UpdateSupplierInput, Creat
 
 export async function listSuppliers(orgId: string, activeOnly = true): Promise<Supplier[]> {
   const supabase = await createClient();
-  let query = supabase
-    .from('suppliers')
-    .select('*')
-    .eq('organization_id', orgId)
-    .order('name');
-
-  if (activeOnly) query = query.eq('is_active', true);
-
-  const { data, error } = await query;
+  const { data, error } = await readAllPages((start, end) => {
+    const query = supabase.from('suppliers').select('*').eq('organization_id', orgId)
+      .order('name').order('id').range(start, end);
+    return activeOnly ? query.eq('is_active', true) : query;
+  });
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map(toSupplier);
 }
@@ -85,19 +82,25 @@ export async function patchSupplier(id: string, input: UpdateSupplierInput): Pro
 // IngredientProducts
 // ---------------------------------------------------------------------------
 
-export async function listIngredients(orgId: string, activeOnly = true): Promise<IngredientProduct[]> {
-  const supabase = await createClient();
-  let query = supabase
-    .from('ingredient_products')
-    .select('*, suppliers(id, name)')
-    .eq('organization_id', orgId)
-    .order('name');
-
-  if (activeOnly) query = query.eq('is_active', true);
-
-  const { data, error } = await query;
+export async function listIngredients(orgId: string, activeOnly = true): Promise<IngredientListItem[]> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((start, end) => {
+    const query = supabase.from('ingredient_products')
+      .select('*, suppliers(id, name), preparations(product_id)')
+      .eq('organization_id', orgId).order('name').order('id').range(start, end);
+    return activeOnly ? query.eq('is_active', true) : query;
+  });
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map(toIngredient);
+  return data.map(row => ({ ...toIngredient(row), isPreparation: !!row.preparations }));
+}
+
+export async function listSupplierTargets(orgId: string, ids: string[]) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await db.from('ingredient_products')
+    .select('id, preparations(product_id)').eq('organization_id', orgId)
+    .eq('is_active', true).in('id', ids);
+  if (error) throw mapSupabaseError(error);
+  return data.map(row => ({ id: row.id, isPreparation: !!row.preparations }));
 }
 
 export async function getIngredientById(id: string): Promise<IngredientProduct> {
@@ -135,8 +138,7 @@ export async function insertIngredient(orgId: string, input: CreateIngredientInp
   return toIngredient(data);
 }
 
-export async function patchIngredient(id: string, input: UpdateIngredientInput): Promise<IngredientProduct> {
-  const supabase = await createClient();
+function ingredientPatch(input: UpdateIngredientInput) {
   // V6: scrive SOLO i campi passati. Prima un patch parziale (es. solo il prezzo,
   // o la disattivazione) azzerava sku, fornitore e note («undefined || null»).
   // ADR 007 (069): il prezzo NON passa di qui (proiezione del registro prezzi):
@@ -152,6 +154,25 @@ export async function patchIngredient(id: string, input: UpdateIngredientInput):
   if (input.supplierId !== undefined) patch.supplier_id = input.supplierId || null;
   if (input.notes !== undefined)      patch.notes = input.notes || null;
   if (input.isActive !== undefined)   patch.is_active = input.isActive;
+  return patch;
+}
+
+export async function editIngredient(id: string, input: EditIngredientInput): Promise<void> {
+  const db = await createClient<GeneratedDatabase>();
+  const { error } = await db.rpc('edit_ingredient', {
+    p_ingredient_product_id: id,
+    p_expected_updated_at: input.updatedAt,
+    p_patch: {
+      ...ingredientPatch(input),
+      ...(input.unitPrice !== undefined && { unit_price: input.unitPrice }),
+    },
+  });
+  if (error) throw mapSupabaseError(error);
+}
+
+export async function patchIngredient(id: string, input: UpdateIngredientInput): Promise<IngredientProduct> {
+  const supabase = await createClient();
+  const patch = ingredientPatch(input);
   if (Object.keys(patch).length === 0) return getIngredientById(id);
   const { data, error } = await supabase
     .from('ingredient_products')
@@ -179,6 +200,7 @@ export async function assignSupplierToIngredients(
     .from('ingredient_products')
     .update({ supplier_id: supplierId })
     .eq('organization_id', orgId)
+    .eq('is_active', true)
     .in('id', ingredientIds)
     .select('id');
 

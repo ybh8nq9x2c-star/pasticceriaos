@@ -21,6 +21,7 @@ import {
   createSupplierSchema,
   updateSupplierSchema,
   createIngredientSchema,
+  editIngredientSchema,
   updateIngredientSchema,
   assignSupplierBulkSchema,
   createRecipeSchema,
@@ -101,7 +102,7 @@ export async function getSupplierWithChannel(
 // IngredientProducts
 // ---------------------------------------------------------------------------
 
-export async function listIngredients(activeOnly = true): Promise<IngredientProduct[]> {
+export async function listIngredients(activeOnly = true) {
   const orgId = await requireOrgId();
   return repo.listIngredients(orgId, activeOnly);
 }
@@ -134,6 +135,12 @@ export async function createIngredient(raw: unknown, source: 'manual' | 'import'
     );
   }
   return repo.getIngredientById(created.id);
+}
+
+/** Scheda Ingredienti. La RPC controlla la versione e scrive anagrafica e prezzo insieme. */
+export async function editIngredient(id: string, raw: unknown): Promise<void> {
+  await requireOrgId();
+  await repo.editIngredient(z.string().uuid().parse(id), editIngredientSchema.parse(raw));
 }
 
 /**
@@ -193,10 +200,22 @@ export async function deactivateIngredient(id: string): Promise<IngredientProduc
  * fornitore esista nell'org corrente (RLS) prima di scrivere. Ritorna il conteggio.
  */
 export async function assignSupplierBulk(raw: unknown): Promise<number> {
-  const orgId = await requireOrgId();
+  const { organizationId: orgId, role } = await requireSession();
+  if (role === 'viewer') throw new BusinessRuleError('La scheda è in sola lettura.');
   const input: AssignSupplierBulkInput = assignSupplierBulkSchema.parse(raw);
-  await repo.getSupplierById(input.supplierId); // throws NotFoundError se non esiste/non è dell'org
-  return repo.assignSupplierToIngredients(orgId, input.ingredientIds, input.supplierId);
+  const [supplier, targets] = await Promise.all([
+    repo.getSupplierById(input.supplierId),
+    repo.listSupplierTargets(orgId, input.ingredientIds),
+  ]);
+  if (!supplier.isActive || supplier.organizationId !== orgId) throw new BusinessRuleError('Fornitore non disponibile.');
+  if (targets.length !== input.ingredientIds.length || targets.some(t => t.isPreparation)) {
+    throw new BusinessRuleError('Puoi assegnare un fornitore solo a materie prime attive. Ricarica l’elenco e riprova.');
+  }
+  const count = await repo.assignSupplierToIngredients(orgId, input.ingredientIds, input.supplierId);
+  if (count !== targets.length) {
+    throw new BusinessRuleError(`L’elenco è cambiato. Aggiornate ${count} schede su ${targets.length}. Ricarica per verificare.`);
+  }
+  return count;
 }
 
 // ---------------------------------------------------------------------------

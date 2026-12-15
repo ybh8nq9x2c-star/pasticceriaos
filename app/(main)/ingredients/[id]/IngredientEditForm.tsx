@@ -6,13 +6,15 @@
 // giacenza, permessi) arrivano dal SERVER via props (P0-1).
 // =============================================================================
 
-import { useEffect, useState, useActionState } from 'react';
+import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import Link from 'next/link';
-import { IDLE_STATE, UNIT_LABELS } from '@/lib/utils';
+import { UNIT_LABELS, UNIT_SHORT } from '@/lib/utils';
+import { hasPriceEdit, ingredientEditFields, ingredientPricePreview } from '@/modules/catalog/ingredient-edit';
 import { updateIngredientAction, deactivateIngredientAction } from '@/modules/catalog/actions';
 import { VatRateSelect } from '@/components/ui/VatRateSelect';
-import { SubmitButton } from '@/components/ui/SubmitButton';
+import { Button } from '@/components/ui/Button';
+import { useIngredientForm } from '@/components/ingredients/useIngredientForm';
 import { StockAdjustPanel } from '@/components/inventory/StockAdjustPanel';
 import type { IngredientProduct } from '@/modules/catalog/types';
 import type { UnitOfMeasure } from '@/lib/database.types';
@@ -42,11 +44,18 @@ export function IngredientEditForm({
 }) {
   const router = useRouter();
   const [confirming, setConfirming] = useState(false);
+  const [deactivationError, setDeactivationError] = useState('');
+  // Un refresh di magazzino non deve sostituire la versione su cui si sta scrivendo.
+  const [original] = useState(ingredient);
+  const [unit, setUnit] = useState(original.unit);
+  const [priceDraft, setPriceDraft] = useState<string | null>(null);
+  const preview = ingredientPricePreview(original, unit);
+  const price = priceDraft ?? preview;
+  const priceEdited = hasPriceEdit(preview, price);
+  const currentSupplierMissing = original.supplierId && !suppliers.some(s => s.id === original.supplierId);
 
-  const [state, formAction] = useActionState(
-    (prev: typeof IDLE_STATE, formData: FormData) =>
-      updateIngredientAction(ingredient.id, prev, formData),
-    IDLE_STATE,
+  const { state, pending, onSubmit, errorRef } = useIngredientForm((prev, formData) =>
+    updateIngredientAction(original.id, prev, ingredientEditFields(original, formData)),
   );
 
   useEffect(() => {
@@ -54,23 +63,30 @@ export function IngredientEditForm({
   }, [state, router]);
 
   async function handleDeactivate() {
+    setDeactivationError('');
     const res = await deactivateIngredientAction(ingredient.id);
     if (res.status === 'success') router.push('/ingredients');
+    if (res.status === 'error') setDeactivationError(res.error);
   }
 
   return (
     <>
-      <form action={formAction}>
+      <form method="post" onSubmit={onSubmit}>
         <fieldset disabled={!canAdjust} className="min-w-0 space-y-6">
           {!canAdjust && <legend className="text-sm text-ink-muted">Scheda in sola lettura</legend>}
         {state.status === 'error' && (
-          <div className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
+          <div ref={errorRef} tabIndex={-1} role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
             {state.error}
+            {state.code === 'ingredient_changed' && (
+              <button type="button" className="block min-h-11 font-semibold underline" onClick={() => window.location.reload()}>
+                Ricarica scheda
+              </button>
+            )}
           </div>
         )}
 
         <div className="bg-surface-2 rounded-xl border border-border p-6 space-y-5">
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ingredient-edit-name" className={labelClass}>
                 Nome <span className="text-danger">*</span>
@@ -81,7 +97,7 @@ export function IngredientEditForm({
                 type="text"
                 required
                 maxLength={200}
-                defaultValue={ingredient.name}
+                defaultValue={original.name}
                 className={fieldClass}
               />
             </div>
@@ -89,21 +105,22 @@ export function IngredientEditForm({
               <label htmlFor="ingredient-edit-unit" className={labelClass}>
                 Unità <span className="text-danger">*</span>
               </label>
-              <select id="ingredient-edit-unit" name="unit" disabled={hasLevel} defaultValue={ingredient.unit} className={fieldClass}>
+              <select id="ingredient-edit-unit" name="unit" disabled={hasLevel || priceEdited}
+                value={unit} onChange={event => {
+                  setUnit(event.target.value as UnitOfMeasure);
+                  setPriceDraft(null);
+                }} className={fieldClass}>
                 {UNITS.map((u) => (
                   <option key={u} value={u}>{UNIT_LABELS[u]}</option>
                 ))}
               </select>
-              {hasLevel && (
-                <>
-                  <input type="hidden" name="unit" value={ingredient.unit} />
-                  <p className="mt-1 text-xs text-ink-muted">L’unità resta quella dei movimenti di magazzino.</p>
-                </>
-              )}
+              {(hasLevel || priceEdited) && <input type="hidden" name="unit" value={unit} />}
+              {hasLevel && <p className="mt-1 text-xs text-ink-muted">L’unità resta quella dei movimenti di magazzino.</p>}
+              {!hasLevel && priceEdited && <p className="mt-1 text-xs text-ink-muted">Per cambiare unità, prima ripristina il prezzo.</p>}
             </div>
           </div>
 
-          <div className="grid grid-cols-2 gap-4">
+          <div className="grid gap-4 sm:grid-cols-2">
             <div>
               <label htmlFor="ingredient-edit-sku" className={labelClass}>
                 SKU / Codice <span className={optClass}>(opz.)</span>
@@ -112,26 +129,36 @@ export function IngredientEditForm({
                 id="ingredient-edit-sku"
                 name="sku"
                 type="text"
-                maxLength={100}
-                defaultValue={ingredient.sku ?? ''}
+                maxLength={50}
+                defaultValue={original.sku ?? ''}
                 className={fieldClass}
               />
             </div>
             <div>
               <label htmlFor="ingredient-edit-unitPrice" className={labelClass}>
-                Prezzo unitario (€) <span className={optClass}>(opz.)</span>
+                Prezzo (€/{UNIT_SHORT[unit]}) {original.unitPrice === null && <span className={optClass}>(opz.)</span>}
               </label>
               <input
                 id="ingredient-edit-unitPrice"
                 name="unitPrice"
-                type="number"
-                step="any"
-                min="0"
-                defaultValue={ingredient.unitPrice ?? ''}
+                type="text"
+                inputMode="decimal"
+                required={original.unitPrice !== null}
+                value={price}
+                onChange={event => setPriceDraft(event.target.value)}
+                aria-describedby="ingredient-price-help"
                 className={fieldClass}
               />
-              {/* ADR 007: cambiarlo registra un evento «inserito a mano»; il precedente resta nello storico. */}
-              <p className="mt-1 text-xs text-ink-muted">Se lo cambi, risulterà «inserito a mano»; il prezzo di prima resta nello storico.</p>
+              <p id="ingredient-price-help" aria-live="polite" className="mt-1 text-xs text-ink-muted">
+                {priceEdited
+                  ? 'Il nuovo prezzo verrà registrato come «inserito a mano».'
+                  : unit !== original.unit && original.unitPrice !== null
+                    ? preview ? `Prezzo convertito in €/${UNIT_SHORT[unit]}. L’origine resta invariata.` : 'Inserisci il prezzo per la nuova unità di misura.'
+                    : 'Il prezzo precedente resta nello storico.'}
+              </p>
+              {priceEdited && <button type="button" className="min-h-11 text-sm font-semibold underline" onClick={() => setPriceDraft(null)}>
+                Ripristina prezzo
+              </button>}
             </div>
           </div>
 
@@ -139,7 +166,7 @@ export function IngredientEditForm({
             <label htmlFor="ingredient-edit-vatRate" className={labelClass}>
               Aliquota IVA d’acquisto <span className={optClass}>(opz. — il prezzo resta IVA esclusa)</span>
             </label>
-            <VatRateSelect id="ingredient-edit-vatRate" defaultValue={ingredient.vatRate} className={fieldClass} testId="ingredient-vat-rate" />
+            <VatRateSelect id="ingredient-edit-vatRate" defaultValue={original.vatRate} className={fieldClass} testId="ingredient-vat-rate" />
           </div>
 
           <div>
@@ -149,10 +176,13 @@ export function IngredientEditForm({
             <select
               id="ingredient-edit-supplierId"
               name="supplierId"
-              defaultValue={ingredient.supplierId ?? ''}
+              defaultValue={original.supplierId ?? ''}
               className={fieldClass}
             >
               <option value="">— Nessun fornitore —</option>
+              {currentSupplierMissing && <option value={original.supplierId!} disabled>
+                {original.supplierName ?? 'Fornitore attuale'} (disattivato)
+              </option>}
               {suppliers.map((s) => (
                 <option key={s.id} value={s.id}>{s.email ? `${s.name} — ${s.email}` : s.name}</option>
               ))}
@@ -167,8 +197,8 @@ export function IngredientEditForm({
               id="ingredient-edit-notes"
               name="notes"
               rows={2}
-              maxLength={2000}
-              defaultValue={ingredient.notes ?? ''}
+              maxLength={1000}
+              defaultValue={original.notes ?? ''}
               className={`${fieldClass} resize-none`}
             />
           </div>
@@ -181,12 +211,11 @@ export function IngredientEditForm({
           >
             Annulla
           </Link>
-          <SubmitButton
-            pendingLabel="Salvataggio…"
-            className="inline-flex items-center justify-center gap-2 min-h-[44px] flex-1 py-3 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
+          <Button type="submit" loading={pending}
+            className="min-h-11 flex-1 !whitespace-normal"
           >
-            Salva modifiche
-          </SubmitButton>
+            {pending ? 'Salvataggio…' : 'Salva modifiche'}
+          </Button>
         </div>}
         </fieldset>
       </form>
@@ -207,6 +236,7 @@ export function IngredientEditForm({
       {canAdjust && ingredient.isActive && (
         <div className="mt-8 border border-danger-soft rounded-xl p-5">
           <h3 className="text-sm font-semibold text-danger mb-1">Disattiva ingrediente</h3>
+          {deactivationError && <p role="alert" className="mb-2 text-sm text-danger">{deactivationError}</p>}
           <p className="text-xs text-ink-muted mb-4">
             L&apos;ingrediente verrà escluso da nuove ricette e ordini.
           </p>

@@ -58,13 +58,13 @@ test.describe('bakery edge cases', () => {
     await expect(page.getByRole('button', { name: /Registra carico/ })).toHaveCount(0);
   });
 
-  test('G · ricetta con ingrediente disattivato: nessun avviso (UX-09) e nessun Riattiva (BUG-07)', async ({ page }) => {
+  test('G · ricetta con ingrediente disattivato e riattivazione dal catalogo', async ({ page }) => {
     // disattiva un ingrediente non critico
     await page.goto('/ingredients');
     await page.getByRole('row', { name: /Vaniglia/ }).getByRole('link', { name: 'Modifica' }).click();
     await page.getByRole('button', { name: 'Disattiva', exact: true }).click();
     await page.getByRole('button', { name: /Conferma disattivazione/ }).click();
-    await page.waitForTimeout(3000);
+    await page.waitForURL(url => url.pathname === '/ingredients');
     // la ricetta che la usa non mostra alcun badge
     await page.goto('/recipes');
     await page.getByText('Pasta frolla base').click();
@@ -78,18 +78,13 @@ test.describe('bakery edge cases', () => {
         fix: 'Flag visivo su righe ricetta con is_active=false',
       });
     }
-    // tenta riattivazione da UI
     await page.goto('/ingredients');
-    const visibile = await page.getByText('Vaniglia in bacche').count();
-    if (!visibile) {
-      logFinding({
-        id: 'BUG-07', severity: 'Medium', role: 'Bakery', area: 'Catalog', type: 'bug',
-        title: 'Ingrediente disattivato sparisce dalla lista e non è riattivabile da UI',
-        observed: 'Nessun filtro "inattivi", nessun bottone Riattiva nella pagina di modifica',
-        expected: 'Riattivazione self-service (lo schema updateIngredient supporta isActive)',
-        fix: 'Bottone Riattiva + filtro inattivi nella lista',
-      });
-    }
+    await page.getByRole('button', { name: /^Disattivati/ }).click();
+    await page.getByRole('button', { name: 'Riattiva Vaniglia in bacche' }).click();
+    await page.getByRole('button', { name: 'Conferma riattivazione' }).click();
+    await expect(page.getByRole('dialog')).toHaveCount(0);
+    await page.getByRole('button', { name: /^Attivi/ }).click();
+    await expect(page.getByRole('row', { name: /Vaniglia in bacche/ })).toBeVisible();
   });
 });
 
