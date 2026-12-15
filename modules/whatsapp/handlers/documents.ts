@@ -502,6 +502,7 @@ const refSchema = z.object({ number: z.string().max(100).nullable(), supplierId:
 type RefPayload = z.infer<typeof refSchema>;
 
 async function pickDocument(payload: RefPayload, statuses: string[], supplierName: string | null, verb: string, types: readonly string[] | null = null) {
+  if (payload.supplierId && !supplierName) return { none: true as const };
   const pool = (await documents.listDocuments()).filter((d) =>
     statuses.includes(d.documentStatus) &&
     (!types || types.includes(d.documentType)) &&
@@ -518,7 +519,9 @@ async function pickDocument(payload: RefPayload, statuses: string[], supplierNam
       },
     };
   }
-  return { document: await documents.getDocument(pool[0].id) };
+  const document = await documents.getDocument(pool[0].id);
+  if (payload.supplierId && document.supplierId !== payload.supplierId) return { none: true as const };
+  return { document };
 }
 
 export const archiveExisting: WriteAction<RefPayload, { documentId: string; name: string }> = {
@@ -640,7 +643,7 @@ export const applyPrices: WriteAction<RefPayload, PricesResolved> = {
     const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId)?.name ?? null;
     const found = await pickDocument(payload, ['received', 'matched', 'anomaly'], supplier, 'usare per i prezzi', ['invoice']);
     if ('choose' in found && found.choose) return found.choose;
-    if ('none' in found) return blocked('Non trovo quella fattura fra quelle aperte.');
+    if ('none' in found) return blocked('Non trovo quella fattura fra quelle aperte.' + (supplier ? ' Fornitore richiesto: ' + supplier + '. I prezzi si applicano solo da una fattura verificata.' : ''));
     const doc = found.document!;
     if (doc.documentStatus !== 'matched') {
       const open = doc.anomalies.filter((a) => !a.resolved).length;

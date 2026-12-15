@@ -39,6 +39,8 @@ export const ovenCheckSchema = z.object({
   time: z.string().regex(/^\d{2}:\d{2}$/),
   pieces: z.number().int().positive().max(100_000).nullable(),
   batches: doses.max(999).nullable().optional(),
+  /** Solo se è già aperta la domanda sul nome si prosegue nel medesimo chiarimento. */
+  fromClarification: z.literal(true).optional(),
   /** Dati detti in chat SOLO per questa simulazione: il profilo della ricetta non cambia. */
   given: ovenValues.optional(),
   startNow: z.boolean().optional(),
@@ -47,6 +49,30 @@ export type OvenCheckPayload = z.infer<typeof ovenCheckSchema>;
 
 const DAY_MS = 86_400_000;
 const nextDay = (iso: string) => new Date(Date.parse(`${iso}T12:00:00Z`) + DAY_MS).toISOString().slice(0, 10);
+
+export const ovenAvailability: ReadAction<{ date: string }> = {
+  id: 'production.oven_availability', kind: 'read', domain: 'produzione', roles: READERS,
+  effects: 'Legge le occupazioni dichiarate per ogni forno del laboratorio.',
+  service: 'production.ovenOccupations',
+  schema: z.object({ date: z.string().date() }).strict(),
+  async answer({ date }, ctx) {
+    const from = romeInstant(date, '00:00');
+    const until = romeInstant(nextDay(date), '00:00');
+    const ovens = await production.ovenOccupations({ from: from.toISOString(), until: until.toISOString() });
+    const day = formatDate(date, ctx.today);
+    if (!ovens.length) return ['Non ci sono forni registrati. Disponibilità per ' + day + ' non dichiarata.'];
+    const clock = new Intl.DateTimeFormat('it-IT', { timeZone: 'Europe/Rome', hour: '2-digit', minute: '2-digit' });
+    return ['Occupazioni dei forni per ' + day, ...ovens.flatMap(oven => {
+      if (!oven.occupations.length) return [oven.name + ' · disponibilità non dichiarata.'];
+      return [oven.name, ...oven.occupations.map(slot => {
+        const start = new Date(slot.start);
+        const end = new Date(slot.end);
+        return '• ' + (start <= from ? '00:00' : clock.format(start)) + '–' + (end >= until ? '24:00' : clock.format(end))
+          + (slot.label ? ' · ' + slot.label : '');
+      })];
+    }), 'Gli orari senza occupazioni registrate restano da verificare.'];
+  },
+};
 /**
  * Occupazioni lette: la settimana prima del ritiro (riposi lunghi compresi) e quella dopo, perché la prima
  * alternativa («iniziando adesso») si piazza in avanti e può andare oltre l'ora chiesta.
@@ -105,11 +131,16 @@ export const ovenCheckRead: ReadAction<OvenCheckPayload> = {
     let source: { kind: 'asked' } | { kind: 'plan'; batches: number } = { kind: 'asked' };
     if (pieces === null && payload.batches && perBatch) pieces = payload.batches * perBatch;
     if (pieces === null && !payload.batches && planned > 0 && perBatch) { pieces = planned * perBatch; source = { kind: 'plan', batches: planned }; }
-    if (pieces !== null && !Number.isInteger(pieces)) {
-      return ['Con le dosi indicate la resa prevista comprende una frazione di pezzo. Quanti pezzi devono essere pronti?'];
-    }
-    if (pieces === null) {
-      return [`Quante ${pieceName(recipe.name, 2)} devono essere pronte per le ${clock}? Scrivimi ad esempio «Riesco a consegnare 60 ${pieceName(recipe.name, 60)} per le ${clock}?».`];
+    if (pieces === null || !Number.isInteger(pieces)) {
+      const question = (pieces === null ? '' : 'La resa prevista comprende una frazione di pezzo. ')
+        + recipe.name + ' per ' + formatDate(date, ctx.today) + ' alle ' + clock + '. Quanti pezzi devono essere pronti?';
+      if (!payload.fromClarification) return [question, 'Indica il numero nella domanda, ad esempio «Riesco a consegnare 60 '
+        + pieceName(recipe.name, 60) + ' per le ' + clock + '?».'];
+      return {
+        lines: [question],
+        offers: [],
+        ask: { field: 'workshop_oven', frame: { kind: 'oven', asking: 'pieces', recipeId, date, time: payload.time } },
+      };
     }
 
     // I dati del laboratorio, con sopra quelli detti ora (solo per questa simulazione).

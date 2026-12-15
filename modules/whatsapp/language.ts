@@ -208,6 +208,8 @@ const SCAN = new RegExp([
   String.raw`(?<hole>\[\s*(?:inaudibile|illeggibile|incomprensibile|non udibile)\s*\])`,
   String.raw`(?<iso>\d{4}-\d{2}-\d{2})`,
   String.raw`(?<dmy>\d{1,2}/\d{1,2}(?:/\d{2,4})?)`,
+  // In italiano «1.500 g» ha il punto delle migliaia. «0.125 kg» e «1.5 kg» restano decimali.
+  String.raw`(?<grouped>[1-9]\d{0,2}(?:\.\d{3})+(?:,\d+)?(?!\d|[.,]\d))`,
   String.raw`(?<glued>\d+(?:[.,]\d+)?(?=(?:kg|gr|g|lt|l|ml|pz)\b))`,
   String.raw`(?<code>(?=[\p{L}\d\-/]*\d)(?=[\d\-/]*\p{L})[\p{L}\d]+(?:[-/][\p{L}\d]+)*)`,
   String.raw`(?<num>\d+(?:[.,]\d+)?)`,
@@ -223,9 +225,9 @@ export function tokenize(text: string, vocabulary: ReadonlySet<string> = new Set
     const raw = match[0];
     if (g.hole) tokens.push({ kind: 'hole', raw, norm: '[?]' });
     else if (g.iso || g.dmy) tokens.push({ kind: 'date', raw, norm: raw });
-    else if (g.glued || g.num) {
-      // Cifre e separatori decimali: letti come sono, mai «aggiustati».
-      tokens.push({ kind: 'num', raw, norm: raw, value: Number(raw.replace(',', '.')),
+    else if (g.grouped || g.glued || g.num) {
+      const digits = g.grouped ? raw.replaceAll('.', '') : raw;
+      tokens.push({ kind: 'num', raw, norm: raw, value: Number(digits.replace(',', '.')),
         ...(/^\s*%/u.test(source.slice(match.index + raw.length)) ? { percent: true as const } : {}),
         ...(/[-−]\s*$/u.test(source.slice(0, match.index)) ? { negative: true as const } : {}) });
     } else if (g.code) tokens.push({ kind: 'code', raw, norm: fold(raw) });
@@ -241,6 +243,12 @@ export function tokenize(text: string, vocabulary: ReadonlySet<string> = new Set
 
 export function words(tokens: readonly Token[]): string {
   return tokens.filter((t) => t.kind !== 'punct').map((t) => t.norm).join(' ');
+}
+
+/** Un meno davanti al numero non deve sparire quando si passa dalla frase al movimento. */
+export function negativeAmount(tokens: readonly Token[]): boolean {
+  return tokens.some((token, i) => token.negative ||
+    (tokens[i - 1]?.norm === 'meno' && (token.kind === 'num' || numberWord(token.norm) !== null)));
 }
 
 // ── Date ────────────────────────────────────────────────────────────────────
@@ -354,8 +362,7 @@ export function onDate(iso: string, today?: string): string {
 }
 
 /**
- * Una quantità che torna indietro come risposta (il valore di un pulsante): per intero e SENZA separatore delle
- * migliaia, che la lettura delle quantità prende per decimali («12.000 kg» → 12 kg).
+ * La risposta di un pulsante torna per intero, senza separatori delle migliaia.
  */
 export function answerQty(value: number): string {
   return new Intl.NumberFormat('it-IT', { maximumFractionDigits: 7, useGrouping: false }).format(value);

@@ -491,6 +491,15 @@
    "note": "Aggiunto il 2026-12-07 (turno, punto 4D): come P22, con «pezzi» e «previsti»."
   },
   {
+   "id": "P25",
+   "area": "Produzione",
+   "said": "Domani il forno quando è libero?",
+   "roles": ["owner", "baker", "viewer"],
+   "status": "chat",
+   "expect": ["read:production.oven_availability"],
+   "before": ["help"]
+  },
+  {
    "id": "P24",
    "area": "Produzione",
    "said": "Riesco a consegnare le brioche di domani per le 7:30?",

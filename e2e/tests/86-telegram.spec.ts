@@ -404,7 +404,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(mimo.calls).toBe(readings);
   });
 
-  test('T9 · DDT → «merce arrivata»: due scelte, UNA conferma; il sito mostra documento, provenienza e riga rimasta aperta', async ({ page, request }) => {
+  test('T9 · DDT → «merce arrivata», apertura e conferma del carico, il sito mostra documento, provenienza e riga rimasta aperta', async ({ page, request }) => {
     test.setTimeout(120_000);
     const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
     if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
@@ -441,10 +441,12 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(mimo.calls).toBe(readings + 1);
 
-    // La foto con «merce arrivata» apre la pratica da sola (nessun carico). Due scelte necessarie, nessun
+    // Con la didascalia si propone l’apertura. Due scelte necessarie, nessun
     // «Registra carico» finché restano: la farina somiglia a «Farina 00» (non la collego da solo) e la riga in
     // CFZ non ha una quantità che posso caricare. Ogni risposta si salva nella pratica con «Salva».
-    let step = sent.slice(from);
+    const opening = confirmOf(sent.slice(from));
+    expect(opening?.text).toBe('Apri pratica');
+    let step = await tap(request, opening!.callback_data);
     const chosen: string[] = [];
     const asked: string[] = [];
     for (let i = 0; i < 8 && confirmOf(step)?.text !== 'Registra carico'; i++) {
@@ -554,7 +556,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
       const update = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, caption: 'merce arrivata', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: photos[number].length }] } };
       expect((await post(request, update)).status()).toBe(200);
       await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
-      return sent.slice(from);
+      const out = sent.slice(from);
+      const opening = confirmOf(out);
+      return opening?.text === 'Apri pratica' ? tap(request, opening.callback_data) : out;
     };
     /** «Salva» e «Collega» finché arriva «Registra carico»; dove serve sceglie `choose` (es. «Lascia aperta»). */
     const drive = async (step: Sent[], choose: string[] = []) => {
@@ -680,7 +684,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
       const update = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, caption: 'merce arrivata', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: 2048 }] } };
       expect((await post(request, update)).status()).toBe(200);
       await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
-      return sent.slice(from);
+      const out = sent.slice(from);
+      const opening = confirmOf(out);
+      return opening?.text === 'Apri pratica' ? tap(request, opening.callback_data) : out;
     };
     /** I tocchi di chi riceve («Salva», «Collega», poi `choose`) finché il testo dice `until`. */
     const drive = async (step: Sent[], until: RegExp, choose: string[] = []) => {

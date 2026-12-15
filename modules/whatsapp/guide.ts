@@ -108,7 +108,7 @@ export const GUIDE: GuideEntry[] = [
     id: 'site.price_edit', kind: 'site', when: 'early',
     test: new RegExp(String.raw`\b(?:${EDIT}|impost\w*|alz\w*|abbass\w*|mett\w*|port\w*)\b.*\bprezz[oi]\b`, 'u'),
     unless: /\bfattur\w*\b/u,
-    reply: 'Un prezzo non si scrive dalla chat. Il prezzo di un ingrediente si registra dal sito (Ingredienti → apri l\'ingrediente → Prezzo) oppure applicando i prezzi di una fattura già in archivio («applica i prezzi della fattura FT-12»). Il prezzo di vendita di una ricetta si imposta in Ricette e anagrafiche.',
+    reply: 'Un prezzo non si scrive dalla chat. Il prezzo di un ingrediente si registra dal sito (Ingredienti → apri l\'ingrediente → Prezzo) oppure applicando i prezzi di una fattura verificata in archivio («applica i prezzi della fattura FT-12»). Il prezzo di vendita di una ricetta si imposta in Ricette e anagrafiche.',
     examples: ['cambia il prezzo del burro', 'alza il prezzo della crostata', 'imposta il prezzo della farina a 1,20'],
   },
   {

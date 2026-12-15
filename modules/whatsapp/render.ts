@@ -9,7 +9,7 @@ import { needsOriginalFile, siteLink } from './site-link';
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
 export function parseButtonId(id: string): { proposalId: string; revision: number; verb: string; index: number | null } | null {
-  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit)(?::(\d{1,2}))?$/u.exec(id);
+  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit|resume)(?::(\d{1,2}))?$/u.exec(id);
   if (!m) return null;
   return { proposalId: m[1], revision: Number(m[2]), verb: m[3], index: m[4] === undefined ? null : Number(m[4]) };
 }

@@ -20,6 +20,12 @@ export async function listCustomerOrders(includeClosed = false): Promise<Custome
   return repo.listOrders(orgId, includeClosed);
 }
 
+export async function openOrdersByItem(rawDescription: unknown) {
+  const orgId = await requireOrgId();
+  const description = z.string().trim().min(1).max(200).parse(rawDescription);
+  return repo.openOrdersByItem(orgId, description);
+}
+
 /**
  * V3 — scheda «Quante torte per …?»: data esplicita validata (Zod), lettura con
  * il client di sessione (RLS per org).

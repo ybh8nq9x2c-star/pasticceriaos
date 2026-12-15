@@ -112,16 +112,22 @@ export const topProducts: ReadAction<{ from: string; to: string; label: string; 
   },
 };
 
-export const dayReceipts: ReadAction<{ day: string; label: string; reversals?: boolean }> = {
+const RECEIPTS_PER_PAGE = 10;
+
+export const dayReceipts: ReadAction<{ day: string; label: string; reversals?: boolean; page?: number }> = {
   id: 'sales.receipts', kind: 'read', domain: 'banco', roles: READERS,
   effects: 'Nessuno: gli scontrini di un giorno (ora, numero, importo, stato), con la copertura del giorno.',
   service: 'sales-analytics.listSalesForDay (sales_for_day)',
-  schema: z.object({ day: isoDate, label: z.string().max(80), reversals: z.boolean().optional() }).strict(),
-  async answer({ day, label, reversals }, ctx) {
-    const [list, days, regime, basis] = await Promise.all([analytics.listSalesForDay(day, 12, 0), analytics.getSalesDaily(day, day), analytics.getSalesRegime(), vatBasis()]);
+  schema: z.object({ day: isoDate, label: z.string().max(80), reversals: z.boolean().optional(), page: z.number().int().min(1).max(9999).optional() }).strict(),
+  async answer({ day, label, reversals, page = 1 }, ctx) {
+    const offset = (page - 1) * RECEIPTS_PER_PAGE;
+    const [shown, days, regime, basis] = await Promise.all([analytics.listSalesForDay(day, RECEIPTS_PER_PAGE, offset), analytics.getSalesDaily(day, day), analytics.getSalesRegime(), vatBasis()]);
     const d = days[0];
     if (d.receipts === 0) return [`Scontrini di ${label} (${formatDate(day)}): nessuno ricevuto.`, `${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`, sourceLine(ctx, regime.regime)];
-    const shown = list.slice(0, 10);
+    const pages = Math.ceil(d.receipts / RECEIPTS_PER_PAGE);
+    const remaining = d.receipts - offset - shown.length;
+    const date = day.split('-').reverse().join('/');
+    if (page > pages) return ['Gli scontrini del ' + date + ' occupano ' + pages + ' pagine.'];
     const reversed = shown.filter(s => s.status === 'reversed' || s.status === 'void');
     return [
       ...(reversals ? [
@@ -131,7 +137,9 @@ export const dayReceipts: ReadAction<{ day: string; label: string; reversals?: b
       ] : []),
       `Scontrini di ${label} (${formatDate(day)}): ${d.receipts}, per ${euro(d.netAmount)} al netto degli annulli, ${basis}.`,
       ...shown.map((s) => `• ${time(s.soldAt)} · n. ${s.externalSaleId}${s.externalStoreId ? ` (cassa ${s.externalStoreId})` : ''} · ${s.totalAmount === null ? 'importo non comunicato' : euro(s.totalAmount)}${s.status === 'reversed' || s.status === 'void' ? ' · annullato' : ''}`),
-      ...(d.receipts > shown.length ? [`…e altri ${d.receipts - shown.length}: l'elenco completo è nel sito, in Analytics → ${formatDate(day)}.`] : []),
+      ...(pages > 1 ? ['Pagina ' + page + ' di ' + pages + '.'] : []),
+      ...(remaining > 0 ? [`…e altri ${remaining}: l'elenco completo è nel sito, in Analytics → ${formatDate(day)}.`,
+        'Per continuare scrivi «scontrini del ' + date + ' pagina ' + (page + 1) + '».'] : []),
       `${COVERAGE_LABEL[d.coverage]}: ${coverageDetail(d)}`,
       sourceLine(ctx, regime.regime),
     ];

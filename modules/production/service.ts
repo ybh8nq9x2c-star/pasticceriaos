@@ -595,6 +595,16 @@ export interface OvenWorld {
   fingerprint: string;
 }
 
+/** Occupazioni dichiarate dei forni del laboratorio, comprese quelle a cavallo della mezzanotte. */
+export async function ovenOccupations(raw: unknown) {
+  const orgId = await requireOrgId();
+  const { from, until } = ovenWorldSchema.omit({ recipeId: true }).parse(raw);
+  const ovens = await repo.listOvens(orgId);
+  return Promise.all(ovens.map(async oven => ({
+    name: oven.name, occupations: await repo.listOccupations(orgId, oven.id, from, until),
+  })));
+}
+
 /**
  * Dati espliciti del laboratorio per il calcolo a ritroso (modules/production/oven-schedule.ts), letti con la
  * sessione di chi chiede (RLS). Sola lettura: nessuna occupazione nasce da qui, il forno non si prenota.

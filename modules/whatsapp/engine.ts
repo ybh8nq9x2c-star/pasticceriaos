@@ -35,7 +35,7 @@ import { stockRecovery } from './plan-guide';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
-import { amendFrame, answerPending, interpret, interpretAnalytics, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
+import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
 import { analyticsAudience, analyticsAllowed } from './analytics-access';
 import { ANALYTICS_OWNER, ANALYTICS_READ_ONLY } from './guide';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
@@ -43,7 +43,7 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
-import { uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
+import { buttonId, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -56,12 +56,15 @@ import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/pra
 import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
-import { UNCERTAIN, isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
+import { legacyInterpretation, REENTER, UNCERTAIN, isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
 import { isTechnical, logTechnical } from './errors';
 import { isPhraseActive, isTextAiActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
 import { decide, deepReasons, describeTopic, isHypotheticalPlan, storedUnderstanding, understand, type TextContext } from './understand';
 import { MAX_PHRASE_CHARS, keepsQuestion, looksLikeQuestion, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 import { PLAN_ORDER } from './handlers/plan-orders';
+import { channelReply, documentInstruction, invoicePriceRequest, newTopic, reminderLabel } from './conversation';
+import { operationalAnswer, operationalRequest } from './operational-reads';
+import { workshopIntent } from './workshop';
 
 export interface EngineDeps {
   transport: Transport;
@@ -119,6 +122,7 @@ interface StoredPending { field: string; frame?: Frame; index?: number; options?
 const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
 
 interface Turn {
+  practiceTap?: boolean;
   deps: EngineDeps;
   link: repo.LinkRow;
   role: string;
@@ -148,7 +152,7 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
 
 /** Ogni proposta nuova porta l'evento del turno che l'ha creata: se quell'evento si rielabora, si ritrova (e non si duplica). */
 const insertProposal = async (turn: Turn, row: Omit<Parameters<typeof repo.insertProposal>[0], 'originEventId'>) => {
-  const proposal = await repo.insertProposal({ ...row, originEventId: turn.event.id });
+  const proposal = await repo.insertProposal({ ...row, payload: { ...(row.payload as StoredPayload), interpretationVersion: 2 }, originEventId: turn.event.id });
   turn.created.push(proposal.id);
   if (proposal.kind === 'choice' && ['quotes.query', 'bookings.balance'].includes(proposal.action_id)) {
     const target = repo.menuTarget(proposal.action_id, proposal.pending);
@@ -159,7 +163,7 @@ const insertProposal = async (turn: Turn, row: Omit<Parameters<typeof repo.inser
 /** Una revisione resta della stessa origine. */
 const keepOrigin = (replace: repo.ProposalRow, payload: StoredPayload): StoredPayload => {
   const origin = (replace.payload as { origin_event_id?: unknown }).origin_event_id;
-  return typeof origin === 'string' ? ({ ...payload, origin_event_id: origin } as StoredPayload) : payload;
+  return typeof origin === 'string' ? ({ ...payload, interpretationVersion: 2, origin_event_id: origin } as StoredPayload) : payload;
 };
 
 const CONFIRM_WORDS = /^(?:ok|okay|okey|si|va bene|vabbene|confermo|conferma|confermato|procedi|vai|fatto|d accordo|certo|perfetto)$/u;
@@ -799,7 +803,24 @@ async function onText(turn: Turn, body: string): Promise<void> {
     turn.out.push(text('Non riesco a leggere questa simulazione. Riprova con giorno, quantità e ricetta.'));
     return;
   }
-  const open = await repo.listOpenProposals(turn.link.id);
+  const open = (await repo.listOpenProposals(turn.link.id)).filter(p => !legacyInterpretation(p));
+  const pending = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  await routeText(turn, body, open);
+  // Mai ripetere una vecchia anteprima come risposta a una lettura indipendente.
+  if (!pending || !newTopic(body) || !turn.out.length || turn.role === 'viewer') return;
+  // Se il nuovo turno ha chiesto un dato, la sua domanda resta in primo piano.
+  if (turn.created.length && turn.out.some(m => m.type === 'buttons' && m.buttons.some(b =>
+    ['answer', 'choice'].includes(parseButtonId(b.id)?.verb ?? '')))) return;
+  const still = await repo.getProposal(pending.id);
+  if (!still || still.status !== 'open' || still.revision !== pending.revision || !still.pending) return;
+  const reminder = 'Resta in sospeso ' + reminderLabel(still.action_id) + '.';
+  // I pulsanti della nuova proposta restano gli ultimi della conversazione.
+  if (turn.created.length) { turn.out.push(text(reminder)); return; }
+  turn.out.push({ type: 'buttons', body: reminder,
+    buttons: [{ id: buttonId(still.id, still.revision, 'resume'), title: 'Riprendi' }] });
+}
+
+async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Promise<void> {
   const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
 
   if (/^(?:mostra(?:mi)? |fammi vedere )?(?:l )?(?:ultima ricevuta|ultime ricevute|ultima conferma|ultima operazione)$/u.test(bare)) {
@@ -858,11 +879,28 @@ async function onText(turn: Turn, body: string): Promise<void> {
   if (/^riprendi (?:il )?piano$/u.test(bare) && await resumeYieldPlan(turn)) return;
   if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
 
+  const hint = channelReply(body);
+  if (hint) { turn.out.push(text(hint)); return; }
+  const doc = documentInstruction(body);
+  const forDocument = /\b(?:ddt|d d t|bolla|documento)\b/u.test(bare);
+  const menus = open.filter(p => p.kind === 'choice' && p.action_id === 'documents.archive_source' &&
+    (p.pending as StoredPending | null)?.options?.some(o => o.draft?.payload.documentType === 'delivery_note'));
+  const menu = menus[0];
+  if (forDocument || (menu && /^(?:non |senza )?(?:archivi\w*|caric\w*|conserv\w*|salv\w*|apri\w* (?:il )?ricevimento)\b/u.test(bare) && !/\bfattura\b/u.test(bare))) {
+    if (doc === 'none') { turn.out.push(text('Non ho archiviato il documento né registrato un carico.')); return; }
+    if (doc === 'conflict') { turn.out.push(text('Quale operazione vuoi fare sul documento? Scegli una sola opzione sotto la foto.')); return; }
+    if (menu && doc === 'archive' && !/[?«»"]|\b(?:se|forse|scritto|dice)\b/u.test(fold(body)) && !/\d/u.test(body)) {
+      if (menus.length > 1) { turn.out.push(text('Ci sono più DDT in sospeso. Tocca «Archivia DDT» sotto la foto giusta.')); return; }
+      const archive = (menu.pending as StoredPending | null)?.options?.find(o => o.draft?.payload.mode === 'archive');
+      if (archive) { await takeChoice(turn, menu, archive); return; }
+    }
+  }
+
   // Un importo destinato a un cliente non risponde a una domanda sul magazzino
   // e non viene riscritto da un modello, neppure durante una correzione.
   const current = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   const currentFrame = (current?.payload as StoredPayload | undefined)?.frame;
-  if (current && currentFrame?.kind === 'commercial') {
+  if (current && !newTopic(body) && currentFrame?.kind === 'commercial') {
     if (await answer(turn, current, body)) return;
     const field = (current.pending as StoredPending | null)?.field;
     if ((field === 'quote_total' || field === 'amend') && /^(?:[+\-−–€\d]|totale\b|prezzo\b|acconto\b|caparra\b)/iu.test(body.trim())) {
@@ -872,6 +910,20 @@ async function onText(turn: Turn, body: string): Promise<void> {
       return;
     }
   }
+  const context = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
+  const stock = protectedStockRequest(body, context);
+  const specific = stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
+  if (specific) {
+    // Conserva i divieti e i comandi citati anche su un percorso specializzato.
+    const unsafe = specific.some(o => o.type === 'write' || o.type === 'choice' || o.type === 'ask');
+    if (unsafe) {
+      const restrictions = interpret(body, context).filter(o => o.type === 'forbidden' || o.type === 'reported' || (o.type === 'unknown' && o.citedCommand));
+      if (restrictions.length) { await presentAll(turn, restrictions, null); return; }
+    }
+    await presentRequest(turn, specific, open);
+    return;
+  }
+
   if (commercialMessage(body)) {
     const commercial = interpret(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
     await presentRequest(turn, commercial, open);
@@ -890,9 +942,20 @@ async function onText(turn: Turn, body: string): Promise<void> {
   // Risposta breve: vale solo per la proposta che aspetta un dato.
   let waiting = open.find((p) => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   // Una nuova domanda non fornisce la quantità attesa.
-  const interruption = scenarioQuestion || (isTextAiActive(turn.deps.claude) && turn.link.channel === 'telegram'
+  const interruption = newTopic(body) || scenarioQuestion || (isTextAiActive(turn.deps.claude) && turn.link.channel === 'telegram'
     && turn.deps.claude.textMode === 'haiku' && looksLikeQuestion(body));
-  if (waiting && !interruption && await answer(turn, waiting, body)) return;
+  if (waiting && !interruption) {
+    // Il chiarimento richiesto nell'ultima lettura prevale sulla bozza più vecchia.
+    const previous = await previousTopic(turn);
+    if (previous?.asked) {
+      const follow = interpret(body, { ...context, previous });
+      if (follow.length === 1 && follow[0].type === 'read' && follow[0].draft.actionId === previous.actionId) {
+        await presentRequest(turn, follow, open);
+        return;
+      }
+    }
+    if (await answer(turn, waiting, body)) return;
+  }
   // Le domande dell'arrivo su un ordine superate da merce senza ordine o da un prodotto sconosciuto: si chiudono tutte,
   // così né la risposta successiva («3 kg», «3 kg di burro») né i loro pulsanti caricano merce su un ordine.
   const left = await leaveOrderQuestions(turn, open, body);
@@ -906,10 +969,10 @@ async function onText(turn: Turn, body: string): Promise<void> {
 
   // «È arrivato tutto come da DDT»: la merce del documento, non il residuo di un ordine. Vale per
   // l'opzione già offerta o per l'ultimo DDT letto in questa chat: la foto non va rimandata.
-  if (DOCUMENT_ARRIVAL.test(bare) && await arrivalFromDocument(turn, open, asked ?? null, labels, body)) return;
+  if (doc === 'arrival' && DOCUMENT_ARRIVAL.test(bare) && await arrivalFromDocument(turn, open, asked ?? null, labels, body)) return;
   // Menu di un DDT aperto: poche parole che nominano UNA sua opzione («apri il ricevimento», «aggiungi i
   // prodotti al catalogo») scelgono quella, prima che l'interprete le legga come una richiesta sugli ordini.
-  const named = asked && labels.some((o) => isArrival(o.draft?.actionId)) ? typedOption(body, labels) : -1;
+  const named = asked && !newTopic(body) && !/[«»“”"]|\b(?:se|forse|scritto|dice|non|senza)\b/u.test(fold(body)) && doc !== 'none' && doc !== 'conflict' && labels.some((o) => isArrival(o.draft?.actionId)) ? typedOption(body, labels) : -1;
   if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
@@ -929,7 +992,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
     const index = typedOption(body, labels);
     if (index >= 0) { await takeChoice(turn, asked, labels[index]); return; }
   }
-  if (waiting && outcomes.every(blank)) {
+  if (waiting && !interruption && outcomes.every(blank)) {
     turn.out.push(text(`Non ho capito la risposta. ${waiting.summary}`));
     return;
   }
@@ -937,7 +1000,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
     // «Archivia» scritto dopo «Cosa ne faccio?»: sceglie l'opzione, la scrittura resta da confermare col pulsante.
     const choice = open.find((p) => p.kind === 'choice');
     const options = (choice?.pending as StoredPending | null)?.options ?? [];
-    const index = typedOption(body, options);
+    const index = interruption || doc === 'none' || doc === 'conflict' ? -1 : typedOption(body, options);
     if (choice && index >= 0) { await takeChoice(turn, choice, options[index]); return; }
     // L'istruzione è arrivata mentre la foto è ancora in lettura: vale come didascalia di quella foto.
     const reading = await repo.findMediaBeingRead(turn.link.id, new Date(turn.now.getTime() - LATE_CAPTION_MS).toISOString());
@@ -1163,21 +1226,19 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
         [...direct, ...(decision.kind === 'present' ? decision.outcomes : [])].some(o => o.type === 'read' && o.draft.actionId === 'production.coverage')) {
       await saveContext(turn, { planDay: dates[0].iso });
     }
-    if (waiting && looksLikeQuestion(body)) {
+    if (waiting && (looksLikeQuestion(body) || newTopic(body))) {
       const reads = direct.every(o => o.type === 'read') ? direct :
         decision.kind === 'present' && decision.outcomes.every(o => o.type === 'read') ? decision.outcomes : null;
       if (reads?.length) {
         await presentAll(turn, reads, null);
-        turn.out.push(text('Quando vuoi, riprendiamo da qui. ' + waiting.summary));
         return true;
       }
-      turn.out.push(text('Mi serve qualche dettaglio in più per rispondere. La domanda precedente resta aperta. ' + waiting.summary));
-      return true;
+      if (decision.kind === 'answer') return false;
     }
   }
   if (decision.kind === 'present') { await presentRequest(turn, decision.outcomes, open); return true; }
   if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
-  if (decision.kind === 'answer' && waiting && await answer(turn, waiting, body)) return true;
+  if (decision.kind === 'answer' && waiting && !newTopic(body) && await answer(turn, waiting, body)) return true;
   if ((claude.textMode === 'hybrid' || claude.textMode === 'haiku') && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
     turn.out.push(text('Vuoi fare una simulazione? Indicami il giorno e le quantità che vuoi provare.'));
     return true;
@@ -1917,7 +1978,7 @@ async function showPrepared(
       // Pratica del DDT (100): il tocco su «Merce arrivata» È la conferma dell'apertura (archivia la foto e apre la
       // pratica, nessun carico). Stesso percorso idempotente di una conferma; subito dopo la prima domanda o
       // «Registra carico»: un DDT pulito costa due tocchi, come prima.
-      if (draft.actionId === PRACTICE_OPEN && !replace) { await confirm(turn, proposal); return; }
+      if (draft.actionId === PRACTICE_OPEN && !replace && turn.practiceTap) { await confirm(turn, proposal); return; }
       turn.out.push(result.sim
         ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({
@@ -2175,7 +2236,8 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   }
 
   if (!pending.frame) return false;
-  const built = answerPending({ field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] }, reply, ictx);
+  const info: Pending = { field: pending.field, frame: pending.frame, index: pending.index, options: pending.options as Pending['options'] };
+  const built = operationalAnswer(info, reply, ictx) ?? answerPending(info, reply, ictx);
   if (!built || built.type === 'unknown' || built.type === 'ignored' || built.type === 'forbidden') return false;
   if (!(await takeQuestion())) return true;
   // Le domande rimaste dallo stesso messaggio: se la risposta apre un'altra domanda la seguono, altrimenti parte la prossima.
@@ -2248,7 +2310,21 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
   const pending = proposal.pending as StoredPending | null;
   const stored = proposal.payload as unknown as StoredPayload;
 
+  if (legacyInterpretation(proposal) && parsed.verb !== 'cancel') {
+    await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    turn.out.push(text(REENTER));
+    return;
+  }
   switch (parsed.verb) {
+    case 'resume': {
+      if (!pending || (proposal.kind !== 'question' && pending.field !== 'amend')) {
+        turn.out.push(text('La richiesta non è più in attesa di una risposta.')); return;
+      }
+      turn.out.push(pending.options?.length
+        ? optionsMessage(proposal.id, proposal.revision, 'answer', proposal.summary, pending.options.map(o => o.label))
+        : text(proposal.summary));
+      return;
+    }
     case 'cancel':
       await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'cancelled' });
       turn.out.push(text('Va bene, non faccio nulla.'));
@@ -2300,6 +2376,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     case 'choice': {
       const option = proposal.kind === 'choice' ? pending?.options?.[parsed.index ?? -1] : undefined;
       if (!option) { turn.out.push(text('Questo pulsante non è valido.')); return; }
+      turn.practiceTap = option.draft?.actionId === PRACTICE_OPEN;
       await takeChoice(turn, proposal, option);
       return;
     }
@@ -2320,6 +2397,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
           return;
         }
         const payload = practiceOpenPayload({ ...reading, supplierId: null, lines: reading.lines.map(l => ({ ...l, doubt: l.doubt ?? null })) });
+        turn.practiceTap = true;
         await takeChoice(turn, proposal, { label: option.label, draft: { actionId: PRACTICE_OPEN, payload } });
         return;
       }
@@ -2522,10 +2600,16 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     const archive: Draft = { actionId: 'documents.archive_source', payload: docPayload('archive') };
     const compare: Draft = { actionId: 'documents.archive_source', payload: docPayload('compare') };
     const receipt: Draft = { actionId: 'receipts.open_from_document', payload: receiptPayload() };
+    const instruction = documentInstruction(said);
+    if (instruction === 'none' || instruction === 'conflict') {
+      turn.out.push(text(...documentSummary(reading, docSupplier), instruction === 'none'
+        ? 'Nessuna operazione eseguita.' : 'Vuoi solo archiviare il documento o dichiarare la merce arrivata?'));
+      return;
+    }
     if (reading.lines.some((l) => l.handwritten)) notes.push('Sul foglio ci sono annotazioni a penna: uso i dati stampati, le annotazioni non li sostituiscono.');
     // «Aggiungi i prodotti al catalogo»: solo catalogo, nessun carico. Prima di «archivia» («metti…»).
     if (isDdt && reading.lines.length > 0 && /\b(?:aggiung\w*|crea\w*|inserisc\w*|metti\w*)\b.*\b(?:catalogo|prodott\w*|ingredient\w*)\b/u.test(bare)) return propose(turn, toCatalog, null, notes, eventId, null);
-    if (/\b(?:archivi\w*|conserv\w*|salva\w*|metti\w* via|tieni\w*)\b/u.test(bare)) return propose(turn, archive, null, notes, eventId, null);
+    if (instruction === 'archive' || (instruction !== 'arrival' && /\b(?:salva\w*|metti\w* via|tieni\w*)\b/u.test(bare))) return propose(turn, archive, null, notes, eventId, null);
     if (/\b(?:confront\w*|controll\w*|verific\w*)\b/u.test(bare)) return propose(turn, compare, null, notes, eventId, null);
     // «Apri il ricevimento»: lo apre e basta. «È arrivato / ricevuto / carica»: la merce del documento,
     // con le sue quantità, dopo UNA conferma. Senza righe lette resta solo l'apertura.

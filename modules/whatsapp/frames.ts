@@ -54,6 +54,10 @@ export type SaidUnit = 'pieces' | 'batches' | 'portions' | 'container' | 'hole' 
 
 export interface RecipeItem {
   recipeId: string;
+  /** Conserva il prodotto pronunciato finché si sceglie una ricetta dal catalogo. */
+  unresolvedName?: string;
+  /** Pezzi prenotati e porzioni per pezzo sono dati distinti. */
+  portionsPerPiece?: number;
   amount: number | null;
   unit: SaidUnit;
   /** Nel piano distingue una quantità aggiuntiva da un nuovo totale con partenza dichiarata. */
@@ -84,6 +88,7 @@ export type Frame =
   | { kind: 'order_ref'; op: 'send' | 'cancel' | 'receive_all' | 'open_receipt'; supplierId: string | null; orderId: string | null }
   | { kind: 'arrival'; ingredientId: string | null; supplierId: string | null; orderId: string | null;
       received: { amount: number; unit: UnitOfMeasure | null; containerLabel?: string; unitHole?: boolean } | null; expected: number | null;
+      expectedUnit?: UnitOfMeasure; split?: true;
       lotNumber: string | null; expiryDate: string | null; restNote: string | null; withoutOrder?: boolean }
   | { kind: 'count'; item: IngredientItem }
   | { kind: 'waste'; target: 'ingredient'; item: IngredientItem; reason: string }
@@ -111,6 +116,8 @@ export type Frame =
    * `given` = dati detti in chat SOLO per questa simulazione (il profilo della ricetta non cambia); `asking` =
    * il dato che la domanda aperta aspetta. Non è mai una proposta di scrittura.
    */
+  | { kind: 'oven'; asking: 'recipe'; name: string; date: string | null; time: string }
+  | { kind: 'oven'; asking: 'pieces'; recipeId: string; date: string; time: string }
   | { kind: 'oven'; recipeId: string; date: string; time: string; pieces: number | null; batches: number | null;
       given: Partial<Record<OvenField, number>>; asking: OvenField };
 
@@ -385,6 +392,8 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           payload: {
             orderId: frame.orderId, supplierId: frame.supplierId, ingredientProductId: frame.ingredientId,
             receivedQty: received, unit, saidExpected: frame.expected, lotNumber: frame.lotNumber,
+            ...(frame.expectedUnit ? { saidExpectedUnit: frame.expectedUnit } : {}),
+            ...(frame.split ? { split: true } : {}),
             expiryDate: frame.expiryDate, restNote: frame.restNote,
           },
         },
@@ -454,7 +463,7 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
     }
     case 'sale': {
       for (const [index, item] of frame.lines.entries()) {
-        if (item.amount === null || !(item.amount > 0) || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
+        if (item.amount === null || !(item.amount > 0) || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container' || item.unit === 'portions') {
           return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} hai venduto?`, pending: { field: 'recipe_pieces', frame, index } };
         }
       }
@@ -462,7 +471,22 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
     }
     case 'booking': {
       for (const [index, item] of frame.items.entries()) {
-        if (item.amount === null || !Number.isInteger(item.amount) || item.amount <= 0 || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container') {
+        if (item.unit === 'portions' && item.amount && Number.isInteger(item.amount) && item.amount > 0) {
+          const ref = recipe(item.recipeId);
+          const n = item.amount;
+          const yieldLine = ref.basePortions > 0
+            ? ' Una dose della ricetta è da ' + formatQty(ref.basePortions) + ' porzioni.'
+            : '';
+          return {
+            type: 'ask', notes,
+            question: ref.name + ' per ' + formatQty(n) + ' porzioni.' + yieldLine + ' Prenoto un solo pezzo da ' + formatQty(n) + ' porzioni, oppure intendevi ' + formatQty(n) + ' pezzi?',
+            pending: { field: 'workshop_portions', frame, index, options: [
+              { label: '1 da ' + n + ' porzioni', value: 'un pezzo da ' + n + ' porzioni' },
+              { label: n + ' pezzi', value: n + ' pezzi' },
+            ] },
+          };
+        }
+        if (item.amount === null || !Number.isInteger(item.amount) || item.amount <= 0 || item.unit === 'hole' || item.unit === 'batches' || item.unit === 'container' || item.unit === 'portions') {
           return { type: 'ask', notes, question: `Quanti pezzi di ${recipe(item.recipeId).name} per la prenotazione?`, pending: { field: 'recipe_pieces', frame, index } };
         }
       }
@@ -474,7 +498,10 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           actionId: 'bookings.create',
           payload: {
             customerName: frame.customer, pickupDate: frame.date, pickupTime: frame.time,
-            items: frame.items.map((i) => ({ recipeId: i.recipeId, description: recipe(i.recipeId).name, quantity: i.amount })),
+            items: frame.items.map((i) => ({
+              recipeId: i.recipeId, quantity: i.amount,
+              description: recipe(i.recipeId).name + (i.portionsPerPiece ? ' da ' + i.portionsPerPiece + ' porzioni' : ''),
+            })),
           },
         },
       };
@@ -505,6 +532,11 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
       return { type: 'write', frame, notes, draft: { actionId: 'bookings.set_status', payload: { customerName: frame.customer, status: frame.status } } };
     case 'oven':
       // La consultazione del forno non diventa mai una scrittura: ricostruita, ripropone la sua domanda aperta.
+      if (frame.asking === 'recipe' || frame.asking === 'pieces') {
+        return { type: 'ask', notes, pending: { field: 'workshop_oven', frame },
+          question: frame.asking === 'recipe' ? 'Quale ricetta intendi per «' + frame.name + '»?'
+            : 'Quanti pezzi devono essere pronti per le ' + frame.time + '?' };
+      }
       return { type: 'ask', notes, question: ovenQuestionText(frame.asking, catalog.recipes.find((r) => r.id === frame.recipeId)?.name ?? 'questa ricetta'), pending: { field: 'oven_value', frame } };
     case 'recipe': {
       const [first] = frame.recipes;

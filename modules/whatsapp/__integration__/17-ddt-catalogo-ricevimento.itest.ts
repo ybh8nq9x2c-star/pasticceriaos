@@ -93,6 +93,15 @@ const DUMP = false; // true: stampa i dialoghi (porta dei testi)
 const seenBodies = new Set<string>();
 const body = (messages: OutMessage[]) => { const t = rawBody(messages); if (DUMP && !seenBodies.has(t)) { seenBodies.add(t); console.info(`\n«««\n${t}\n[${hasButtons(messages) ? titles(messages).join(' | ') : ''}]\n»»»`); } return t; };
 const dump = (label: string, out: OutMessage[]) => { if (DUMP) console.info(`\n── ${label} ──\n${body(out)}\n[${hasButtons(out) ? titles(out).join(' | ') : ''}]`); return out; };
+// La didascalia propone l'apertura. La conferma è un tocco separato e
+// non equivale mai al pulsante che registra la merce.
+async function openPractice(chat: World['chat'], out: OutMessage[]) {
+  return hasButtons(out) && titles(out).includes('Apri pratica')
+    ? chat.tap(titleId(out, 'Apri pratica')) : out;
+}
+async function photoAndOpen(chat: World['chat'], ...args: Parameters<World['chat']['photo']>) {
+  return openPractice(chat, await chat.photo(...args));
+}
 const hasButtons = (messages: OutMessage[]) => messages.some((m) => m.type === 'buttons');
 /** Tocca «Salva» (e «Collega») finché arriva una domanda o il riepilogo «Registra carico». */
 const settle = async (world: World, out: OutMessage[]): Promise<OutMessage[]> => {
@@ -173,7 +182,7 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
   });
 
   it('la conferma è il pulsante: «ok» scritto non registra nulla; il pulsante toccato due volte non ripete', async () => {
-    const summary = dump('5102', await e.chat.photo(note('5102', ['SEM9 | SEMI DI PAPAVERO BUSTA | 1 | KG | 2,0']), ARRIVED));
+    const summary = dump('5102', await photoAndOpen(e.chat, note('5102', ['SEM9 | SEMI DI PAPAVERO BUSTA | 1 | KG | 2,0']), ARRIVED));
     expect(body(summary)).toMatch(/r\.1 nuovo «Semi di papavero busta» · 2 kg/);
     const before = await movements(e);
     expect(body(dump('ok', await e.chat.say('ok')))).toMatch(/tocca il pulsante «Registra carico»/);
@@ -191,7 +200,7 @@ describe('quantità attendibili prima del carico (4)', () => {
   beforeAll(async () => { e = await createWorld('rcv4', { emptyCatalog: true }); });
 
   it('FARINA PER CROISSANT 10KG · colli 4 · U.M. KG · quantità 40,0 → 40 kg: non 4, non 400, non 10', async () => {
-    const summary = dump('5110', await e.chat.photo(note('5110', ['FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0']), 'merce arrivata'));
+    const summary = dump('5110', await photoAndOpen(e.chat, note('5110', ['FC10 | FARINA PER CROISSANT 10KG | 4 | KG | 40,0']), 'merce arrivata'));
     expect(body(summary)).toMatch(/r\.1 nuovo «Farina per croissant 10kg» · 40 kg/);
     expect(body(summary)).not.toMatch(/· 4 kg|· 400 kg|· 10 kg|· 160 kg/);
     await e.chat.tap(verbId(summary, 'confirm'));
@@ -209,7 +218,7 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
   beforeAll(async () => { e = await createWorld('rcv5', { emptyCatalog: true }); });
 
   it('«Lascia aperta»: 14 righe caricate, la riga CFZ resta visibile con il motivo, il ricevimento NON è completo', async () => {
-    const asked = dump('5120', await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes));
+    const asked = dump('5120', await photoAndOpen(e.chat, { text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes));
     expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
     const summary = await settle(e, dump('Lascia aperta', await e.chat.tap(titleId(asked, 'Lascia aperta'))));
     const shown = body(dump('5120 riepilogo', summary));
@@ -232,7 +241,7 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
 
   it('lo stesso DDT ripreso da una frase, senza rimandare la foto: solo la riga rimasta, le altre non si ricaricano', async () => {
     const calls = e.chat.mimoCalls;
-    const asked = dump('5120 ripresa', await e.chat.say(ARRIVED));
+    const asked = dump('5120 ripresa', await openPractice(e.chat, await e.chat.say(ARRIVED)));
     expect(e.chat.mimoCalls).toBe(calls);
     expect(body(asked)).toMatch(/Questa foto è già la pratica del DDT 5120/);
     expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
@@ -253,14 +262,14 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
   it('stessa foto reinviata e seconda acquisizione dello stesso documento: l\'esito, mai un secondo carico', async () => {
     const calls = e.chat.mimoCalls;
     const moved = await movements(e);
-    const again = await e.chat.photo(null, ARRIVED, bytes);
+    const again = await photoAndOpen(e.chat, null, ARRIVED, bytes);
     // Stesso file: nessuna seconda lettura.
     expect(e.chat.mimoCalls).toBe(calls);
     expect(body(dump('stessa foto', again))).toMatch(/DDT 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
     expect(hasConfirm(again)).toBe(false);
     // Un'altra foto dello stesso documento (file diverso, stessa identità): si legge, ma l'esito è lo stesso.
-    const second = await e.chat.photo({ text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
+    const second = await photoAndOpen(e.chat, { text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
     expect(e.chat.mimoCalls).toBe(calls + 1);
     expect(body(second)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(hasConfirm(second)).toBe(false);
@@ -276,11 +285,11 @@ describe('tabella realmente incompleta: una lettura parziale non diventa «tutto
 
   it('fondo della tabella tagliato: si chiede; con «Usa ciò che leggo» si carica ciò che si legge e il ricevimento resta aperto', async () => {
     const rows = [COLUMNS_ROWS[1], COLUMNS_ROWS[4], COLUMNS_ROWS[8]];
-    const asked = await e.chat.photo({ text: ddtColumns({ number: '5130', rows, footer: false }), issues: [{ where: 'bordo inferiore del foglio', kind: 'fonte_tagliata' }] }, ARRIVED);
+    const asked = await photoAndOpen(e.chat, { text: ddtColumns({ number: '5130', rows, footer: false }), issues: [{ where: 'bordo inferiore del foglio', kind: 'fonte_tagliata' }] }, ARRIVED);
     expect(body(asked)).toMatch(/La foto sembra tagliata/);
     expect(titles(asked)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
     expect(hasConfirm(asked)).toBe(false);
-    const summary = await settle(e, dump('Usa ciò che leggo', await e.chat.tap(titleId(asked, 'Usa ciò che leggo'))));
+    const summary = await settle(e, await openPractice(e.chat, dump('Usa ciò che leggo', await e.chat.tap(titleId(asked, 'Usa ciò che leggo')))));
     expect(body(summary)).toMatch(/Lettura parziale \(foto tagliata\): potrebbero mancare righe\. Il ricevimento NON risulterà completo\./);
     expect(body(summary)).toMatch(/carico a magazzino 3 righe\. La pratica resta aperta per ciò che manca\./);
     const done = dump('5130 carico', await e.chat.tap(verbId(summary, 'confirm')));
@@ -312,7 +321,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
 
   it('due farine diverse e un burro simili al catalogo: una domanda sola, nessun pulsante di conferma, nulla collegato in silenzio', async () => {
     const moved = await movements(a);
-    const asked = await a.chat.photo(note('5201', FLOURS), ARRIVED);
+    const asked = await photoAndOpen(a.chat, note('5201', FLOURS), ARRIVED);
     const shown = body(asked);
     expect(shown).toMatch(/3 righe somigliano a ingredienti che hai già\. Non collego nulla finché non lo dici tu:/);
     expect(shown).toMatch(/• r\.1 Farina per croissant 10kg → «Farina 00» \(kg\)/);
@@ -343,7 +352,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
 
   it('collegamento già verificato per codice del fornitore: il DDT successivo non chiede nulla (foto + una conferma)', async () => {
     const calls = a.chat.mimoCalls;
-    const summary = await a.chat.photo(note('5202', ['FC10 | FARINA CROISSANT SACCO KG 10 | 2 | KG | 20,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 2 | KG | 50,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 3 | KG | 3,0']), ARRIVED);
+    const summary = await photoAndOpen(a.chat, note('5202', ['FC10 | FARINA CROISSANT SACCO KG 10 | 2 | KG | 20,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 2 | KG | 50,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 3 | KG | 3,0']), ARRIVED);
     expect(a.chat.mimoCalls).toBe(calls + 1);
     expect(hasConfirm(summary)).toBe(true);
     expect(body(summary)).toMatch(/Registra carico · DDT 5202 · Molino Verdi/);
@@ -359,7 +368,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
   });
 
   it('«Scelgo riga per riga»: un ingrediente esistente, un altro cercato per nome, un prodotto distinto', async () => {
-    const asked = await a.chat.photo(note('5203', ['ZV01 | ZUCCHERO A VELO SACCO | 1 | KG | 5,0', 'MT02 | MANDORLE TOSTATE | 1 | KG | 2,0', 'LS03 | LATTE SCREMATO BRICK | 6 | LT | 6,0']), ARRIVED);
+    const asked = await photoAndOpen(a.chat, note('5203', ['ZV01 | ZUCCHERO A VELO SACCO | 1 | KG | 5,0', 'MT02 | MANDORLE TOSTATE | 1 | KG | 2,0', 'LS03 | LATTE SCREMATO BRICK | 6 | LT | 6,0']), ARRIVED);
     expect(titles(asked)).toContain('Riga per riga');
     const first = await a.chat.tap(titleId(asked, 'Riga per riga'));
     expect(body(first)).toMatch(/r\.1 Zucchero a velo sacco: somiglia a «Zucchero», ma non è detto che sia lo stesso prodotto\./);
@@ -389,7 +398,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
   });
 
   it('rettifiche scritte: frase ambigua → chiede la riga; una riga corretta; una riga non arrivata; il vecchio pulsante non vale più', async () => {
-    const summary = await a.chat.photo(note('5204', ['FC10 | FARINA PER CROISSANT 10KG | 1 | KG | 10,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 1 | KG | 25,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 4 | KG | 4,0']), ARRIVED);
+    const summary = await photoAndOpen(a.chat, note('5204', ['FC10 | FARINA PER CROISSANT 10KG | 1 | KG | 10,0', 'FB25 | FARINA PER BISCOTTERIA 25KG | 1 | KG | 25,0', 'BUR5 | BURRO PER PASTICCERIA PANETTO | 4 | KG | 4,0']), ARRIVED);
     expect(body(summary)).toMatch(/Registra carico · DDT 5204/);
     const oldConfirm = verbId(summary, 'confirm');
     const unclear = await a.chat.say('della farina ne sono arrivati 5 kg');
@@ -440,7 +449,7 @@ describe('collegamenti: una scelta visibile, mai una somiglianza (2, 3, 7, 11)',
 
   it('fornitore non in anagrafica: non lo creo dalla chat, tengo il documento e dico il passaggio', async () => {
     const suppliers = await count(a, 'suppliers');
-    const asked = await a.chat.photo(note('5206', ['X1 | NOCI SGUSCIATE | 1 | KG | 1,0'], { supplier: 'FRUTTA SECCA SINTETICA S.P.A.' }), ARRIVED);
+    const asked = await photoAndOpen(a.chat, note('5206', ['X1 | NOCI SGUSCIATE | 1 | KG | 1,0'], { supplier: 'FRUTTA SECCA SINTETICA S.P.A.' }), ARRIVED);
     expect(body(asked)).toMatch(/Pratica aperta: DDT 5206 del 28\/11\/2026 · 1 riga\./);
     expect(body(asked)).toMatch(/non è tra i tuoi fornitori/);
     expect(body(asked)).toMatch(/Da questa chat non creo fornitori\. La pratica resta aperta/);
@@ -461,7 +470,7 @@ describe('unità incompatibili e confezioni senza conversione nota (6)', () => {
 
   it('stesso nome ma un\'altra unità: si chiede; nessuna conversione inventata; la confezione resta aperta; la quantità detta sblocca la riga', async () => {
     const rows = ['LAT1 | LATTE INTERO | 12 | KG | 12,0', 'BUR1 | BURRO | 5 | KG | 5,0', 'PAN6 | PANNA FRESCA BRICK | 1 | CT | 1,0'];
-    const asked = await b.chat.photo(note('5301', rows, { supplier: 'BIANCHI LATTICINI S.R.L.' }), ARRIVED);
+    const asked = await photoAndOpen(b.chat, note('5301', rows, { supplier: 'BIANCHI LATTICINI S.R.L.' }), ARRIVED);
     // Un nome identico non basta: l'unità non si converte, e lo si dice.
     expect(body(asked)).toMatch(/• r\.1 Latte intero → «Latte intero» \(l: sul DDT in kg, nessuna conversione nota\)/);
     expect(titles(asked)).toEqual(['Sì, sono quelli', 'Prodotti nuovi', 'Riga per riga']);
@@ -500,7 +509,7 @@ describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11
   beforeAll(async () => { c = await createWorld('rcv7'); });
 
   it('«dello zucchero ne sono arrivati 8 kg»: parziale; poi la frase senza foto propone SOLO il residuo', async () => {
-    const summary = await c.chat.photo(note('5401', ['ZUC1 | ZUCCHERO | 1 | KG | 10,0', 'FAR1 | FARINA 00 | 2 | KG | 20,0']), ARRIVED);
+    const summary = await photoAndOpen(c.chat, note('5401', ['ZUC1 | ZUCCHERO | 1 | KG | 10,0', 'FAR1 | FARINA 00 | 2 | KG | 20,0']), ARRIVED);
     expect(body(summary)).toMatch(/Pronte da caricare \(2\):\n• r\.1 Zucchero · 10 kg\n• r\.2 Farina 00 · 20 kg/);
     expect(body(summary)).toMatch(/La pratica si chiude\./);
     const fixed = await c.chat.say('dello zucchero ne sono arrivati 8 kg');
@@ -535,7 +544,7 @@ describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11
   });
 
   it('una correzione dal sito invalida il riepilogo aperto in chat: il residuo completato dal sito non si carica due volte', async () => {
-    const first = await c.chat.photo(note('5402', ['ZUC1 | ZUCCHERO | 1 | KG | 6,0', 'FAR1 | FARINA 00 | 1 | KG | 10,0']), ARRIVED);
+    const first = await photoAndOpen(c.chat, note('5402', ['ZUC1 | ZUCCHERO | 1 | KG | 6,0', 'FAR1 | FARINA 00 | 1 | KG | 10,0']), ARRIVED);
     const partial = await c.chat.say('riga 1: 4 kg');
     await c.chat.tap(verbId(partial, 'confirm'));
     expect(first.length).toBeGreaterThan(0);
@@ -543,7 +552,7 @@ describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11
     expect(receipt.status).toBe('partial');
     const sugar = await stockOf(c, c.ingredients.zucchero);
     // Riepilogo del residuo aperto in chat…
-    const rest = await c.chat.say(ARRIVED);
+    const rest = await openPractice(c.chat, await c.chat.say(ARRIVED));
     expect(body(rest)).toMatch(/r\.1 Zucchero: sul DDT 6 kg, arrivati finora 4 kg\. È arrivato il resto \(2 kg\)\?/);
     // …ma intanto il sito completa lo stesso ricevimento (stessi servizi, stesso carico canonico).
     expect(await c.site(() => goodsReceipts.receiveAllAndComplete(receipt.id))).toBe('completed');
@@ -556,7 +565,7 @@ describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11
   });
 
   it('una conferma in chat aggiorna il sito: il sito corregge il collegamento di una riga rimasta aperta, senza un altro percorso contabile', async () => {
-    const asked = await c.chat.photo(note('5403', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 3,0', 'FAR1 | FARINA 00 | 1 | KG | 5,0']), ARRIVED);
+    const asked = await photoAndOpen(c.chat, note('5403', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 3,0', 'FAR1 | FARINA 00 | 1 | KG | 5,0']), ARRIVED);
     const summary = hasConfirm(asked) ? asked : await c.chat.tap(titleId(asked, 'Prodotto nuovo'));
     const noHoney = await c.chat.say('riga 1: non è arrivata');
     expect(body(noHoney)).toMatch(/• r\.1 Miele millefiori secchio — dichiarata non arrivata/);
@@ -573,12 +582,12 @@ describe('ricevimento completo, parziale, residuo; correzioni dal sito (7, 8, 11
     expect(await c.site(() => goodsReceipts.completeReceipt(receipt.id))).toBe('completed');
     expect(await stockOf(c, c.ingredients.mandorle)).toBe(8);
     // In chat lo stesso DDT ora riporta l'esito del sito: nessun carico riproposto.
-    const again = await c.chat.say(ARRIVED);
+    const again = await openPractice(c.chat, await c.chat.say(ARRIVED));
     expect(body(again)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(body(again)).toMatch(/• Mandorle: 3 kg/);
     expect(hasConfirm(again)).toBe(false);
     // Il collegamento scelto SUL SITO vale anche in chat: al DDT successivo lo stesso articolo non si chiede più.
-    const next = await c.chat.photo(note('5404', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 1,0']), ARRIVED);
+    const next = await photoAndOpen(c.chat, note('5404', ['MIE1 | MIELE MILLEFIORI SECCHIO | 1 | KG | 1,0']), ARRIVED);
     expect(body(next)).toMatch(/• r\.1 Mandorle · 1 kg/);
     await c.chat.tap(verbId(next, 'cancel'));
   });
@@ -591,7 +600,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   const one = (number: string, kg: string) => note(number, [`MAN1 | MANDORLE | 1 | KG | ${kg}`]);
 
   it('doppio tap nello stesso istante: un ricevimento, un movimento', async () => {
-    const summary = await d.chat.photo(one('5501', '3,0'), ARRIVED);
+    const summary = await photoAndOpen(d.chat, one('5501', '3,0'), ARRIVED);
     const id = verbId(summary, 'confirm');
     const moved = await movements(d);
     const [x, y] = await Promise.all([d.chat.tap(id), d.chat.tap(id)]);
@@ -602,7 +611,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('tap in chat e conferma dal sito insieme: un solo carico; il sito vede la stessa proposta', async () => {
-    const summary = await d.chat.photo(one('5502', '1,0'), ARRIVED);
+    const summary = await photoAndOpen(d.chat, one('5502', '1,0'), ARRIVED);
     const listed = await d.site(() => listMyProposals());
     expect(listed[0]).toMatchObject({ actionId: 'receipts.practice', status: 'open', confirmLabel: 'Registra carico' });
     expect(listed[0].title).toMatch(/Registra carico · DDT 5502 · Molino Verdi/);
@@ -619,7 +628,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('confermata dal sito: il carico è registrato e la foto, archiviata all\'apertura della pratica, resta collegata', async () => {
-    await d.chat.photo(one('5503', '1,0'), ARRIVED);
+    await photoAndOpen(d.chat, one('5503', '1,0'), ARRIVED);
     const [listed] = await d.site(() => listMyProposals());
     const done = await d.site(() => confirmFromSite(listed.id, listed.revision));
     expect(done.outcome).toBe('applied');
@@ -634,7 +643,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('risposta persa: la ricevuta non arriva, il secondo tap trova l\'esito e non ripete', async () => {
-    const summary = await d.chat.photo(one('5504', '1,0'), ARRIVED);
+    const summary = await photoAndOpen(d.chat, one('5504', '1,0'), ARRIVED);
     const moved = await movements(d);
     d.chat.dropReplies = true;
     await d.chat.tap(verbId(summary, 'confirm'));
@@ -648,7 +657,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('riavvio fra scrittura e ricevuta: nessun «fatto» non verificato; il recupero ripete con la stessa chiave, un solo effetto', async () => {
-    const summary = await d.chat.photo(one('5505', '2,0'), ARRIVED);
+    const summary = await photoAndOpen(d.chat, one('5505', '2,0'), ARRIVED);
     const moved = await movements(d);
     const stock = await stockOf(d, d.ingredients.mandorle);
     const real = receiving.receiveDeliveryNote;
@@ -672,7 +681,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('interruzione PRIMA della scrittura: nessun effetto parziale; il recupero la esegue una volta', async () => {
-    const summary = await d.chat.photo(note('5506', ['ANI1 | ANICE STELLATO | 1 | KG | 1,0', 'MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
+    const summary = await photoAndOpen(d.chat, note('5506', ['ANI1 | ANICE STELLATO | 1 | KG | 1,0', 'MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
     const before = { moved: await movements(d), products: (await productsOf(d)).length };
     vi.spyOn(receiving, 'receiveDeliveryNote').mockImplementationOnce(async () => { throw new Error('socket hang up'); });
     expect(body(await d.chat.tap(verbId(summary, 'confirm')))).toMatch(/Non ho ancora la conferma dell'esito/);
@@ -688,7 +697,7 @@ describe('una conferma, un effetto: doppio tap, risposta persa, riavvio, chat e 
   });
 
   it('l\'allegato non dipende dal carico: la foto è archiviata all\'apertura, prima di «Registra carico»', async () => {
-    const summary = await d.chat.photo(one('5507', '1,0'), ARRIVED);
+    const summary = await photoAndOpen(d.chat, one('5507', '1,0'), ARRIVED);
     // Prima del carico: documento in archivio con il file, collegato alla pratica; nessun movimento.
     const [doc] = await docsOf(d, '5507');
     expect(doc.storage_path).not.toBeNull();
@@ -730,8 +739,8 @@ describe('garanzie nel backend, anche aggirando la chat (10, 12, 13)', () => {
 
   it('due operatori propongono insieme lo stesso prodotto nuovo: un solo prodotto, due carichi', async () => {
     const row = ['NOC9 | GRANELLA DI NOCCIOLE | 1 | KG | 2,0'];
-    const mine = await g.chat.photo(note('5601', row), ARRIVED);
-    const theirs = await baker.chat.photo(note('5602', row), ARRIVED);
+    const mine = await photoAndOpen(g.chat, note('5601', row), ARRIVED);
+    const theirs = await photoAndOpen(baker.chat, note('5602', row), ARRIVED);
     expect(body(mine)).toMatch(/• r\.1 nuovo «Granella di nocciole» · 2 kg/);
     expect(body(theirs)).toMatch(/• r\.1 nuovo «Granella di nocciole» · 2 kg/);
     const [x, y] = await Promise.all([g.chat.tap(verbId(mine, 'confirm')), baker.chat.tap(verbId(theirs, 'confirm'))]);
@@ -820,7 +829,7 @@ describe('garanzie nel backend, anche aggirando la chat (10, 12, 13)', () => {
 
   it('viewer: in chat non apre proposte; chiamando il servizio o la RPC direttamente viene respinto dal database', async () => {
     const before = { products: (await productsOf(g)).length, receipts: await allReceipts(g), moved: await movements(g) };
-    const out = await viewer.chat.photo(note('5660', ['V1 | VIEWER PROVA | 1 | KG | 1,0']), ARRIVED);
+    const out = await photoAndOpen(viewer.chat, note('5660', ['V1 | VIEWER PROVA | 1 | KG | 1,0']), ARRIVED);
     expect(body(out)).toMatch(/sola lettura/);
     expect(hasConfirm(out)).toBe(false);
     const cmd = command(g, '5661', [{ code: 'V2', description: 'VIEWER DIRETTO', quantity: 1 }]);
@@ -843,7 +852,7 @@ describe('garanzie nel backend, anche aggirando la chat (10, 12, 13)', () => {
   });
 
   it('il collaboratore (baker) registra un arrivo ordinario da solo: nessuna seconda approvazione del titolare, movimento a suo nome', async () => {
-    const summary = await baker.chat.photo(note('5680', ['MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
+    const summary = await photoAndOpen(baker.chat, note('5680', ['MAN1 | MANDORLE | 1 | KG | 1,0']), ARRIVED);
     const done = await baker.chat.tap(verbId(summary, 'confirm'));
     expect(body(done)).toMatch(/merce registrata a magazzino/);
     const { data, error } = await g.db.from('inventory_movements').select('performed_by').eq('organization_id', g.orgId).eq('ingredient_product_id', g.ingredients.mandorle).order('created_at', { ascending: false }).limit(1).single();
@@ -852,7 +861,7 @@ describe('garanzie nel backend, anche aggirando la chat (10, 12, 13)', () => {
   });
 
   it('modifica dopo il riepilogo: il prodotto «nuovo» nel frattempo creato dal sito non nasce due volte; torna il riepilogo aggiornato', async () => {
-    const summary = await g.chat.photo(note('5690', ['SES1 | SESAMO BIANCO | 1 | KG | 3,0']), ARRIVED);
+    const summary = await photoAndOpen(g.chat, note('5690', ['SES1 | SESAMO BIANCO | 1 | KG | 3,0']), ARRIVED);
     expect(body(summary)).toMatch(/• r\.1 nuovo «Sesamo bianco» · 3 kg/);
     const siteId = (await g.site(() => catalog.createIngredient({ name: 'Sesamo bianco decorticato', unit: 'kg', supplierId: g.suppliers.molino, sku: 'SES1' }))).id;
     const moved = await movements(g);
@@ -881,7 +890,7 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
       await ordering.changeOrderStatus(order.id, { status: 'sent' });
       return order.id;
     });
-    const summary = await o.chat.photo(note('5801', ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0', 'SAL1 | SALE FINO SACCHETTO | 1 | KG | 1,0']), ARRIVED);
+    const summary = await photoAndOpen(o.chat, note('5801', ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0', 'SAL1 | SALE FINO SACCHETTO | 1 | KG | 1,0']), ARRIVED);
     const shown = body(summary);
     expect(shown).toMatch(/· ordine del \d{2}\/\d{2}\/\d{4}/);
     expect(shown).toMatch(/Ordinato, documentato e ricevuto restano sulla stessa riga/);
@@ -916,7 +925,7 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     const sugar = (await stockOf(o, o.ingredients.zucchero)) ?? 0;
     const moved = await movements(o);
     const bytes = png(5_802_001);
-    const summary = await settle(o, await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, bytes));
+    const summary = await settle(o, await photoAndOpen(o.chat, note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, bytes));
     const shown = body(summary);
     expect(shown).toMatch(/questo DDT entra nella stessa sessione dell'ordine, con le sue righe e la sua foto/);
     expect(shown).toMatch(/Registra carico · DDT 5802/);
@@ -948,14 +957,14 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     // La foto del 5802 rimandata: esito, nessun secondo carico.
     const moves = await movements(o);
     const reads = o.chat.mimoCalls;
-    const again = await o.chat.photo(null, ARRIVED, bytes);
+    const again = await photoAndOpen(o.chat, null, ARRIVED, bytes);
     expect(o.chat.mimoCalls).toBe(reads);
     expect(body(again)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto \(con questa stessa foto\): non carico nulla una seconda volta\./);
     expect(await movements(o)).toBe(moves);
     expect(await stockOf(o, o.ingredients.zucchero)).toBe(sugar + 5);
     // Lo stesso 5802 fotografato di nuovo (un altro file): si riconosce dal documento, non dal numero del ricevimento.
     const docs = await docsOf(o, '5802');
-    const other = await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(5_802_002));
+    const other = await photoAndOpen(o.chat, note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(5_802_002));
     console.info(`\n── 5802 altra foto ──\n${body(other)}\n── fine ──`);
     expect(body(other)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(await movements(o)).toBe(moves);
@@ -972,12 +981,12 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
       return order.id;
     });
     const flour = (await stockOf(o, o.ingredients.farina)) ?? 0;
-    const first = await settle(o, await o.chat.photo(note('5805', ['FAR1 | FARINA 00 | 1 | KG | 4,0']), ARRIVED));
+    const first = await settle(o, await photoAndOpen(o.chat, note('5805', ['FAR1 | FARINA 00 | 1 | KG | 4,0']), ARRIVED));
     await o.chat.tap(verbId(first, 'confirm'));
-    const second = await settle(o, await o.chat.photo(note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_001)));
+    const second = await settle(o, await photoAndOpen(o.chat, note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_001)));
     expect(body(second)).toMatch(/questo DDT entra nella stessa sessione dell'ordine/);
     const moves = await movements(o);
-    const again = await settle(o, await o.chat.photo(note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_002)));
+    const again = await settle(o, await photoAndOpen(o.chat, note('5806', ['FAR1 | FARINA 00 | 1 | KG | 6,0']), ARRIVED, png(5_806_002)));
     expect(body(again)).toMatch(/Il DDT 5806 di Molino Verdi del \d{2}\/\d{2}\/\d{4} ha già una pratica[^\n]*: la riprendo, non ne apro una seconda\./);
     expect(await docsOf(o, '5806')).toHaveLength(1);
     expect(await movements(o)).toBe(moves);
@@ -990,7 +999,7 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
   });
 
   it('senza ordine: percorso della merce non ordinata, stesso ricevimento canonico', async () => {
-    const summary = await o.chat.photo(note('5803', ['MAN1 | MANDORLE | 1 | KG | 2,0']), ARRIVED);
+    const summary = await photoAndOpen(o.chat, note('5803', ['MAN1 | MANDORLE | 1 | KG | 2,0']), ARRIVED);
     expect(body(summary)).toMatch(/senza ordine/);
     await o.chat.tap(verbId(summary, 'confirm'));
     const [receipt] = await receiptsOf(o, '5803');
@@ -1117,6 +1126,10 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
     const waSummary = await wa.chat.say('è arrivato tutto come da DDT');
     const tgSummary = await tgSay('è arrivato tutto come da DDT');
     same(tgSummary, waSummary);
+    expect(titles(waSummary)).toContain('Apri pratica');
+    const waOpened = await openPractice(wa.chat, waSummary);
+    const tgOpened = await tgTap(tgSummary, 'Apri pratica');
+    same(tgOpened, waOpened);
     const waFixed = await wa.chat.say('riga 1: 3 kg');
     const tgFixed = await tgSay('riga 1: 3 kg');
     same(tgFixed, waFixed);

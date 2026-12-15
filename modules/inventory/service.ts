@@ -69,6 +69,25 @@ export async function listMovements(
   return repo.listMovements(orgId, filter, limit);
 }
 
+/** Saldo a fine giornata, esclusivamente dal registro. Una storia assente o
+ * con unità discordanti non dimostra uno zero. Precisione del registro, 7 decimali. */
+export async function stockThrough(ingredientIds: string[], day: string) {
+  const rows = await repo.listDeltasThrough(await requireOrgId(), ingredientIds, day);
+  const totals = new Map<string, { quantity: number; unit: string } | null>();
+  for (const row of rows) {
+    const id = row.ingredient_product_id;
+    const prior = totals.get(id);
+    if (prior === null) continue;
+    const quantity = (prior?.quantity ?? 0) + Math.round(row.quantity_delta * 1e7);
+    totals.set(id, (prior && prior.unit !== row.unit) || !Number.isSafeInteger(quantity)
+      ? null : { quantity, unit: row.unit });
+  }
+  for (const balance of totals.values()) {
+    if (balance) balance.quantity /= 1e7;
+  }
+  return totals;
+}
+
 // ---------------------------------------------------------------------------
 // V4 — Provenienza: ogni movimento con la sua fonte apribile
 // ---------------------------------------------------------------------------

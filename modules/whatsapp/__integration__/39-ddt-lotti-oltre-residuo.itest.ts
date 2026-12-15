@@ -49,7 +49,9 @@ const drive = async (out: TelegramSent[], until: RegExp) => {
 const photo = async (number: string, rows: string[], seed: number) => {
   const bytes = png(seed);
   const media = w.chat.photoMessage(note(number, rows), null, bytes).media!;
-  return tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: bytes.length }], caption: ARRIVED }));
+  const preview = await tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: bytes.length }], caption: ARRIVED }));
+  expect(tgText(preview)).toContain('Apri la pratica');
+  return tg.tap(button(preview, 'Apri pratica'));
 };
 
 interface RLine { id: string; qty_received: number; qty_posted: number; document_key: string | null; part_of: string | null; off_order: boolean; order_line_item_id: string | null; lot_number: string | null; expiry_date: string | null; product_id: string | null }

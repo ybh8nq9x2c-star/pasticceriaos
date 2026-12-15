@@ -108,6 +108,7 @@ describe('Telegram · lotti scaduti e scarti registrati', () => {
       expect.stringContaining('0 kg con scadenza superata. Lotti non scaduti · 1,541 kg'),
       expect.stringContaining('Lotti scaduti di altre voci'),
       expect.stringContaining('Burro 82% m.g. (lotto B1): 4,3 kg'),
+      expect.stringMatching(/registro di magazzino, letto alle \d\d:\d\d/u),
     ]);
   });
   it('per la voce esatta indica numero e peso del singolo lotto scaduto', async () => {
@@ -130,6 +131,7 @@ describe('Telegram · lotti scaduti e scarti registrati', () => {
     const lines = await expiring.answer(expiring.schema.parse({ onlyExpired: true }), ctx);
     expect(lines).toHaveLength(2);
     expect(lines).toContainEqual(expect.stringContaining('Burro 82% m.g. (lotto B1): 4,3 kg'));
+    expect(lines[1]).toContain('fuori dal catalogo attivo');
   });
   it('se non trova lotti già scaduti lo dice anche quando qualcuno scade oggi', async () => {
     getExpiringBatches.mockResolvedValueOnce([dueToday]);

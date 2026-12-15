@@ -55,6 +55,7 @@ export const query: ReadAction<Record<string, never>> = {
 const recordSchema = z.object({
   orderId: uuid.nullable(), supplierId: uuid.nullable(), ingredientProductId: uuid.nullable(),
   receivedQty: z.number().positive().max(1_000_000), unit: unit.nullable(), saidExpected: z.number().positive().nullable(),
+  saidExpectedUnit: unit.optional(), split: z.literal(true).optional(),
   lotNumber: z.string().max(100).nullable(), expiryDate: isoDate.nullable(), restNote: z.string().max(80).nullable(),
 }).strict();
 type RecordPayload = z.infer<typeof recordSchema>;
@@ -89,13 +90,19 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       (!payload.orderId || c.orderId === payload.orderId) &&
       (!payload.supplierId || c.supplierId === payload.supplierId) &&
       (!payload.ingredientProductId || c.ingredientProductId === payload.ingredientProductId));
-    // «Ne aspettavo 10»: se una sola riga aperta ha quel residuo, l'ordine è identificato.
+    const expectedFor = (line: Candidate) => payload.saidExpected === null ? null :
+      convertQty(payload.saidExpected, payload.saidExpectedUnit ?? payload.unit ?? line.unit, line.unit);
+    // «Ne aspettavo 10»: si confrontano i residui nella stessa unità.
     if (pool.length > 1 && payload.saidExpected !== null) {
-      const exact = pool.filter((c) => Math.abs(c.ordered - c.received - payload.saidExpected!) < 0.00005);
+      const exact = pool.filter((c) => {
+        const expected = expectedFor(c);
+        return expected !== null && Math.abs(c.ordered - c.received - expected) < 0.00005;
+      });
       if (exact.length >= 1) pool = exact;
     }
     const name = (id: string) => ctx.catalog.ingredients.find((i) => i.id === id)?.name ?? 'prodotto';
     if (pool.length === 0) {
+      if (payload.split) return blocked('Non trovo un ordine aperto per la quota indicata sull’ordine. Puoi confermare a parte la quota senza ordine.');
       if (payload.ingredientProductId) {
         return {
           kind: 'choose',
@@ -107,9 +114,13 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     }
     if (pool.length > 1) {
       return {
-        kind: 'choose', question: 'Su quale ordine registro l\'arrivo?',
-        options: pool.slice(0, 3).map((c) => ({
-          label: `${name(c.ingredientProductId)} ${c.supplierName}`.slice(0, 20),
+        kind: 'choose', question: [
+          "Su quale ordine registro l'arrivo?",
+          ...pool.slice(0, 3).map((c, i) => `${i + 1}. ${c.supplierName} ${ofDate(c.orderDate, ctx.today)} · ${name(c.ingredientProductId)} · attesi ${qty(c.ordered - c.received, c.unit)}`),
+          ...(pool.length > 3 ? ['Per un altro ordine specifica anche il fornitore.'] : []),
+        ].join('\n'),
+        options: pool.slice(0, 3).map((c, i) => ({
+          label: `${i + 1}. ${c.supplierName}`.slice(0, 20),
           payload: { ...payload, orderId: c.orderId, supplierId: c.supplierId, ingredientProductId: c.ingredientProductId },
         })),
       };
@@ -126,8 +137,10 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       return blocked(`Sull'ordine a ${line.supplierName} c'è un ricevimento aperto dal sito con quantità non ancora confermate (${pendingSite.map((l) => l.productName ?? l.rawProductName).slice(0, 3).join(', ')}). Completalo o svuotalo dal sito: non voglio caricare quantità che non mi hai detto tu.`);
     }
     const residualBefore = line.ordered - line.received;
-    const saidOther = payload.saidExpected !== null && Math.abs(payload.saidExpected - residualBefore) > 0.00005
-      ? [`Nota: mi hai detto che ne aspettavi ${formatQty(payload.saidExpected)}, nel gestionale il residuo è ${qty(residualBefore, line.unit)}.`] : [];
+    const expected = expectedFor(line);
+    if (payload.saidExpected !== null && expected === null) return blocked(`L’ordine è in ${line.unit}. In quale unità hai espresso la quantità attesa?`);
+    const saidOther = expected !== null && Math.abs(expected - residualBefore) > 0.00005
+      ? [`Mi hai detto che ne aspettavi ${qty(expected, line.unit)}, nel gestionale il residuo è ${qty(residualBefore, line.unit)}.`] : [];
     // Il residuo EFFETTIVO dell'ordine (ordinato − già arrivato in tutte le sessioni), con la regola del riepilogo del
     // sito e la tolleranza del database (`orderLineResidual`, 0,0001 come c_eps della 074). Oltre il residuo la
     // conferma sarebbe rifiutata (P0046) e non entrerebbe nulla: non si prepara, si chiede la quantità giusta.
@@ -244,7 +257,10 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
     const quantity = convertQty(payload.receivedQty, (payload.unit ?? product.unit) as UnitOfMeasure, product.unit);
     if (quantity === null) return blocked(`${product.name} è gestito in ${product.unit}: riscrivimi la quantità in ${product.unit}.`);
     // Fornitore: solo quello già in anagrafica per il prodotto (o nessuno).
-    const supplier = ctx.catalog.suppliers.find((s) => s.id === (payload.supplierId ?? product.supplierId)) ?? null;
+    // La quota senza ordine può provenire da una consegna diversa. Non le attribuisco
+    // il fornitore abituale del prodotto se il messaggio ha indicato soltanto le quote.
+    const supplierId = payload.supplierId ?? (payload.split ? null : product.supplierId);
+    const supplier = ctx.catalog.suppliers.find((s) => s.id === supplierId) ?? null;
     const level = await inventory.getLevelForIngredient(product.id);
     const before = level?.currentQuantity ?? null;
     const repeat = await receiving.previewManualRepeat(supplier?.id ?? null, ctx.today, product.id, product.unit, quantity);
@@ -254,15 +270,18 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
       lines: [
         ...(repeat ? [repeat.message] : []),
         `Arrivati: ${qty(quantity, product.unit)}${supplier ? ` · fornitore ${supplier.name}` : ' · senza fornitore indicato'}`,
-        ...(before !== null ? [`Magazzino: prima ${qty(before, product.unit)}, dopo ${qty(Math.round((before + quantity) * 10000) / 10000, product.unit)}`] : []),
+        ...(before !== null && !payload.split ? [`Magazzino: prima ${qty(before, product.unit)}, dopo ${qty(Math.round((before + quantity) * 10000) / 10000, product.unit)}`] : []),
         ...(payload.lotNumber ? [`Lotto: ${payload.lotNumber}`] : []),
         'È un\'entrata di merce, non un conteggio.',
       ],
-      resolved: { repeatReview: repeat?.review, ingredientProductId: product.id, name: product.name, quantity, unit: product.unit, supplierId: supplier?.id ?? null, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate, before },
-      state: { before, repeat: repeat?.review },
+      resolved: { repeatReview: repeat?.review, ingredientProductId: product.id, name: product.name, quantity, unit: product.unit, supplierId: supplier?.id ?? null, lotNumber: payload.lotNumber, expiryDate: payload.expiryDate, before: payload.split ? null : before },
+      // Nel carico diviso si conferma solo l'incremento. Il saldo corrente è riletto a ogni
+      // anteprima e verificato dopo l’applicazione, anche se la parte sull’ordine è già entrata.
+      state: { ...(payload.split ? {} : { before }), repeat: repeat?.review },
     };
   },
   async apply(resolved, ctx) {
+    const before = resolved.before ?? (await inventory.getLevelForIngredient(resolved.ingredientProductId))?.currentQuantity ?? 0;
     const receiptId = await receipts.createReceipt({ mode: 'bakery', supplierId: resolved.supplierId ?? '', purchaseOrderId: '', notes: `Arrivo senza ordine registrato da ${channelLabel(ctx)}` });
     await receipts.addManualLine({
       receiptId, productId: resolved.ingredientProductId, rawProductName: resolved.name, qtyReceived: resolved.quantity, unit: resolved.unit,
@@ -270,7 +289,7 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
     });
     await receipts.completeReceipt(receiptId, resolved.repeatReview, true);
     const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
-    if (resolved.before !== null && (!level || level.currentQuantity < resolved.before + resolved.quantity - 0.0005)) {
+    if (!level || level.currentQuantity < before + resolved.quantity - 0.0005) {
       throw new BusinessRuleError('Il carico non risulta a magazzino: controlla il ricevimento dal sito prima di riprovare.');
     }
     return { lines: [`${resolved.name}: ${qty(resolved.quantity, resolved.unit)} caricati a magazzino (senza ordine).`, ...(level ? [`Adesso in magazzino: ${qty(level.currentQuantity, level.unit)}.`] : [])] };

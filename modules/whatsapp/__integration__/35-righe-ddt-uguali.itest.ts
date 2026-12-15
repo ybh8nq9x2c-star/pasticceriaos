@@ -116,8 +116,11 @@ describe('DDT con due righe uguali per descrizione: ricevimento e correzione', (
 
   it('riepilogo a righe separate; «riga 3: 2 kg» cambia solo la terza; per nome chiede quale; alla conferma ogni riga è la sua', async () => {
     const stock = (await stockOf(w, w.ingredients.burro)) ?? 0;
-    const asked = await w.chat.photo({ text: ddtColumns({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
-    // La foto apre da sola la pratica; il collegamento si sceglie una volta per le tre righe (nessuno in silenzio).
+    const opening = await w.chat.photo({ text: ddtColumns({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
+    expect(buttonsOf(opening).buttons[0].title).toBe('Apri pratica');
+    expect(await stockOf(w, w.ingredients.burro)).toBe(stock);
+    const asked = await w.chat.tap(verbId(opening, 'confirm'));
+    // Dopo il tocco si sceglie il collegamento una volta per le tre righe.
     expect(body(asked)).toMatch(/• r\.1 Burro panetto confezione da 1 → «Burro» \(kg\)\n• r\.2 Zucchero semolato - sacco kg10 → «Zucchero» \(kg\)\n• r\.3 Burro panetto confezione da 1 → «Burro» \(kg\)/u);
     let summary = await w.chat.tap(buttonsOf(asked).buttons.find((b) => b.title === 'Sì, sono quelli')!.id);
     for (let i = 0; i < 10 && buttonsOf(summary).buttons.some((b) => b.title === 'Salva'); i++) summary = await w.chat.tap(verbId(summary, 'confirm'));

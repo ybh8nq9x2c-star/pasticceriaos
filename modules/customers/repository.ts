@@ -96,6 +96,19 @@ export async function listOrders(orgId: string, includeClosed = false): Promise<
   });
 }
 
+/** Una descrizione scritta a mano può riferirsi a più clienti. La scelta resta all'operatore. */
+export async function openOrdersByItem(orgId: string, description: string): Promise<CustomerOrder[]> {
+  const supabase = await createClient();
+  const { data, error } = await supabase.from('customer_orders')
+    .select('*, customer_order_items!inner(*, recipes(name))')
+    .eq('organization_id', orgId)
+    .not('status', 'in', '(delivered,cancelled)')
+    .ilike('customer_order_items.description', description.replace(/[\\%_]/gu, '\\$&'))
+    .order('pickup_date').order('id').limit(4);
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).map(toOrder);
+}
+
 export async function listOrdersForDate(orgId: string, pickupDate: string): Promise<CustomerOrder[]> {
   const supabase = await createClient();
   const { data, error } = await supabase

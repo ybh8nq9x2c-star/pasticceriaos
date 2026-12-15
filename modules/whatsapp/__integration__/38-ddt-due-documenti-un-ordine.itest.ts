@@ -21,6 +21,13 @@ const ARRIVED = 'è arrivato tutto come da ddt';
 const hasButtons = (m: OutMessage[]) => m.some((x) => x.type === 'buttons');
 const titles = (m: OutMessage[]) => (hasButtons(m) ? buttonsOf(m).buttons.map((b) => b.title) : []);
 type ChatLike = World['chat'];
+/** La didascalia propone l'apertura. La seconda foto di un DDT chiuso può già mostrare la ricevuta. */
+async function photo(chat: ChatLike, script: MimoScript, bytes: ReturnType<typeof png>) {
+  const out = await chat.photo(script, ARRIVED, bytes);
+  if (!titles(out).includes('Apri pratica')) return out;
+  expect(body(out)).toContain('Apri la pratica');
+  return chat.tap(titleId(out, 'Apri pratica'));
+}
 /** Tocca «Salva» (e «Collega») finché arriva una domanda o il riepilogo «Registra carico». */
 const settle = async (chat: ChatLike, out: OutMessage[]): Promise<OutMessage[]> => {
   for (let i = 0; i < 30 && (titles(out).includes('Salva') || titles(out).includes('Collega')); i++) out = await chat.tap(verbId(out, 'confirm'));
@@ -90,7 +97,7 @@ describe('due DDT, un ordine: ogni «Registra carico» carica solo il suo docume
   });
 
   it('5801: zucchero 8 su 10 caricato; la farina (4 CFZ) resta aperta, poi il collega la salva in bozza: 4 kg', async () => {
-    const asked = show('5801', await o.chat.photo(note('5801', ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0 | 30/06/2027']), ARRIVED, png(5_801_501)));
+    const asked = show('5801', await photo(o.chat, note('5801', ['FAR1 | FARINA 00 | 4 | CFZ | 4,0 | 31/03/2027', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0 | 30/06/2027']), png(5_801_501)));
     expect(body(asked)).toMatch(/r\.1 Farina 00: sul DDT 4 CFZ/);
     const summary = await settle(o.chat, show('lascia aperta', await o.chat.tap(titleId(asked, 'Lascia aperta'))));
     expect(show('5801 riepilogo', summary) && body(summary)).toMatch(/Pronte da caricare \(1\):\n• r\.2 Zucchero · 8 kg/);
@@ -115,7 +122,7 @@ describe('due DDT, un ordine: ogni «Registra carico» carica solo il suo docume
   let summary5802: OutMessage[];
   it('5802 (stessa sessione): l\'anteprima mostra 2 kg sull\'ordine + 3 fuori ordine e lascia la farina del 5801 al collega', async () => {
     const moves = (await movesOf(o, session)).length;
-    summary5802 = await settle(o.chat, show('5802', await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | 30/06/2027']), ARRIVED, png(5_802_501))));
+    summary5802 = await settle(o.chat, show('5802', await photo(o.chat, note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | 30/06/2027']), png(5_802_501))));
     const shown = body(show('5802 riepilogo', summary5802));
     expect(shown).toMatch(/questo DDT entra nella stessa sessione dell'ordine/);
     expect(shown).toMatch(/Registra carico · DDT 5802/);
@@ -178,7 +185,7 @@ describe('due DDT, un ordine: ogni «Registra carico» carica solo il suo docume
     const moves = (await movesOf(o, session)).length;
     const twice = show('5802 doppio tocco', await o.chat.tap(verbId(summary5802, 'confirm')));
     expect(body(twice)).toMatch(/^Già fatto, non lo ripeto\./);
-    const other = show('5802 altra foto', await o.chat.photo(note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | 30/06/2027']), ARRIVED, png(5_802_502)));
+    const other = show('5802 altra foto', await photo(o.chat, note('5802', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0 | 30/06/2027']), png(5_802_502)));
     expect(body(other)).toMatch(/DDT 5802 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect((await movesOf(o, session)).length).toBe(moves);
     expect(await docOf(o, '5802')).toHaveLength(1);
@@ -224,9 +231,9 @@ describe('residuo della stessa riga d\'ordine cambiato dopo l\'anteprima: serve 
       return order.id;
     });
     const sugar0 = (await stockOf(o, o.ingredients.zucchero)) ?? 0;
-    const first = await settle(o.chat, await o.chat.photo(note('5807', ['ZUC1 | ZUCCHERO | 1 | KG | 8,0']), ARRIVED, png(5_807_001)));
+    const first = await settle(o.chat, await photo(o.chat, note('5807', ['ZUC1 | ZUCCHERO | 1 | KG | 8,0']), png(5_807_001)));
     await o.chat.tap(verbId(first, 'confirm'));
-    const preview = await settle(o.chat, await o.chat.photo(note('5808', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(5_808_001)));
+    const preview = await settle(o.chat, await photo(o.chat, note('5808', ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), png(5_808_001)));
     expect(body(preview)).toMatch(/2 kg sull'ordine \+ 3 kg fuori ordine/);
     expect(body(preview)).toMatch(/carico a magazzino 2 righe\./);
     // Dal sito: sul 5807 lo zucchero diventa 10 e si conferma l'intero ricevimento (percorso esplicito, invariato).
@@ -267,12 +274,12 @@ describe('in parallelo: due tocchi insieme, e il tocco del 5802 insieme alla con
       await ordering.changeOrderStatus(order.id, { status: 'sent' });
       return order.id;
     });
-    const asked = await o.chat.photo(note(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0']), ARRIVED, png(Number(n1) * 10 + 1));
+    const asked = await photo(o.chat, note(n1, ['FAR1 | FARINA 00 | 4 | CFZ | 4,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0']), png(Number(n1) * 10 + 1));
     const first = await settle(o.chat, await o.chat.tap(titleId(asked, 'Lascia aperta')));
     await o.chat.tap(verbId(first, 'confirm'));
     await colleague.chat.say(`riprendi DDT ${n1}`);
     await settle(colleague.chat, await colleague.chat.say('4 kg'));
-    const preview = await settle(o.chat, await o.chat.photo(note(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), ARRIVED, png(Number(n2) * 10 + 1)));
+    const preview = await settle(o.chat, await photo(o.chat, note(n2, ['ZUC1 | ZUCCHERO | 1 | KG | 5,0']), png(Number(n2) * 10 + 1)));
     expect(body(preview)).toMatch(new RegExp(`Registra carico · DDT ${n2}`));
     const { data } = await o.db.from('purchase_receipts').select('id').eq('organization_id', o.orgId).eq('purchase_order_id', orderId).neq('status', 'cancelled');
     expect(data).toHaveLength(1);

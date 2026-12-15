@@ -4,9 +4,9 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 const { catalog, inventory, reporting } = vi.hoisted(() => ({
-  catalog: { listRecipes: vi.fn(), getRecipe: vi.fn(), getIngredient: vi.fn(), getPriceOrigins: vi.fn() },
+  catalog: { listRecipes: vi.fn(), getRecipe: vi.fn(), getIngredient: vi.fn(), getPriceOrigins: vi.fn(), getPriceTimeline: vi.fn() },
   inventory: { listMovements: vi.fn() },
-  reporting: { getRecipeCost: vi.fn(), getRecipeCosts: vi.fn() },
+  reporting: { getRecipeCost: vi.fn(), getRecipeCosts: vi.fn(), getRecipeCostBreakdown: vi.fn() },
 }));
 vi.mock('@/modules/catalog/service', () => catalog);
 vi.mock('@/modules/inventory/service', () => inventory);
@@ -14,6 +14,7 @@ vi.mock('@/modules/reporting/service', () => reporting);
 
 import { NotFoundError } from '@/lib/errors';
 import { ingredientInfo, movements, recipeMargin, recipeView } from '../handlers/lookup';
+import { recipeCostChange } from '../handlers/insights';
 import type { ActionContext } from '../contract';
 import { CATALOG, TODAY } from './fixtures';
 
@@ -141,6 +142,19 @@ describe('inventory.movements — i movimenti registrati di un periodo', () => {
     expect(out).toContain('Ultimi movimenti:');
   });
 
+  it('mostra gli ultimi autori senza inventare nomi né esporre identificativi', async () => {
+    inventory.listMovements.mockResolvedValue([
+      { ...mv(1, id(1), 'Burro', 'purchase_receipt', 10), createdBy: 'altro-utente' },
+      mv(2, id(1), 'Burro', 'production_usage', -0.5),
+    ]);
+    const out = text(await movements.answer({ to: TODAY, kind: 'all', ingredientProductIds: [id(1)], label: 'ultimi movimenti' }, ctx));
+    expect(out).toContain('alle 10:00');
+    expect(out).toContain("da un altro utente dell'organizzazione");
+    expect(out).not.toContain('altro-utente');
+    expect(out).toContain('autore non registrato');
+    expect(inventory.listMovements).toHaveBeenCalledWith(expect.objectContaining({ from: undefined }), 5);
+  });
+
   it('oltre il limite di lettura: i totali sono dichiarati PARZIALI', async () => {
     inventory.listMovements.mockResolvedValue(Array.from({ length: 501 }, (_, i) => mv(i, 'f', 'Farina 00', 'production_usage', -0.1)));
     const out = text(await movements.answer({ ...week, kind: 'usage' }, ctx));
@@ -155,6 +169,22 @@ describe('inventory.movements — i movimenti registrati di un periodo', () => {
 });
 
 describe('costs.recipe_margin — costo ingredienti, prezzo e margine', () => {
+  it('il costo può variare per dose anche sotto il mezzo centesimo a porzione', async () => {
+    catalog.getRecipe.mockResolvedValueOnce({ id: id(1), name: 'Pan Brioche', basePortions: 20 });
+    reporting.getRecipeCostBreakdown.mockResolvedValueOnce([
+      { ingredientProductId: id(2), ingredientName: 'Burro', lineCost: 2.9006, unitPrice: 2.9006, priceUnit: 'kg' },
+    ]);
+    catalog.getPriceTimeline.mockResolvedValueOnce([
+      { ingredientProductId: id(2), unit: 'kg', recordedAt: '2026-09-10T09:00:00Z', unitPrice: 2.8673 },
+      { ingredientProductId: id(2), unit: 'kg', recordedAt: '2026-12-01T09:00:00Z', unitPrice: 2.9006 },
+    ]);
+    catalog.getPriceOrigins.mockResolvedValueOnce(new Map());
+    const out = text(await recipeCostChange.answer({ recipeId: id(1) }, ctx));
+    expect(out).toContain('per dose da €2,8673 a €2,9006');
+    expect(out).toContain('Burro');
+    expect(out).not.toContain('invariato');
+  });
+
   const base = { recipeId: id(1), name: 'Crostata', isActive: true, ingredientCount: 3, pricedIngredientCount: 3, costPerPortion: 0.62, sellPricePerPortion: 3.5, marginPct: 82.28 };
 
   it('una ricetta: costo per porzione, prezzo di vendita, margine; e che cosa il costo non conta', async () => {

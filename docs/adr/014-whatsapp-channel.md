@@ -85,6 +85,14 @@ Si conserva l'originale e una copia normalizzata. I refusi delle parole si corre
 
 Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun testo leggibile» sono tre esiti distinti, con tre risposte diverse. Un timeout non è un vocale vuoto; una risposta troncata non è un documento completo.
 
+### Domande e conferme nei tre canali
+
+Una nuova consultazione lascia aperta la richiesta incompleta. Si risponde alla consultazione e si offre «Riprendi» con l’identificativo e la revisione della domanda. Il pulsante non registra operazioni. Se la nuova richiesta ha già dei pulsanti di conferma, il richiamo è solo testuale. Un dato breve riferito all’ultima consultazione ha precedenza su una domanda di magazzino o di banco più vecchia.
+
+Il riepilogo conserva il prodotto e la quantità del messaggio originale. Per «1.500 g di zucchero finiti» l’utente sceglie fra scarto di 1.500 g e saldo a zero, poi conferma il riepilogo. La chat non attribuisce a un altro fornitore un documento o un arrivo con mittente sconosciuto. Le proposte aperte prima della versione 2 dell’interpretazione, per le azioni elencate in `legacyInterpretation`, richiedono un nuovo inserimento. Restano valide le ricevute e le procedure di recupero delle conferme in corso.
+
+I collaudi `80-giornata`, `80-arrivi`, `80-conversazione` e `80-produzione` sono in `modules/whatsapp/__integration__`. Usano una pasticceria sintetica, il database locale e il trasporto Telegram simulato. La sequenza lascia le operazioni in anteprima. I test dedicati confermano le singole operazioni e verificano l’effetto dai servizi del sito.
+
 ## Mappa delle operazioni quotidiane
 
 «Verifica» indica dove il titolare vede l'effetto nel sito.
@@ -93,6 +101,7 @@ Errore tecnico del fornitore, risposta troncata dal limite di output e «nessun 
 
 | Cosa può chiedere | Dati richiesti | Azione → servizio | Effetti | Verifica |
 |---|---|---|---|---|
+| «Domani il forno quando è libero?» | giorno in ora italiana | `production.oven_availability` → `production.ovenOccupations` | Mostra le occupazioni dichiarate per ogni forno. L’assenza di impegni registrati non garantisce la disponibilità. | Produzione |
 | «Cosa facciamo domani?» | giorno (default oggi) | `production.plan_view` → `production.listPlans + getPlan` | nessuno | Produzione |
 | «Quanta crema pasticcera ho?» · «Quali semilavorati ho?» | ricetta facoltativa | `production.preparations` → `listPreparations` | Lettura della quantità utilizzabile oggi, prima scadenza, resa e ultimo lotto. Il pulsante «Allergeni del lotto» apre la scheda di quel codice. | Produzione › Semilavorati |
 | «Ho preparato 2 dosi di crema pasticcera, ottenuti 8 kg» | ricetta configurata, dosi e totale con unità | `production.make_preparation` → `makePreparationWithReceipt` | Alla conferma scarica gli ingredienti per due dosi e carica 8 kg nel lotto della base. La ricevuta porta alla scheda di quel lotto. | Produzione, Magazzino |
@@ -128,10 +137,11 @@ Ordinato, scritto sul DDT e fisicamente arrivato sono tre dati diversi.
 | «Cosa deve arrivare?» | — | `receipts.query` → `listReceivableOrders + listReceipts` | nessuno | Ricevimenti |
 | «Ne aspettavo 10, ne sono arrivati 8» | riga d'ordine, quantità arrivata, lotto (se letto) | `receipts.record` → `createReceipt → updateLine → completeReceipt` | carico degli 8; il residuo resta atteso; oltre il residuo effettivo nessuna conferma (sarebbe rifiutata, P0046): residuo, eccedenza e la domanda della quantità (2026-12-07) | Ricevimenti, Magazzino |
 | «Sono arrivati 8 kg di mandorle» (senza ordine), «registra 2 kg di farina senza ordine» | ingrediente a catalogo, quantità | `receipts.record_without_order` → `createReceipt → addManualLine → completeReceipt` | ricevimento libero e carico; nessun fornitore nuovo | Ricevimenti, Magazzino |
+| «Arrivati 7 kg di burro, 4 sull’ordine e 3 senza» | prodotto, unità e quote coerenti con il totale | `receipts.record` e `receipts.record_without_order` | Due riepiloghi e due chiavi di conferma indipendenti. La quota libera resta registrabile anche se manca un ordine compatibile. | Ricevimenti, Magazzino |
 | «È arrivato tutto l'ordine di Bianchi» | ordine | `receipts.receive_all` → `receiveOrderInFull` | carico del residuo, una volta sola | Ricevimenti, Magazzino |
 | «Apri il ricevimento dell'ordine di Bianchi» | ordine | `receipts.open` → `createReceipt(ordine)` | ricevimento aperto; nessun movimento | Ricevimenti |
 | Foto DDT → «Apri ricevimento» | foto, fornitore esistente, ordine | `receipts.open_from_document` → `acquireDocument + updateLine(lotto)` | ricevimento con foto e lotti annotati; **la foto non è un carico** | Ricevimenti |
-| Foto DDT → «Merce arrivata» · «È arrivato tutto come da DDT» · «del burro ne sono arrivati 8 kg» | foto (o DDT già letto), fornitore **esistente**, scelte sui collegamenti incerti, quantità non leggibili | `receipts.receive_document` → `receiveDeliveryNote` (RPC `receive_delivery_note`, 094) + `attachDocumentToReceipt` | **una conferma**: prodotti che mancano creati, righe collegate, quantità dichiarate arrivate caricate (`complete_purchase_receipt`); righe irrisolte aperte con il motivo; con un ordine, sulla sessione dell'ordine; una volta sola anche al reinvio | Ricevimenti, Magazzino, Ingredienti |
+| Foto DDT → «Merce arrivata» | DDT con righe, dati della consegna e scelte sulle differenze | `receipts.practice_open` → `receipts.practice` | Il tocco su «Merce arrivata» apre la pratica. Se l’arrivo è scritto nel messaggio o nella didascalia, prima si tocca «Apri pratica». Solo «Registra carico» muove le quantità verificate. | Ricevimenti, Magazzino, Ingredienti |
 | Foto DDT → «Aggiungi i prodotti al catalogo» | foto, fornitore **esistente**, scelte sui collegamenti incerti | `catalog.add_from_document` → `receiveDeliveryNote` (modalità `catalog`) | prodotti nuovi (senza prezzo) e collegamenti verificati; **nessun ricevimento, nessun movimento** | Ingredienti |
 
 ### Documenti

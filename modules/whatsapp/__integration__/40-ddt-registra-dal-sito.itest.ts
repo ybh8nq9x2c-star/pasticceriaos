@@ -65,7 +65,8 @@ async function scene(tag: string, chatId: number, first: string, seed: number) {
   const photo = async (number: string, rows: string[], s: number) => {
     const bytes = png(s);
     const media = w.chat.photoMessage(note(number, rows), null, bytes).media!;
-    return tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: bytes.length }], caption: ARRIVED }));
+    const opening = await tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: bytes.length }], caption: ARRIVED }));
+    return tg.tap(button(opening, 'Apri pratica'));
   };
   const linesOf = async (receiptId: string): Promise<RLine[]> => {
     const { data, error } = await w.db.from('purchase_receipt_lines')

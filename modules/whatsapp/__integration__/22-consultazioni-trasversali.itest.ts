@@ -88,6 +88,7 @@ describe('1 · le consultazioni dell\'inventario arrivano al dato, attraverso il
     for (const c of consultations) {
       if (c.after) await a.chat.say(c.after); else await fresh(a.chat);
       reachesData(body(await a.chat.say(c.said)), c.id);
+      expect(await proposals(a), c.id + ' ' + c.said).toBe(before.proposals);
     }
     expect({ ...(await effects(a)), proposals: await proposals(a) }).toEqual(before);
   }, 300_000);

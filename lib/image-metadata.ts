@@ -137,13 +137,15 @@ function stripJpeg(b: Uint8Array): StripResult {
   let exifSlot = -1; // dove reinserire l'APP1 minimo (posizione del primo Exif)
   let i = 2;
   let sawSos = false;
+  let inScan = false;
   let sawEoi = false;
 
   const n = b.length;
   while (i < n) {
-    if (b[i] !== 0xff) {
-      // dati entropici di una scansione: copiali fino al prossimo marker vero
-      if (!sawSos) throw new ImageMetadataError('JPEG malformato: dati prima della prima scansione.');
+    // Anche il PRIMO byte di una scansione può essere FF 00 (byte stuffing).
+    // Solo dopo SOS trattiamo FF 00 come dati, mai come lunghezza di segmento.
+    if (inScan) {
+      inScan = false;
       const start = i;
       while (i < n) {
         if (b[i] === 0xff && i + 1 < n) {
@@ -159,6 +161,7 @@ function stripJpeg(b: Uint8Array): StripResult {
       parts.push(b.subarray(start, i));
       continue;
     }
+    if (b[i] !== 0xff || b[i + 1] === 0) throw new ImageMetadataError('JPEG malformato: dati fuori scansione.');
     // salta i byte di riempimento 0xFF prima del marker
     while (i + 1 < n && b[i + 1] === 0xff) i++;
     if (i + 1 >= n) throw new ImageMetadataError('JPEG troncato.');
@@ -202,7 +205,7 @@ function stripJpeg(b: Uint8Array): StripResult {
       removed.push('APP2:MPF');
     } else {
       parts.push(seg);
-      if (marker === SOS) sawSos = true;
+      if (marker === SOS) { sawSos = true; inScan = true; }
     }
     i += 2 + len;
   }

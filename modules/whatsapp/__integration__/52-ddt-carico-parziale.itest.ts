@@ -39,7 +39,11 @@ async function scene(tag: string, partial = true) {
     const text = practiceDdt({ number: '7752', date: romeDay(new Date()).split('-').reverse().join('/'), supplier: 'MOLINO VERDI S.R.L.', footer: false,
       rows: [`FAR00 | FARINA 00 | 1 | KG | ${quantity}.0 | LF9 | 31/10/2027 | 1.00000 | | ${quantity}.00`] });
     const media = w.chat.photoMessage({ text, issues: [] }, null).media!;
-    const out = await tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: 700 }], caption: 'è arrivato tutto come da ddt' }));
+    const opening = await tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: 700 }], caption: 'è arrivato tutto come da ddt' }));
+    expect(tgText(opening)).toContain('Apri la pratica · DDT 7752');
+    const before = await w.db.from('commercial_documents').select('id').eq('organization_id', w.orgId).eq('document_number', '7752').throwOnError();
+    expect(before.data).toHaveLength(0);
+    const out = await tg.tap(tgVerb(opening, 'confirm'));
     expect(tgText(out)).toContain('Registra carico · DDT 7752');
     const { data } = await w.db.from('commercial_documents').select('id').eq('organization_id', w.orgId).eq('document_number', '7752').single().throwOnError();
     const documentId = data!.id as string;

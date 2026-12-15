@@ -219,6 +219,15 @@ describe('stripImageMetadata — JPEG', () => {
     expect(decoded.meta.exif && Buffer.from(decoded.meta.exif).indexOf(Buffer.from([0x25, 0x88])) >= 0).toBeFalsy();
   });
 
+  it('riconosce FF 00 anche a inizio scansione progressiva e rimuove i metadati intermedi', () => {
+    const scan = [0xff, 0xda, 0, 8, 1, 1, 0, 0, 63, 0, 0xff, 0, 3, 5];
+    const expected = Uint8Array.from([0xff, 0xd8, ...scan, ...scan, 0xff, 0xd9]);
+    const file = Uint8Array.from([0xff, 0xd8, ...scan, 0xff, 0xfe, 0, 4, 33, 22, ...scan, 0xff, 0xd9]);
+    expect(stripImageMetadata(file, 'image/jpeg').bytes).toEqual(expected);
+    expect(() => stripImageMetadata(file.subarray(0, -2), 'image/jpeg')).toThrow();
+    expect(() => stripImageMetadata(Uint8Array.from([0xff, 0xd8, 0xff, 0, ...scan, 0xff, 0xd9]), 'image/jpeg')).toThrow();
+  });
+
   it('JPEG troncato o senza scansione → rifiutato, non archiviato com\'è', () => {
     const input = phoneJpeg(6);
     expect(() => stripImageMetadata(input.subarray(0, 40), 'image/jpeg')).toThrow(ImageMetadataError);

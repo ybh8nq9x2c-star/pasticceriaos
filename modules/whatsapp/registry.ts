@@ -44,7 +44,7 @@ import * as salesReads from './handlers/sales';
 import * as insights from './handlers/insights';
 import { coverage } from './handlers/coverage';
 import { planCheck, simulateRead } from './handlers/simulation';
-import { ovenCheckRead, ovenSave } from './handlers/oven';
+import { ovenAvailability, ovenCheckRead, ovenSave } from './handlers/oven';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
 const LIST: Action[] = [
@@ -80,7 +80,7 @@ const LIST: Action[] = [
   planCheck, simulateRead,
   // «Riesco a consegnare le brioche per le 7:30?»: forno e tempi a ritroso dal ritiro (sola lettura; il forno non
   // si prenota). Un dato mancante si chiede e vale per quella simulazione; salvarlo è un gesto a parte.
-  ovenCheckRead, ovenSave,
+  ovenAvailability, ovenCheckRead, ovenSave,
   // Consultazioni trasversali emerse dall'inventario chat ↔ sito: scheda ed elenco ricette, fornitore e
   // prezzo di un ingrediente, movimenti del periodo, margine e classifica dei costi. Solo letture.
   recipeView, ingredientInfo, movements, recipeMargin,

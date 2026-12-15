@@ -15,7 +15,7 @@
 // resta `null` e il messaggio segue la sua strada normale.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
-import { findQuantities, fold, sameWord, STOPWORDS, tokenize, unitOf } from './language';
+import { findQuantities, fold, negativeAmount, sameWord, STOPWORDS, tokenize, unitOf } from './language';
 
 export interface AmendRow {
   description: string;
@@ -95,6 +95,7 @@ function clause(text: string, rows: readonly AmendRow[], ingredients: readonly {
 }
 
 export function amendReceiving(text: string, rows: readonly AmendRow[], ingredients: readonly { id: string; name: string }[]): ReceivingAmend {
+  if (negativeAmount(tokenize(text))) return null;
   const parts = text.split(/[;\n]+/u).map((p) => p.trim()).filter(Boolean);
   if (parts.length === 0 || parts.length > 8) return null;
   const patches: ReceivingPatch[] = [];

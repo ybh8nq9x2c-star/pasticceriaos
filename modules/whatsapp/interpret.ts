@@ -15,7 +15,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
-  answerQty, buildVocabulary, findClocks, findDates, findQuantities, fold, formatQty, minutesOf, STOPWORDS, tokenize, words,
+  answerQty, buildVocabulary, findClocks, findDates, findQuantities, fold, formatQty, minutesOf, negativeAmount, STOPWORDS, tokenize, words,
   type DateMention, type Quantity, type Token,
 } from './language';
 import { correctedAllergy, laboratoryIntent, preparationReply } from './laboratory';
@@ -28,6 +28,7 @@ import { convertQty } from '@/modules/goods-receipts/units';
 import { OVEN_DURATIONS } from '@/modules/production/oven-schedule';
 import { findMentions, type Ambiguity, type Mention, type Ref } from './resolve';
 import { salesPeriod, vatMonth } from './sales-period';
+import { answerWorkshop, workshopIntent } from './workshop';
 import { addDays } from '@/modules/sales/coverage';
 import { ANALYTICS_READ_ONLY, STOCK_VALUE, courtesyFor, guideFor, guideReply, refusalFor, type RefusalRule } from './guide';
 import {
@@ -282,6 +283,10 @@ function analyse(tokens: Token[], ctx: InterpretContext): Clause {
         tokens.some(token => token.norm === 'piano') && !PRODUCED_VERB.test(words(tokens))) continue;
     const bare = !q.unit && !q.unitHole && Number.isInteger(q.amount) && named.length > 0;
     if (!explicit && !bare) continue;
+    // «4 sull’ordine» e «3 senza» descrivono quote dello stesso arrivo. «sull» non è un prodotto.
+    if (/^(?:su(?:ll?[oa]?)? |nell? |senza(?: |$))/u.test(words(tokens.slice(q.end, q.end + 4))) &&
+        /\b(?:arrivat[oaie]|carica|ricevut[oaie])\b/u.test(words(tokens)) &&
+        ON_ORDER.test(words(tokens))) continue;
     let after = q.end;
     while (after < tokens.length && tokens[after].kind === 'word' && /^(?:di|del|dello|della|dei|degli|delle|d)$/u.test(tokens[after].norm)) after++;
     const glued = after > q.end;
@@ -484,6 +489,9 @@ function markedExpected(clause: Clause, q: Quantity): boolean {
  * `producedItems`). Il prodotto lo riconosce l'azione dal piano di oggi. null = pezzi non riconoscibili.
  */
 function outputWithoutProduct(clause: Clause): { obtained: number; expected: number | null } | null {
+  // Il riconoscimento dalla sola resa è lecito solo se non è stato nominato
+  // alcun prodotto, nemmeno uno assente dal catalogo o scritto male.
+  if (clause.tokens.some(t => t.kind === 'word' && !/^(?:io|noi|ho|abbiamo|appena|ne|mi|ci|sono|uscit[aeio]|sfornat[aeio]|prodott[aeio]|fatt[aeio]|pezz[oi]|pz|invece|anziche|di|rispetto|a|ai|alle|su|previst[aeio]|in|totale|oggi|solo|effettiv[aeio])$/u.test(t.norm))) return null;
   const qs = clause.quantities;
   if (qs.length === 0 || qs.length > 2 || !qs.every((q) => pieceLike(q) && !q.unitHole && Number.isInteger(q.amount))) return null;
   if (qs.length === 1) return markedExpected(clause, qs[0]) ? null : { obtained: qs[0].amount, expected: null };
@@ -1041,7 +1049,14 @@ function followUp(clause: Clause, ctx: InterpretContext, rec: { pairs: Paired<Re
   }
   if (INGREDIENT_FOLLOW.has(prev.actionId) && clause.ingredients.length > 0 && recipes === 0 && clause.quantities.length === 0) {
     const ids = [...new Set(clause.ingredients.map((m) => m.ref.id))];
-    if (prev.actionId === 'inventory.stock') return [read('inventory.stock', { ingredientProductIds: ids.slice(0, 8) })];
+    if (prev.actionId === 'inventory.stock') {
+      // «E la farina?» conserva il giorno del saldo appena chiesto. Un giorno
+      // detto nella nuova domanda prevale sempre sul precedente.
+      const day = clause.dates[0]?.iso ?? prev.payload.asOf;
+      if (typeof day === 'string' && day > ctx.today) return [explain('Per quel giorno il saldo di fine giornata non è ancora disponibile.')];
+      return [read('inventory.stock', { ingredientProductIds: ids.slice(0, 8),
+        ...(typeof day === 'string' && day < ctx.today ? { asOf: day } : {}) })];
+    }
     if (prev.actionId === 'catalog.ingredient_info') return [read('catalog.ingredient_info', { ingredientProductIds: ids.slice(0, 5) })];
     // Stesso periodo e stesso tipo di movimento di prima, per un altro ingrediente. Il registro li ricontrolla.
     const { from, to, label, kind } = prev.payload as Record<string, unknown>;
@@ -1556,18 +1571,19 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
     const lot = clause.tokens.findIndex((x) => /^lott[oi]$/u.test(x.norm));
     const lotToken = lot >= 0 ? clause.tokens.slice(lot + 1).find((x) => x.kind === 'code' || x.kind === 'num') : undefined;
     const rest = /\b(?:gli altri|il resto|i restanti|le altre|la differenza)\b/u.test(t) ? (future ? `il resto ${future.label}` : 'il resto più avanti') : null;
-    const arrivalFrame = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Frame => ({
+    const arrivalFrame = (ingredientId: string | null, receivedQ: Quantity | null, expected: Quantity | null, lotNumber: string | null): Frame => ({
       kind: 'arrival', ingredientId,
       supplierId: supplier?.id ?? null, orderId: null,
       received: receivedQ ? {
-        amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : null,
+        amount: receivedQ.amount, unit: receivedQ.unit?.kind === 'stock' ? receivedQ.unit.unit! : expected?.unit?.unit ?? null,
         ...(receivedQ.unit && receivedQ.unit.kind !== 'stock' ? { containerLabel: receivedQ.raw.replace(/^[\d.,\s]+/u, '') || receivedQ.unit.label } : {}),
         ...(receivedQ.unitHole ? { unitHole: true } : {}),
       } : null,
-      expected, lotNumber, expiryDate: null, restNote: rest,
+      expected: expected?.amount ?? null, lotNumber, expiryDate: null, restNote: rest,
+      ...(expected && (expected.unit?.unit || receivedQ?.unit?.unit) ? { expectedUnit: expected.unit?.unit ?? receivedQ!.unit!.unit! } : {}),
       ...(off ? { withoutOrder: true } : {}),
     });
-    const arrival = (ingredientId: string | null, receivedQ: Quantity | null, expected: number | null, lotNumber: string | null): Outcome =>
+    const arrival = (ingredientId: string | null, receivedQ: Quantity | null, expected: Quantity | null, lotNumber: string | null): Outcome =>
       build(arrivalFrame(ingredientId, receivedQ, expected, lotNumber));
 
     // Più prodotti nello stesso messaggio: un arrivo per ciascuno, ognuno con la SUA quantità.
@@ -1602,12 +1618,15 @@ function operate(clause: Clause, ctx: InterpretContext): Outcome | Outcome[] {
       const unknown = unnamedStrangers(clause);
       if (unknown.length > 0) return strangerOutcome({ ...clause, strangers: unknown }, false)!;
     }
-    // Senza ordine, un nome che vale più ingredienti: si sceglie fra quelli esistenti (come per gli ordini), mai il «più simile».
-    if (off && clause.ingredients.length === 0) {
-      const picked = doubt(clause.ingredientDoubts, 'ingredient', (ref) => arrivalFrame(ref.id, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null));
+    if (expectedQ && (expectedQ.unitHole || (expectedQ.unit && expectedQ.unit.kind !== 'stock'))) {
+      return explain('In quale unità hai espresso la quantità attesa? Scrivi quanto aspettavi e quanto è arrivato con le rispettive unità.');
+    }
+    // Anche sull'ordine un nome ambiguo va risolto prima di cercare una riga aperta.
+    if (clause.ingredients.length === 0) {
+      const picked = doubt(clause.ingredientDoubts, 'ingredient', (ref) => arrivalFrame(ref.id, receivedQ, expectedQ ?? null, lotToken ? lotToken.raw : null));
       if (picked) return picked;
     }
-    return arrival(clause.ingredients[0]?.ref.id ?? null, receivedQ, expectedQ ? expectedQ.amount : null, lotToken ? lotToken.raw : null);
+    return arrival(clause.ingredients[0]?.ref.id ?? null, receivedQ, expectedQ ?? null, lotToken ? lotToken.raw : null);
   };
   // «Carica ... sull'ordine» non è una richiesta di creare un ordine nuovo.
   // Si passa al normale ricevimento solo con una riga certa e un unico fornitore.
@@ -2093,10 +2112,178 @@ function reportedCommand(text: string, ctx: InterpretContext): Outcome[] | null 
   return [{ type: 'reported', said: after, command, confirmLabel: 'Voglio farlo', question: `«${after}»: vuoi che lo faccia o stai riportando il messaggio?` }];
 }
 
+const invalidStockQuantity = () => explain('Hai indicato una quantità negativa. Per un arrivo scrivi quanto è entrato. Per un conteggio scrivi quanto resta, anche zero.');
+
+/** Un totale e due quote dichiarate. Ogni quota deve indicare a quale ricevimento appartiene. */
+function splitArrival(clause: Clause, ctx: InterpretContext): Outcome[] {
+  const [total, first, second] = clause.quantities;
+  const [product] = clause.ingredients;
+  const unclear = () => [explain("Indica un prodotto, il totale con l’unità e quanto va sull’ordine e quanto senza ordine. Per esempio «7 kg di burro, 4 sull’ordine e 3 senza».")];
+  if (clause.quantities.length !== 3 || !product || clause.ingredients.length !== 1 || product.qualifier ||
+      clause.ingredientDoubts.length || clause.strangers.length || clause.recipes.length || clause.recipeDoubts.length ||
+      clause.suppliers.length > 1 || clause.supplierDoubts.length || /\b(?:lotto|scadenza|ddt)\b/u.test(clause.text) ||
+      total.unit?.kind !== 'stock' || !total.unit.unit || clause.quantities.some(q =>
+        !(q.amount > 0) || q.unitHole || (q.unit && q.unit.kind !== 'stock'))) return unclear();
+  const unit = total.unit.unit;
+  const role = (from: number, to: number) => {
+    const tail = words(clause.tokens.slice(from, to)).replace(/ e$/u, '');
+    if (/^senza(?: (?:l )?ordine)?$/u.test(tail)) return 'loose';
+    if (ON_ORDER.test(tail) && !tail.replace(ON_ORDER, '').trim()) return 'order';
+    return null;
+  };
+  const a = role(first.end, second.start);
+  const b = role(second.end, clause.tokens.length);
+  if (!a || !b || a === b) return unclear();
+  const amounts = [first, second].map(q => convertQty(q.amount, q.unit?.unit ?? unit, unit));
+  const [x, y] = amounts;
+  if (!x || !y || !convertQty(total.amount, unit, product.ref.unit)) return unclear();
+  if (Math.abs(total.amount - x - y) > 0.00005) {
+    return [explain(`Hai indicato ${formatQty(total.amount)} ${unit} in tutto. Le due parti sommano ${formatQty(x + y)} ${unit}. Quali quantità devo usare?`)];
+  }
+  const part = (amount: number, withoutOrder: boolean) => buildFrame({
+    kind: 'arrival', ingredientId: product.ref.id, supplierId: clause.suppliers[0]?.ref.id ?? null,
+    orderId: null, received: { amount, unit }, expected: null, lotNumber: null, expiryDate: null,
+    restNote: null, withoutOrder, split: true,
+  }, ctx.catalog);
+  return [part(a === 'order' ? x : y, false), part(a === 'loose' ? x : y, true)];
+}
+
+/** Un nome dichiarato non si può accorciare alla prima parola in comune con un altro fornitore. */
+function namedDelivery(text: string, ctx: InterpretContext): Outcome[] | null {
+  const sender = /^\s*(.+?)\s+(?:mi|ci)\s+ha\s+(?:mandat[oaie]|consegnat[oaie]|spedit[oaie]|portat[oaie])\s+(.+)$/iu.exec(text);
+  const total = /\btutt[oaie]\b/iu.test(text);
+  const end = total
+    ? /\b(?:per|da|dall[ao]?|dall[’']|ordine\s+(?:di|del|della))\s+(.+?)\s*[.!]*$/iu.exec(text)
+    : /\b(?:da|dal|dalla|sull[’']ordine\s+(?:di|del|della))\s+([\p{L}][\p{L} .'’]+?)\s*[.!]*$/iu.exec(text);
+  const before = /\b(?:da|dal|dalla)\s+([\p{L}][\p{L} .'’]+?)\s+(?=\d)/iu.exec(text);
+  const named = (sender?.[1] ?? end?.[1] ?? before?.[1])?.replace(/^(?:il )?fornitore\b\s*/iu, '').trim();
+  if (!named || /^(?:ddt|d\s*d\s*t|bolla|documento|fattura)$/iu.test(named)) return null;
+  const normalize = (s: string) => fold(s).replace(/[^\p{L}\d]+/gu, ' ').trim();
+  const name = normalize(named);
+  const exact = ctx.catalog.suppliers.filter(s => normalize(s.name) === name);
+  const matches = exact.length ? exact : ctx.catalog.suppliers.filter(s => (' ' + normalize(s.name) + ' ').includes(' ' + name + ' '));
+  if (!matches.length) return [explain(`Non trovo «${named}» tra i fornitori. Puoi indicare il nome di un fornitore già presente se è lo stesso, oppure inviare il DDT per archiviarlo. Non ho creato un fornitore né caricato merce.`)];
+  if (matches.length > 1) return [explain(`Quale fornitore intendi fra ${matches.slice(0, 3).map(s => s.name).join(', ')}? Scrivi il nome completo insieme all’arrivo.`)];
+  if (sender) return interpretWhole(`Sono arrivati ${sender[2]} da ${matches[0].name}`, ctx);
+  return null;
+}
+
+const STOCK_DELIVERY = /\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie])\b/u;
+const NOT_DELIVERED = /\b(?:manca(?:no|nt[ei])?|assent[ei]|in meno|(?:non|mai) (?:sono |e |ancora |stat[oaie] )*(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]))\b/u;
+const END_OF_SHIFT = /\b(?:(?:finit[oa]|terminat[oa]|conclus[oa]|chius[oa]) (?:il |la |un |una )?(?:turno|giornata|lavoro|produzione)|(?:turno|giornata) (?:finit[oa]|terminat[oa]|conclus[oa]|chius[oa])|fine (?:del |della )?(?:turno|giornata))\b/u;
+
+/** Un prodotto assente non eredita il «ricevuti» della prima riga. Si mantiene solo una parte autonoma e certa. */
+function partialDelivery(clause: Clause, ctx: InterpretContext): Outcome[] {
+  const unclear = () => [explain('Ho letto anche merce mancante. Per il carico indicami solo i prodotti e le quantità che hai ricevuto.')];
+  const at = clause.tokens.findIndex(t => /^[,;]$/u.test(t.norm) || /^(?:ma|e)$/iu.test(t.raw));
+  if (at < 1 || clause.suppliers.length || clause.supplierDoubts.length || clause.strangers.length ||
+      /\b(?:ordine|ddt|bolla|lotto|da|dal|dalla)\b/u.test(clause.text)) return unclear();
+  const parts = [clause.tokens.slice(0, at), clause.tokens.slice(at + 1)].map(tokens => analyse(tokens, ctx));
+  const arrived = parts.find(p => STOCK_DELIVERY.test(p.text) && !NOT_DELIVERED.test(p.text));
+  const missing = parts.find(p => NOT_DELIVERED.test(p.text));
+  if (!arrived || !missing || parts.some(p => p.ingredients.length !== 1 || p.ingredients[0].qualifier ||
+      p.ingredientDoubts.length || p.recipes.length || p.recipeDoubts.length || p.quantities.length !== 1 ||
+      p.quantities[0].unit?.kind !== 'stock') || arrived.ingredients[0].ref.id === missing.ingredients[0].ref.id) return unclear();
+  const result = interpretWhole(arrived.said, ctx);
+  const [certain] = result;
+  if (result.length !== 1 || certain.type !== 'write' || certain.frame.kind !== 'arrival' ||
+      certain.frame.ingredientId !== arrived.ingredients[0].ref.id) return unclear();
+  return [{ ...certain, notes: [...certain.notes, `${missing.ingredients[0].ref.name} non è nel carico perché hai indicato che manca.`] }];
+}
+
+/** «Ho finito il burro» riguarda una sola scorta. L'eventuale inciso «la farina sta finendo» non è un movimento. */
+function finishedStock(clause: Clause, ctx: InterpretContext): Outcome[] | null {
+  const target = clause.text.match(/(?:^|\b(?:segna|registra|annota) (?:che )?)(?:ho|abbiamo) finit[oaie] (.+)$/u);
+  const measured = /\bfinit[oaie]$/u.test(clause.text) && clause.quantities.length === 1;
+  if (!target && !measured) return null;
+  const part = target ? analyse(tokenize(target[1]), ctx) : clause;
+  if (part.recipes.length || part.recipeDoubts.length || part.ingredients.length !== 1 || part.ingredientDoubts.length ||
+      part.strangers.length || part.ingredients[0].qualifier || part.quantities.length > 1) return null;
+  const ingredient = part.ingredients[0];
+  const ref = ingredient.ref;
+  // «Ho finito il lavoro con 2 kg di burro» non dice di aver finito il burro.
+  const used = spans([ingredient, ...part.quantities]);
+  const remaining = words(part.tokens.filter((_, i) => !used.has(i)));
+  const glue = remaining.replace(/(?:^| )finit[oaie]$/u, '');
+  if (!/^(?:il|la|lo|i|gli|le|l|di|del|della|dello)?$/u.test(glue)) {
+    return target && part.quantities.length ? [explain(`Quanta merce resta di ${ref.name}? Indica la quantità che hai contato.`)] : null;
+  }
+  const item = { ingredientId: ref.id, amount: 0, unit: ref.unit };
+  const empty: Frame = { kind: 'count', item };
+  const [q] = part.quantities;
+  if (!q) return [buildFrame(empty, ctx.catalog, [`Ho capito che di ${ref.name} non resta nulla. Conferma solo se hai verificato il saldo.`])];
+  if (q.unit?.kind !== 'stock' || !q.unit.unit || !(q.amount > 0) || !convertQty(q.amount, q.unit.unit, ref.unit)) {
+    return [explain(`Quanto resta di ${ref.name}? Indica la quantità in ${ref.unit}, anche zero.`)];
+  }
+  const qty = `${formatQty(q.amount)} ${q.unit.unit}`;
+  return [{
+    type: 'choice', notes: [],
+    question: `Ho letto ${qty} di ${ref.name}. Non ne resta più o hai scartato questa quantità? Se l’hai usata in produzione, verifica lo scarico prima di registrare uno scarto.`,
+    options: [
+      { label: 'Saldo a zero', frame: empty },
+      { label: `Scarto ${qty}`.slice(0, 20), frame: { kind: 'waste', target: 'ingredient', reason: 'Altro',
+        item: { ingredientId: ref.id, amount: q.amount, unit: q.unit.unit } } },
+    ],
+  }];
+}
+
+/** Questi dati vanno letti dalla richiesta originale, prima di completare una domanda precedente. */
+export function protectedStockRequest(text: string, ctx: InterpretContext): Outcome[] | null {
+  const raw = fold(text);
+  // Un «acconto ricevuto» non è una consegna da parte di un fornitore omonimo.
+  if (/\b(?:accont[oi]|caparr[ae]|sald[oi]|pagament[oi]) (?:gia )?ricevut[oaie]\b/u.test(raw)) return null;
+  // «Segna la prenotazione di Rossi consegnata» è un ritiro, anche se fra i fornitori c'è un Rossi.
+  if (/\b(?:prenot\w*|ritir\w*|fattur[ae]|preventiv[oi]|prezz[oi])\b/u.test(raw) &&
+      !/\b(?:arrivat[oaie]|ricevut[oaie]|carica)\b/u.test(raw)) return null;
+  if (!END_OF_SHIFT.test(raw) && !NOT_DELIVERED.test(raw) &&
+      !/\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|mandat[oaie]|spedit[oaie]|portat[oaie]|finit[oaie]|carica|ordine)\b|[-−]\s*\d|\bmeno\b/u.test(raw)) return null;
+  const names = [...ctx.catalog.recipes, ...ctx.catalog.ingredients, ...ctx.catalog.suppliers].map(r => r.name);
+  const tokens = tokenize(text, buildVocabulary(names));
+  const clause = analyse(tokens, ctx);
+  if (negativeAmount(tokens) && (clause.ingredients.length || clause.ingredientDoubts.length ||
+    /\b(?:arrivat[oaie]|ricevut[oaie]|carica|consegnat[oaie]|ordine)\b/u.test(clause.text) ||
+    clause.quantities.some(q => q.unit?.kind === 'stock' && q.unit.unit !== 'pz'))) return [invalidStockQuantity()];
+  const ignored = notAnOperation(clause);
+  const sent = /\b(?:mi|ci) ha (?:mandat[oaie]|consegnat[oaie]|spedit[oaie]|portat[oaie])\b/u.test(clause.text)
+    && (clause.quantities.length || clause.strangers.length || clause.ingredients.length) > 0;
+  if (clause.question || clause.hasHole || forbidden(clause) || (ignored && !(ignored.type === 'ignored' && ignored.reason === 'statement' && sent)) ||
+      /[«»"“”]|\b(?:dice|scritto|detto|riferito|se)\b/u.test(raw)) return null;
+  const t = clause.text;
+  if (NOT_DELIVERED.test(t) && clause.quantities.length && (STOCK_DELIVERY.test(t) ||
+      (/\bmancant[ei]\b/u.test(t) && !/\b(?:ordin\w*|compr\w*|prepar\w*)\b/u.test(t)))) return partialDelivery(clause, ctx);
+  if (END_OF_SHIFT.test(t) && clause.ingredients.length && clause.quantities.length &&
+      !STOCK_DELIVERY.test(t) && !COUNTED.test(t) && !clause.recipes.length) {
+    const [q] = clause.quantities;
+    const amount = clause.ingredients.length === 1 && clause.quantities.length === 1 && q.unit?.kind === 'stock'
+      ? `${formatQty(q.amount)} ${q.unit.unit} di ${clause.ingredients[0].ref.name}` : 'le quantità indicate';
+    return [explain(`A fine turno hai contato ${amount}? Se vuoi aggiornare il magazzino, scrivi «ho contato» con la quantità rimasta.`)];
+  }
+  if (/\bfinit[oaie]\b/u.test(t)) return finishedStock(clause, ctx);
+  if (sent || /\b(?:arrivat[oaie]|ricevut[oaie]|consegnat[oaie]|carica)\b/u.test(t)) {
+    const named = namedDelivery(text, ctx);
+    if (named) return named;
+    if ((clause.quantities.length || /\btutt[oaie]\b/u.test(t)) && (clause.supplierDoubts.length || clause.suppliers.length > 1)) {
+      return [explain('A quale fornitore si riferisce l’arrivo? Scrivimi il nome completo insieme alla merce ricevuta.')];
+    }
+    if (ON_ORDER.test(t) && /\bsenza\b/u.test(t) && (clause.strangers.length || clause.quantities.length >= 3 || /\bsenza$/u.test(t))) {
+      return splitArrival(clause, ctx);
+    }
+    if (/\btutt[oaie]\b/u.test(t) && /\b(?:per|da|dal|dalla|ordine di)$/u.test(t)) {
+      return [explain('Per quale fornitore è arrivato tutto? Indica il nome che usi nel gestionale.')];
+    }
+    if (/\btutt[oaie]\b/u.test(t) && !clause.quantities.length && clause.suppliers.length === 1) return interpretWhole(text, ctx);
+  }
+  if (/\b(?:arrivat[oaie]|ricevut[oaie]|consegnat[oaie])\b/u.test(t) &&
+      /\b(?:aspettav\w*|ordinat\w*|dovevano|attes[oi])\b/u.test(t) && clause.quantities.length === 2) {
+    return interpretWhole(text, ctx);
+  }
+  return null;
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
   const yieldRequest = yieldCommand(text, ctx.catalog);
   if (yieldRequest) return [yieldRequest];
-  return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? interpretWhole(text, ctx);
+  return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? protectedStockRequest(text, ctx) ?? interpretWhole(text, ctx);
 }
 
 function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
@@ -2112,6 +2299,8 @@ function interpretWhole(text: string, ctx: InterpretContext): Outcome[] {
   // Nessuna consultazione del messaggio composto aggira un rifiuto.
   const refused = clauses.map(forbidden).find(Boolean);
   if (!refused) {
+    const direct = workshopIntent(request, ctx);
+    if (direct) return direct;
     if (clauses.length === 1 && /\b(?:ritir[oi]|prenotazion[ei])\b/u.test(original) && clauses[0].question) {
       const bound = pickupCutoff(clauses[0]);
       if (bound === 'invalid' || (bound?.exclusive && bound.time === '00:00')) {
@@ -2257,6 +2446,11 @@ const RECEIPT_QUESTION = /\bcome (?:lo |la |li |le )?(?:carico|registro la conse
  * quando il modello non risponde o suggerisce un'operazione differente. */
 export function preserveOriginal(text: string, outcomes: readonly Outcome[]): boolean {
   const t = fold(text).replace(/[^\p{L}\d]+/gu, ' ');
+  if ((NOT_DELIVERED.test(t) || END_OF_SHIFT.test(t)) && outcomes.some(o =>
+    (o.type === 'write' && o.frame.kind === 'arrival') || (o.type === 'unknown' && o.explained))) return true;
+  if (outcomes.some(o => o.type === 'write' && o.frame.kind === 'arrival' && (o.frame.split || o.frame.expected !== null))) return true;
+  if (/\b(?:arrivat[oaie]|consegnat[oaie]|ricevut[oaie]|mi ha mandato|ci ha mandato|finit[oaie])\b/u.test(t) &&
+      outcomes.some(o => (o.type === 'unknown' && o.explained) || o.type === 'choice')) return true;
   if (isYieldWrite(outcomes) || /\b(?:resa\b.*\d|(?:pezz[oi]|pz) per dose)\b/u.test(t)) return true;
   if (NOTIFY_TEAM.test(t.trim()) || SHIFT_TASKS.test(t.trim()) || /\b(?:sposta|anticipa|posticipa) (?:la prenotazione|il ritiro)\b/u.test(t)
       || outcomes.some(o => o.type === 'read' && (o.draft.actionId === 'bookings.coverage' || o.draft.payload.cutoff))
@@ -2393,6 +2587,7 @@ function separateRequest(frame: Frame, reply: string, ctx: InterpretContext): bo
 }
 
 export function answerPending(pending: Pending, reply: string, ctx: InterpretContext): Outcome | null {
+  if (pending.field.startsWith('workshop_')) return answerWorkshop(pending, reply, ctx);
   if (pending.field === 'plan_retry' && pending.frame.kind === 'plan' && pending.frame.items.length &&
       /\bdos[ei]\b/iu.test(reply) && !/\b(?:piano|vendut\w*|sfornat\w*|arrivat\w*|non|se)\b|[?]/iu.test(reply)) {
     const changed = amendFrame(pending.frame, reply, ctx);
@@ -2409,6 +2604,9 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     ? [...dates, ...findMentions(tokens, ctx.catalog.ingredients).mentions] : dates));
   const first = quantities[0] ?? null;
   const frame = structuredClone(pending.frame) as Frame;
+  if ((frame.kind === 'produced' || frame.kind === 'booking' || frame.kind === 'check' || frame.kind === 'oven')
+      && negativeAmount(tokens)) return null;
+  if (['arrival', 'order', 'count', 'waste'].includes(frame.kind) && negativeAmount(tokens)) return invalidStockQuantity();
   if (pending.field === 'recipe_batches') {
     const yieldProposal = yieldForPlan(frame, pending.index ?? 0, reply, ctx.catalog);
     if (yieldProposal) return yieldProposal;
@@ -2477,7 +2675,7 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     case 'oven_value': {
       // «Quanto dura la lievitazione?» → «90 minuti», «un'ora e mezza», «0»: vale SOLO per questa simulazione
       // (il profilo della ricetta non cambia); poi la stessa consultazione, con il dato detto.
-      if (frame.kind !== 'oven') return null;
+      if (frame.kind !== 'oven' || frame.asking === 'recipe' || frame.asking === 'pieces') return null;
       const field = frame.asking;
       const value = OVEN_DURATIONS.includes(field) ? minutesOf(reply)
         : first && Number.isInteger(first.amount) && first.amount > 0 && quantities.length === 1 ? first.amount : null;
@@ -2536,6 +2734,8 @@ export function answerPending(pending: Pending, reply: string, ctx: InterpretCon
     }
     case 'arrival_amount': {
       if (frame.kind !== 'arrival') return null;
+      if (quantities.length > 1 && /\b(?:aspettav\w*|ordinat\w*|dovevano|attes[oi])\b/u.test(text)) return null;
+      if (quantities.length > 2 && ON_ORDER.test(text) && /\bsenza\b/u.test(text)) return null;
       // Un prodotto che il catalogo non conosce («3 kg di pistacchio», anche con «senza ordine») non è la risposta e non
       // diventa il prodotto della domanda: si serve da solo («Non trovo…»). La domanda sull'ordine la chiude il motore
       // (`leavesOrderQuestion`); quella senza ordine resta aperta per il prodotto giusto.
@@ -2722,6 +2922,8 @@ export function amendFrame(original: Frame, reply: string, ctx: InterpretContext
   const tokens = tokenize(said, buildVocabulary(names));
   const clause = analyse(tokens, ctx);
   const frame = structuredClone(original) as Frame;
+  if ((frame.kind === 'produced' || frame.kind === 'booking' || frame.kind === 'check') && negativeAmount(tokens)) return null;
+  if (['arrival', 'order', 'count', 'waste'].includes(frame.kind) && negativeAmount(tokens)) return invalidStockQuantity();
   if (frame.kind === 'preparation') return preparationReply(frame, clause, ctx, 'amend');
   const day = clause.dates.find((d) => !d.past);
   const remove = /\b(?:togli|rimuovi|elimina|senza)\b/u.test(clause.text);

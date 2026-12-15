@@ -80,6 +80,9 @@ describe('regime delle vendite', () => {
     expect(body(out)).toMatch(/arrivano dagli scontrini della cassa/);
     expect(body(out)).toMatch(/non è ancora arrivato nessuno scontrino/);
     expect(body(out)).toMatch(/Brioche: non ancora negli scontrini di oggi/);
+    for (const phrase of ['ho venduto 5 brioche al banco', 'vendi 1000 brioche']) {
+      expect(body(await w.chat.say(phrase))).toMatch(/arrivano dagli scontrini della cassa/);
+    }
     expect(await salesCount()).toBe(before);
     expect(await openProposals()).toBe(open);
     // Anche dal collaboratore, e anche a voce dettata come testo.
@@ -239,6 +242,13 @@ describe('l\'agente legge le vendite con gli stessi aggregati di Analytics', () 
     expect(text).toMatch(/Scontrini di ieri[^\n]*: 60, per €139,20 al netto degli annulli/);
     expect(text.match(/^• \d{2}:\d{2} · n\. Y\d{3} \(cassa CASSA-1\)/gm)).toHaveLength(10);
     expect(text).toMatch(/e altri 50: l'elenco completo è nel sito, in Analytics/);
+    const next = text.match(/«(scontrini del [\d/]+ pagina 2)»/u)?.[1];
+    if (!next) throw new Error('Manca il comando della pagina successiva');
+    const second = body(await w.chat.say(next));
+    expect(second).toContain('Pagina 2 di 6');
+    expect(second).toContain('60, per €139,20');
+    expect(second).toContain('e altri 40');
+    expect(new Set((text + second).match(/n\. Y\d{3}/gu)).size).toBe(20);
   });
 
   it('il viewer legge le vendite; nessuna lettura apre una proposta o scrive', async () => {

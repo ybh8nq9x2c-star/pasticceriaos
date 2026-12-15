@@ -246,7 +246,7 @@ export const simulateRead: ReadAction<z.infer<typeof readSchema>> = {
     if (prepared.kind === 'blocked') return [prepared.message];
     if (prepared.kind === 'mode') return [prepared.question];
     const { title, lines } = answerLines(prepared.result, ctx.today, simulationPickups(prepared.world, prepared.result));
-    const merged = prepared.world.plan && prepared.world.plan.items.length > 0 && !payload.existing
+    const merged = prepared.world.plan && prepared.world.plan.items.length > 0 && payload.existing !== 'replace'
       ? ['Per quel giorno c\'è già una bozza: ho sommato le quantità che mi hai detto alle sue.'] : [];
     if (payload.scenario === 'simulate') {
       const first = payload.items[0];

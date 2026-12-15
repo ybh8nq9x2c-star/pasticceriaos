@@ -607,6 +607,11 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
   // Scheda 1: X (titolare) con il pannello aperto, una risposta in vista, un messaggio non inviato e una bozza nel campo.
   const tab1 = await ownerPage(browser, { width: 1280, height: 860 });
   const ctx = tab1.context();
+  // Il pannello e la pagina verificano la sessione separatamente. Per provare la scheda
+  // rimasta aperta, ritardiamo solo l'aggiornamento della pagina: al cambio di persona
+  // Oggi altrimenti smonta il pannello prima che si possa verificare il suo avviso.
+  const pulse = '**/api/home/pulse*';
+  await tab1.route(pulse, (route) => route.abort());
   const panel = await openAgent(tab1);
   await expect(await say(panel, 'quanto burro agente ho?')).toContainText('Burro Agente:');
   let blocked = true;
@@ -682,8 +687,20 @@ test('A15 · due persone nello stesso browser: dopo il cambio di accesso il pann
   expect(eventsOfY()).toBe(yEvents + 1);
   // X ritrova il suo non inviato (era rimasto nel dispositivo sotto la sua chiave) e lo toglie.
   await expect(panelY.getByTestId('agent-msg-unsent')).toContainText('buttati 4 kg di farina agente');
-  await panelY.getByTestId('agent-discard').click();
-  await expect(panelY.getByTestId('agent-msg-unsent')).toHaveCount(0);
+  // Ora lasciamo aggiornare anche Oggi, senza simulare la sua risposta. La pagina si
+  // riapre per X: pure dopo il rimontaggio il testo di Y resta fuori, il non inviato di X resta suo.
+  await tab1.unroute(pulse);
+  await tab1.evaluate(() => window.dispatchEvent(new Event('online')));
+  await expect(panelY).toBeHidden({ timeout: 30_000 });
+  await expect(tab1.getByText('Pasticceria Agente E2E', { exact: true }).first()).toBeVisible();
+  const back = await openAgent(tab1);
+  await expect(back.getByTestId('agent-thread')).not.toContainText(noteY);
+  await expect(back.getByTestId('agent-msg-agent').filter({ hasText: 'Burro Agente:' }).first()).toBeVisible();
+  await expect(back.getByTestId('agent-msg-unsent')).toContainText('buttati 4 kg di farina agente');
+  await back.getByTestId('agent-discard').click();
+  await expect(back.getByTestId('agent-msg-unsent')).toHaveCount(0);
+  expect(events()).toBe(xEvents);
+  expect(eventsOfY()).toBe(yEvents + 1);
   expect(stock(farina)).toBe(48);
   await ctx.close();
 });

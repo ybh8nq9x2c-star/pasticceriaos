@@ -68,13 +68,19 @@ export const recipeCostChange: ReadAction<{ recipeId: string }> = {
       ];
     }
     const period = `Rispetto al ${dayLong(trend.since)} (${TREND_DAYS} giorni fa), con la ricetta di oggi`;
-    if (trend.direction === 'same') {
+    if (trend.direction === 'same' && !trend.changes.length) {
       return [`${recipe.name}: costo ingredienti per porzione invariato, ${euro(trend.currentPerPortion)}.`, `${period}.`, CALC_NOTE, source];
     }
     // Da dove viene il prezzo che ha fatto cambiare il costo: lo stesso «origine del prezzo» della scheda ingrediente.
     const origins = await catalog.getPriceOrigins(trend.changes.map((c) => c.ingredientProductId)).catch(() => null);
+    // Un prezzo può essere cambiato anche se la variazione a porzione è
+    // inferiore a mezzo centesimo. In tal caso mostra il costo della dose.
+    const perDose = (portionCost: number) => '€' + (portionCost * recipe.basePortions)
+      .toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 4 });
     return [
-      `${recipe.name}: il costo ingredienti per porzione è ${trend.direction === 'up' ? 'aumentato' : 'diminuito'} di ${euro(Math.abs(trend.delta))}, da ${euro(trend.previousPerPortion)} a ${euro(trend.currentPerPortion)}.`,
+      trend.direction === 'same'
+        ? `${recipe.name} · Costo ingredienti per dose da ${perDose(trend.previousPerPortion)} a ${perDose(trend.currentPerPortion)}. A porzione la differenza è inferiore a mezzo centesimo.`
+        : `${recipe.name}: il costo ingredienti per porzione è ${trend.direction === 'up' ? 'aumentato' : 'diminuito'} di ${euro(Math.abs(trend.delta))}, da ${euro(trend.previousPerPortion)} a ${euro(trend.currentPerPortion)}.`,
       `${period}. Motivo, dal registro dei prezzi:`,
       ...trend.changes.map((c) => {
         const origin = origins?.get(c.ingredientProductId);

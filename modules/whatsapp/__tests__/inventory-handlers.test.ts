@@ -5,11 +5,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('server-only', () => ({}));
 const { inventory } = vi.hoisted(() => ({
-  inventory: { getIngredientAnswer: vi.fn(), adjustStockToCount: vi.fn(), getLevelForIngredient: vi.fn() },
+  inventory: { getIngredientAnswer: vi.fn(), adjustStockToCount: vi.fn(), getLevelForIngredient: vi.fn(), stockThrough: vi.fn(), getLowStockAlerts: vi.fn() },
 }));
 vi.mock('@/modules/inventory/service', () => inventory);
 
-import { count, stock, waste } from '../handlers/inventory';
+import { count, lowStock, stock, waste } from '../handlers/inventory';
 import type { ActionContext } from '../contract';
 import { CATALOG, TODAY } from './fixtures';
 
@@ -24,6 +24,28 @@ const vaniglia = (quantity: number, incoming: { quantity: number; orderCount: nu
 afterEach(() => { vi.clearAllMocks(); });
 
 describe('saldo e scadenze', () => {
+  it('saldo storico solo dai movimenti del giorno e precedenti, anche quando il dato manca', async () => {
+    const asOf = '2026-11-30';
+    const payload = { ingredientProductIds: ['i-burro'], asOf };
+    inventory.stockThrough.mockResolvedValueOnce(new Map([['i-burro', { quantity: 1541, unit: 'g' }]])).mockResolvedValueOnce(new Map());
+    const lines = await stock.answer(payload, ctx);
+    expect(inventory.stockThrough).toHaveBeenCalledWith(['i-burro'], asOf);
+    expect(lines).toContain('Burro · 1541 g.');
+    expect(lines[0]).toContain('30/11/2026');
+    expect((await stock.answer(payload, ctx)).join(' ')).toContain('non bastano');
+    expect(inventory.getIngredientAnswer).not.toHaveBeenCalled();
+  });
+
+  it('distingue la scorta sotto soglia da quella esattamente al minimo', async () => {
+    inventory.getLowStockAlerts.mockResolvedValue([
+      { ingredientName: 'Burro', currentQuantity: 4, minThreshold: 5, unit: 'kg' },
+      { ingredientName: 'Latte', currentQuantity: 5, minThreshold: 5, unit: 'l' },
+    ]);
+    const lines = await lowStock.answer({}, ctx);
+    expect(lines[0]).toBe('Sotto la scorta minima (1)');
+    expect(lines[1]).toContain('Burro');
+    expect(lines[2]).toBe('Alla scorta minima (1) · Latte.');
+  });
   it('mantiene separate quantità scadute, non scadute e senza data', async () => {
     inventory.getIngredientAnswer.mockResolvedValue({ ...vaniglia(4.75), batches: {
       expired: [{ quantityRemaining: 2000, unit: 'g', expiryDate: '2026-12-01' }],
@@ -77,6 +99,6 @@ describe('inventory.count — saldo visto per intero, testo al millesimo', () =>
 describe('inventory.stock — risposta al millesimo', () => {
   it('saldo 1,0004 kg e 0,0004 kg in arrivo: «1 kg», e nessun «in arrivo 0 kg»', async () => {
     inventory.getIngredientAnswer.mockResolvedValue(vaniglia(1.0004, { quantity: 0.0004, orderCount: 1 }));
-    expect(await stock.answer({ ingredientProductIds: [ID] }, ctx)).toEqual(['Vaniglia: 1 kg in magazzino.']);
+    expect(await stock.answer({ ingredientProductIds: [ID] }, ctx)).toEqual(['Vaniglia: 1 kg in magazzino.', 'Fonte · registro di magazzino, letto alle 09:00.']);
   });
 });

@@ -7,6 +7,7 @@ import * as inventory from '@/modules/inventory/service';
 import type { ExpiringBatch } from '@/modules/inventory/types';
 import { unitConversionFactor } from '@/modules/goods-receipts/units';
 import { formatQuantityFull } from '@/lib/units';
+import { romeTime } from '@/lib/source-status';
 import { fold, formatDate, formatQty } from '../language';
 import { channelLabel, WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
 
@@ -19,15 +20,32 @@ const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
 // Per intero va solo il saldo visto del conteggio, che `record_inventory_count` confronta senza tolleranza.
 const seen = (n: number) => Math.round(n * 1000) / 1000;
 
-export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boolean; relatedExpired?: boolean; weightUnit?: 'kg' | 'g' }> = {
+export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boolean; relatedExpired?: boolean; weightUnit?: 'kg' | 'g'; asOf?: string }> = {
   id: 'inventory.stock', kind: 'read', domain: 'magazzino', roles: READERS,
   effects: 'Nessuno: legge la giacenza dal registro dei movimenti, con lotti e merce attesa.',
-  service: 'inventory.getIngredientAnswer',
+  service: 'inventory.getIngredientAnswer / inventory.stockThrough',
   schema: z.object({
     ingredientProductIds: z.array(uuid).min(1).max(8), breakdown: z.boolean().optional(),
     relatedExpired: z.boolean().optional(), weightUnit: z.enum(['kg', 'g']).optional(),
+    asOf: z.string().date().optional(),
   }).strict(),
-  async answer({ ingredientProductIds, breakdown, relatedExpired, weightUnit }, ctx) {
+  async answer({ ingredientProductIds, breakdown, relatedExpired, weightUnit, asOf }, ctx) {
+    const source = 'Fonte · registro di magazzino, letto alle ' + romeTime(ctx.now.toISOString()) + '.';
+    if (asOf) {
+      if (asOf >= ctx.today) return ['La giornata richiesta non si è ancora conclusa.'];
+      const balances = await inventory.stockThrough(ingredientProductIds, asOf);
+      return [
+        'Saldo alla fine del ' + asOf.split('-').reverse().join('/') + ' (ora italiana)',
+        ...ingredientProductIds.map(id => {
+          const item = ctx.catalog.ingredients.find(i => i.id === id);
+          const balance = balances.get(id);
+          const result = balance ? formatQuantityFull(balance.quantity) + ' ' + balance.unit
+            : 'i movimenti registrati non bastano per ricostruire il saldo';
+          return (item?.name ?? 'Ingrediente') + ' · ' + result + '.';
+        }),
+        source,
+      ];
+    }
     const lines: string[] = [];
     for (const id of ingredientProductIds) {
       const answer = await inventory.getIngredientAnswer(id);
@@ -82,7 +100,7 @@ export const stock: ReadAction<{ ingredientProductIds: string[]; breakdown?: boo
         }
       }
     }
-    return lines;
+    return [...lines, source];
   },
 };
 
@@ -92,12 +110,15 @@ export const lowStock: ReadAction<Record<string, never>> = {
   service: 'inventory.getLowStockAlerts',
   schema: z.object({}).strict(),
   async answer() {
-    const alerts = await inventory.getLowStockAlerts();
-    if (alerts.length === 0) return ['Nessun ingrediente sotto la scorta minima.'];
+    const all = await inventory.getLowStockAlerts();
+    const alerts = all.filter(a => a.currentQuantity < a.minThreshold);
+    const atMin = all.filter(a => a.currentQuantity === a.minThreshold);
     return [
-      `Sotto la scorta minima (${alerts.length}):`,
+      alerts.length ? `Sotto la scorta minima (${alerts.length})` : 'Nessun ingrediente sotto la scorta minima.',
       ...alerts.slice(0, 15).map((a) => `• ${a.ingredientName}: ${qty(a.currentQuantity, a.unit)} (minimo ${qty(a.minThreshold, a.unit)})${a.supplierName ? ` · ${a.supplierName}` : ''}`),
       ...(alerts.length > 15 ? [`…e altri ${alerts.length - 15}: l'elenco completo è nel sito, in Magazzino.`] : []),
+      ...(atMin.length ? ['Alla scorta minima (' + atMin.length + ') · ' + atMin.slice(0, 5).map(a => a.ingredientName).join(', ')
+        + (atMin.length > 5 ? '…' : '.')] : []),
     ];
   },
 };
@@ -112,15 +133,18 @@ export const expiring: ReadAction<{ onlyExpired?: boolean }> = {
   schema: z.object({ onlyExpired: z.boolean().optional() }).strict(),
   async answer({ onlyExpired }, ctx) {
     const batches = await inventory.getExpiringBatches(onlyExpired ? 0 : 7);
+    const active = new Set(ctx.catalog.ingredients.map(i => i.id));
+    const batch = (b: ExpiringBatch) => batchLine(b) + (active.has(b.ingredientProductId) ? '' : ' · fuori dal catalogo attivo');
     // Un lotto già scaduto non è «in scadenza»: va buttato o controllato, e si dice per primo.
     const expired = batches.filter((b) => b.expiryDate < ctx.today);
     if (onlyExpired && !expired.length) return ['Nessun lotto già scaduto con quantità residua.'];
     if (!batches.length) return ['Nessun lotto in scadenza nei prossimi 7 giorni.'];
     const soon = onlyExpired ? [] : batches.filter((b) => b.expiryDate >= ctx.today);
     return [
-      ...(expired.length > 0 ? [`⚠️ Già scaduti (${expired.length}):`, ...expired.slice(0, 10).map((b) => `${batchLine(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(expired.length > 0 ? [`⚠️ Già scaduti (${expired.length}):`, ...expired.slice(0, 10).map((b) => `${batch(b)} · scaduto ${formatDate(b.expiryDate, ctx.today)}`)] : []),
       ...(expired.length > 10 ? ['Gli altri lotti scaduti sono nel sito, in Magazzino › Lotti.'] : []),
-      ...(soon.length > 0 ? ['Scadono entro 7 giorni:', ...soon.slice(0, 10).map((b) => `${batchLine(b)} · ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(soon.length > 0 ? ['Scadono entro 7 giorni:', ...soon.slice(0, 10).map((b) => `${batch(b)} · ${formatDate(b.expiryDate, ctx.today)}`)] : []),
+      ...(soon.length > 10 ? ['Gli altri lotti in scadenza sono in Magazzino › Lotti.'] : []),
     ];
   },
 };

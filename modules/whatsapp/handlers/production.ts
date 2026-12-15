@@ -13,7 +13,7 @@ import { getIngredientRequirements } from '@/modules/reporting/service';
 import type { ProductionPlan, ProductionPlanItem } from '@/modules/production/types';
 import { doseOutputText, pieceName, wholeBatches } from '@/modules/production/simulation';
 import { pickupCoverage, simulationPickupLines } from '@/modules/production/pickup-coverage';
-import { amountText, formatDate, formatQty } from '../language';
+import { amountText, fold, formatDate, formatQty, sameWord } from '../language';
 import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import { WRITERS, READERS, blocked, type ReadAction, type WriteAction } from '../contract';
@@ -71,7 +71,12 @@ export const planView: ReadAction<{ date: string }> = {
     ];
     return [
       `Piano di ${formatDate(date, ctx.today)} (${PLAN_STATE[plan.status] ?? plan.status}):`,
-      ...plan.items.map((i) => `• ${i.recipeName} · ${output(i)}`),
+      ...plan.items.map(i => {
+        const remaining = Math.max(0, doseSum(i.batchCount - i.postedBatchCount));
+        const open = plan.status === 'draft' || plan.status === 'in_progress';
+        return `• ${i.recipeName} · ${output(i)} · dosi registrate ${formatQuantityFull(i.postedBatchCount)}`
+          + (open ? ` · da registrare ${formatQuantityFull(remaining)}` : '');
+      }),
     ];
   },
 };
@@ -138,7 +143,8 @@ const planItem = z.object({
 const planSetItem = planItem.extend({
   planChange: z.union([z.literal('add'), z.object({ from: doseCount }).strict()]).optional(),
 });
-type PlanSetPayload = { planDate: string; items: z.infer<typeof planSetItem>[]; stockCount?: number };
+const copyPlan = z.object({ source: isoDate, exclude: z.string().trim().min(1).max(120) }).strict();
+type PlanSetPayload = { planDate: string; items: z.infer<typeof planSetItem>[]; stockCount?: number; copy?: z.infer<typeof copyPlan> };
 export { suggestStockPlan } from '@/modules/production/service';
 interface PlanSetResolved {
   mode: 'create' | 'update';
@@ -173,9 +179,30 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
   id: 'production.plan_set', kind: 'write', domain: 'produzione', roles: WRITERS,
   effects: 'Crea il piano del giorno (bozza) oppure aggiorna le righe nominate di una bozza esistente. Nessun movimento di magazzino.',
   service: 'production.createPlan (requestKey) / production.updatePlan',
-  schema: z.object({ planDate: isoDate, items: z.array(planSetItem).min(1).max(40), stockCount: z.number().int().min(1).max(40).optional() }).strict(),
-  async preview({ planDate, items, stockCount }, ctx) {
+  schema: z.union([
+    z.object({ planDate: isoDate, items: z.array(planSetItem).min(1).max(40), stockCount: z.number().int().min(1).max(40).optional() }).strict(),
+    z.object({ planDate: isoDate, items: z.array(planSetItem).max(0), copy: copyPlan }).strict(),
+  ]),
+  async preview({ planDate, items, stockCount, copy }, ctx) {
     if (planDate < ctx.today) return blocked('Non pianifico una data passata. Se è già prodotto, scrivimi «ho sfornato …».');
+    const copying: string[] = [];
+    if (copy) {
+      if (copy.source !== ctx.today || planDate <= ctx.today) return blocked('Il giorno di partenza è cambiato. Quale piano vuoi copiare?');
+      const source = await planForDate(copy.source);
+      if (!source || source.status === 'cancelled') return blocked('Non trovo un piano valido da copiare per oggi.');
+      const omit = source.items.filter(i => sameWord(fold(i.recipeName), fold(copy.exclude))
+        || sameWord(fold(i.recipeName).split(' ')[0], fold(copy.exclude)));
+      if (!omit.length) return blocked('Non trovo «' + copy.exclude + '» nel piano di oggi. Quali righe vuoi escludere?');
+      items = source.items.filter(i => !omit.includes(i)).map(i => ({
+        recipeId: i.recipeId, recipeName: i.recipeName, batchCount: i.batchCount,
+        requestedPieces: null, piecesPerBatch: i.piecesPerBatch ?? null, line: i.recipeName + ' · ' + output(i),
+      }));
+      if (!items.length) return blocked('Tolte le righe indicate il piano è vuoto. Che cosa vuoi preparare?');
+      if (items.length > 40 || items.some(i => !ctx.catalog.recipes.some(r => r.id === i.recipeId))) {
+        return blocked('Controlla le righe del piano di oggi nel ricettario prima di copiarlo.');
+      }
+      copying.push('Copio le dosi previste oggi. Escludo ' + omit.map(i => i.recipeName).join(', ') + '.');
+    }
     // Stessa ricetta nominata due volte: una riga sola, con i PEZZI sommati prima di arrotondare alle dosi
     // (10 + 10 brioche da 20 per dose = 1 dose, non 2) e le dosi dette esplicitamente che restano.
     // Anche al tap (dal sito o dalla chat) si ricontrollano le stesse righe,
@@ -188,6 +215,7 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
       return blocked('Le ricette sono cambiate. Chiedimi di preparare un nuovo piano dalle scorte.');
     }
     const existing = stock ? stock.plan : await planForDate(planDate);
+    if (copy && existing) return blocked('Per ' + formatDate(planDate, ctx.today) + ' esiste già un piano. Quali righe vuoi aggiornare?');
     const stockLines = stockCount ? [
       ...(items.length < stockCount ? [`Ti propongo ${items.length} ${items.length === 1 ? 'prodotto' : 'prodotti'} su ${stockCount} richiesti.`] : []),
       'Le scorte bastano per tutte queste dosi insieme. Salvi la bozza senza scaricare ingredienti.',
@@ -237,9 +265,9 @@ export const planSet: WriteAction<PlanSetPayload, PlanSetResolved> = {
       const { short, hasBases, shortageLines } = stock ? { short: [], hasBases: false, shortageLines: stockLines } : await shortOf(rows, planDate);
       return {
         kind: 'ready', title: `Piano di ${day}`, confirmLabel: 'Crea piano',
-        lines: [...[...wanted.values()].map((w) => `• ${w.line}`), ...shortageLines],
+        lines: [...copying, ...[...wanted.values()].map((w) => `• ${w.line}`), ...shortageLines],
         resolved: { mode: 'create', planId: null, planDate, items: rows, short, hasBases },
-        state: { plan: null, ...stockState },
+        state: { plan: null, ...stockState, ...(copy ? { copying, items } : {}) },
       };
     }
     if (existing.status !== 'draft') {

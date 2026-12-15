@@ -79,6 +79,23 @@ export interface MovementFilter {
   to?: string;
 }
 
+/** Giorno incluso fino alla mezzanotte locale successiva, anche al cambio d'ora. */
+export async function listDeltasThrough(orgId: string, ingredientIds: string[], day: string) {
+  const supabase = await createClient();
+  const end = romeDayStartIso(nextIsoDay(day));
+  const { data, error } = await readAllPages((from, to) => supabase
+    .from('inventory_movements')
+    .select('ingredient_product_id,quantity_delta,unit')
+    .eq('organization_id', orgId)
+    .in('ingredient_product_id', ingredientIds)
+    .lt('created_at', end)
+    .order('created_at')
+    .order('id')
+    .range(from, to));
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
 export async function listMovements(
   orgId: string,
   filter: MovementFilter = {},

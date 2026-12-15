@@ -35,10 +35,12 @@ export const remaining: ReadAction<{ recipeIds?: string[] }> = {
     const { stock, availability } = await readCounterSnapshot(ctx.today);
     if (!stock) return ['Non riesco a leggere il banco. Non so quanti pezzi sono liberi.'];
     const rows = availability.products.filter(p => !recipeIds || recipeIds.includes(p.recipeId));
+    const requested = recipeIds?.length === 1 ? ctx.catalog.recipes.find(r => r.id === recipeIds[0])?.name : null;
     const unlinked = unlinkedNote(availability.unlinked);
     const movements = new Map(stock.map(row => [row.sellableProductId, row]));
     return [
-      rows.length ? 'Banco di oggi' : 'Oggi non risultano pezzi a banco per i prodotti richiesti.',
+      rows.length ? 'Banco di oggi' : requested ? requested + ' · Oggi non risultano pezzi a banco per questo prodotto.'
+        : 'Oggi non risultano pezzi a banco per i prodotti richiesti.',
       ...rows.slice(0, 20).flatMap(p => {
         const m = movements.get(p.recipeId);
         const facts = `• ${p.name} · a banco ${formatQty(p.onHand)} · per i ritiri ${p.reserved === null ? '?' : formatQty(p.reserved)} · liberi ora ${freeLabel(p)}`;

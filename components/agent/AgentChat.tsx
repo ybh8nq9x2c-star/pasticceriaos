@@ -219,7 +219,7 @@ export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false,
   /** La persona di cui il pannello sta mostrando la conversazione (chiave data dal server). */
   const shown = useRef<string | null>(null);
   const verified = useRef(new Set<string>());
-  const restored = useRef<string | null>(null);
+  const [restoredViewer, setRestoredViewer] = useState<string | null>(null);
 
   const stopVoice = useCallback((send: boolean, why: string | null = null) => {
     sendVoice.current = send;
@@ -234,7 +234,7 @@ export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false,
     setOutbox([]);
     setDraft('');
     verified.current.clear();
-    restored.current = null;
+    setRestoredViewer(null);
     setNotice(IDENTITY_NOTICE);
   }, [stopVoice]);
 
@@ -250,14 +250,16 @@ export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false,
 
   const ctx = useMemo<WebAgentContext | null>(() => (context && day ? { ...context, day } : null), [context, day]);
 
+  const latestLoad = useRef(0);
   const reload = useCallback(async (started?: Promise<WebResult> | null) => {
+    const load = ++latestLoad.current;
     try {
       const result = await (started ?? openAgentThreadAction(replyTo));
-      if (!alive.current) return;
+      if (!alive.current || load !== latestLoad.current) return;
       if (result.ok) show(result.thread);
       else if (result.reason === 'error') setLoadError(result.message);
     } catch {
-      if (alive.current) setLoadError('Connessione assente: la conversazione è salvata, riprova tra poco.');
+      if (alive.current && load === latestLoad.current) setLoadError('Connessione assente: la conversazione è salvata, riprova tra poco.');
     }
   }, [show, replyTo]);
 
@@ -310,26 +312,33 @@ export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false,
   // quando la conversazione dice di chi è, e solo allora si riscrivono.
   const viewer = thread?.viewer ?? null;
   useEffect(() => {
-    if (!viewer || restored.current === viewer) return;
-    restored.current = viewer;
+    if (!viewer) return;
+    // Una lettura degli allegati può concludersi dopo un cambio di account.
+    // La coda vuota del primo render non deve sovrascrivere quella del dispositivo.
+    let cancelled = false;
     if (discardedOnClose) {
       if (discardedOnClose.viewer === viewer) setNotice(VOICE_CLOSED);
       discardedOnClose = null;
     }
     const kept = loadOutbox(viewer);
-    if (kept.length === 0) return;
+    if (kept.length === 0) { setRestoredViewer(viewer); return; }
     void (async () => {
       // Un file tenuto nel dispositivo torna con il suo contenuto; se il browser non l'ha conservato, lo si dice.
       const withFiles = await Promise.all(kept.map(async (k) => (k.kind === 'file' ? { ...k, file: (await keptFile(viewer, k.clientId)) ?? undefined } : k)));
-      if (alive.current && shown.current === viewer) setOutbox((all) => [...withFiles.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+      if (cancelled || !alive.current || shown.current !== viewer) return;
+      setOutbox((all) => [...withFiles.filter((k) => !all.some((i) => i.clientId === k.clientId)), ...all]);
+      setRestoredViewer(viewer);
     })();
+    return () => { cancelled = true; };
   }, [viewer]);
   // Un invio arrivato al server non ha più bisogno della copia locale del file.
   useEffect(() => {
     if (!viewer) return;
     for (const m of thread?.messages ?? []) if (m.clientId && m.attachment) void dropFile(viewer, m.clientId);
   }, [viewer, thread]);
-  useEffect(() => { if (viewer && restored.current === viewer) saveOutbox(viewer, waiting); }, [viewer, waiting]);
+  useEffect(() => {
+    if (viewer && restoredViewer === viewer && shown.current === viewer) saveOutbox(viewer, waiting);
+  }, [viewer, restoredViewer, waiting]);
 
   useEffect(() => { endRef.current?.scrollIntoView({ block: 'end' }); }, [thread?.messages.length, waiting.length, question]);
 
@@ -354,10 +363,12 @@ export function AgentChat({ context, replyTo, shortcuts = [], autoFocus = false,
       } else {
         result = await sendAgentMessageAction({ kind: 'text', clientId: item.clientId, text: item.text, replyTo: item.replyTo, context: item.replyTo ? null : ctx, viewer });
       }
-      if (!alive.current) return;
+      // Se un rientro sulla scheda ha già caricato la nuova persona, una risposta
+      // partita con la vecchia sessione non può più sostituire la conversazione.
+      if (!alive.current || shown.current !== viewer) return;
       if (result.ok) {
         setPolls(0);
-        // Risposta per un'altra persona (accesso cambiato a richiesta già partita): `show` dimentica tutto, anche questo invio.
+        // Se il server segnala un cambio, show dimentica la conversazione precedente.
         const same = shown.current === null || shown.current === result.thread.viewer;
         show(result.thread);
         if (same && target && item.replyTo?.id === target.id && item.replyTo.revision === target.revision && !result.thread.question) {

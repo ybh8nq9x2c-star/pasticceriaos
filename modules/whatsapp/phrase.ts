@@ -19,7 +19,7 @@
 import { createHash } from 'node:crypto';
 import { z } from 'zod';
 import { callClaude, type ClaudeDeps, type ClaudeUsage } from './claude';
-import { PROTECTED_WORDS, findClocks, findQuantities, fold, numberWord, tokenize, unitOf } from './language';
+import { PROTECTED_WORDS, findClocks, findQuantities, fold, negativeAmount, numberWord, tokenize, unitOf } from './language';
 import { commercialTurn } from './commercial';
 import { isYieldWrite } from './recipe-yield';
 import { interpret, preserveOriginal, type InterpretContext, type Outcome } from './interpret';
@@ -151,9 +151,13 @@ const FORM_WORDS: ReadonlySet<string> = new Set([
 // significato che avranno quando la frase verrà riletta dall’interprete.
 function measuredValues(text: string): string {
   const tokens = tokenize(text);
-  const amounts = findQuantities(tokens, new Set()).filter(q => q.unit)
+  const quantities = findQuantities(tokens, new Set());
+  const amounts = quantities.filter(q => q.unit)
     .map(q => [q.amount, q.unit!.kind, q.unit!.unit ?? q.unit!.label].join('/')).sort();
-  return JSON.stringify([findClocks(tokens).map(c => c.time), amounts]);
+  // Con più quantità un cambio di posizione può scambiare l'atteso con il ricevuto o le due quote.
+  const delivery = /\b(?:arrivat[oaie]|ricevut[oaie]|consegnat[oaie]|aspettav\w*|senza ordine)\b/iu.test(text);
+  const parts = delivery && quantities.length > 1 ? quantities.map(q => [q.amount, q.unit?.unit]) : [];
+  return JSON.stringify([negativeAmount(tokens), findClocks(tokens).map(c => c.time), amounts, parts]);
 }
 
 /** null = la frase riscritta si può rileggere; altrimenti la ragione dello scarto (mai mostrata in chat). */

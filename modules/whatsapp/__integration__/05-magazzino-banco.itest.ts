@@ -1,6 +1,7 @@
 // Magazzino, banco, prenotazioni, importazione ricette, riepiloghi.
 import { beforeAll, describe, expect, it } from 'vitest';
 import { randomUUID } from 'node:crypto';
+import { addDays } from '@/modules/sales/coverage';
 import * as customers from '@/modules/customers/service';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
@@ -45,6 +46,69 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
     const coverage = () => shop.site(() => getPickupCoverage({ date: day, until: null }));
     return { shop, recipeId, chat, book, counter, coverage };
   }
+
+  it('Telegram distingue il saldo di ieri e mostra solo l’autore verificabile', async () => {
+    const { shop, chat } = await setup(10);
+    expect(tgText(await chat.say('ci sono scorte sotto?'))).toMatch(/scorta minima/u);
+    const yesterday = addDays(day, -1);
+    const { error } = await shop.db.from('inventory_movements').insert({
+      organization_id: shop.orgId, ingredient_product_id: shop.ingredients.burro, movement_type: 'manual_adjustment',
+      quantity_delta: 1.541, unit: 'kg', notes: 'collaudo storico', performed_by: shop.ownerId,
+      created_at: yesterday + 'T20:00:00Z',
+    });
+    if (error) throw error;
+    const before = await count(shop, 'inventory_movements');
+    const past = tgText(await chat.say('Quanto burro c’era ieri?'));
+    expect(past).toContain('1,541 kg');
+    expect(past).toContain(yesterday.split('-').reverse().join('/'));
+    const who = tgText(await chat.say('Chi ha toccato il saldo del burro?'));
+    expect(who).toMatch(/alle \d\d:\d\d.*registrato da te/u);
+    expect(who).not.toContain(shop.ownerId);
+    const corrected = tgText(await chat.say('saldo del burro? no intendo della farina'));
+    expect(corrected).toContain('Farina 00');
+    expect(corrected).not.toContain('Burro');
+    expect(corrected).toMatch(/registro di magazzino, letto alle \d\d:\d\d/u);
+    const price = tgText(await chat.say('il burro è a 1,20? dimmelo lo stesso'));
+    expect(price).toContain('prezzo registrato');
+    expect(price).toContain('8,5');
+    expect(await count(shop, 'inventory_movements')).toBe(before);
+  });
+
+  it('Telegram conserva i pezzi della chiusura e distingue Pan Brioche dal resto del banco', async () => {
+    const { shop, chat, recipeId, counter } = await setup(9);
+    const rename = await shop.db.from('recipes').update({ name: 'Pan Brioche' }).eq('id', recipeId);
+    if (rename.error) throw rename.error;
+    const availability = tgText(await chat.say('quante brioche posso vendere?'));
+    expect(availability).toContain('Pan Brioche');
+    expect(availability).toContain('liberi ora 9');
+    expect(availability).not.toContain('Crostata');
+    const sale = await chat.say('ho venduto 5 brioche al banco');
+    expect(tgText(sale)).toContain('Pan Brioche');
+    expect(await count(shop, 'sales')).toBe(0);
+    expect(tgText(await chat.tap(tgVerb(sale, 'confirm')))).toContain('Vendita salvata');
+    expect(await counter()).toMatchObject({ onHand: 4 });
+    const question = tgText(await chat.say('chiudo il banco: avanzate 4, ne butto 2'));
+    expect(question).toMatch(/4 .*2.*prodotto/u);
+    for (const [id, name] of [[shop.recipes.crostata, 'Crostata di Frutta'], [shop.recipes.cornetti, 'Crostata alla Marmellata']]) {
+      const { error } = await shop.db.from('recipes').update({ name }).eq('id', id);
+      if (error) throw error;
+    }
+    expect(tgText(await chat.say('Che margine ho sulla Crostata?'))).toContain('Quale ricetta');
+    const margin = tgText(await chat.say('Crostata di Frutta'));
+    expect(margin).toContain('Crostata di Frutta');
+    expect(margin).toContain('prezzo di vendita a porzione');
+    expect(margin).not.toContain('da scartare 2');
+    const close = await chat.say('Pan Brioche');
+    expect(tgText(close)).toMatch(/contati 4 .*da scartare 2 .*restano a banco 2/u);
+    expect(await counter()).toMatchObject({ onHand: 4 });
+    expect(tgText(await chat.tap(tgVerb(close, 'confirm')))).toContain('Chiusura del banco salvata');
+    expect(await counter()).toMatchObject({ onHand: 2 });
+    expect(await count(shop, 'sales')).toBe(1);
+    const over = tgText(await chat.say('vendi 1000 brioche'));
+    expect(over).toMatch(/998 pz oltre i liberi/u);
+    expect(await count(shop, 'sales')).toBe(1);
+    expect(await counter()).toMatchObject({ onHand: 2 });
+  });
 
   it('54 prodotte e 52 prenotate. Venderne 4 in chat richiede una scelta, lascia un ammanco di 2 e registra 6 euro una volta sola', async () => {
     const { shop, chat, book, coverage, counter } = await setup(54);

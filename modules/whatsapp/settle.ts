@@ -41,6 +41,7 @@ async function closePreviousMenu(proposal: repo.ProposalRow, resolved: unknown) 
 }
 
 export interface StoredPayload {
+  interpretationVersion?: number;
   draft: Draft | null; frame: Frame | null; notes: string[]; title?: string; lines?: string[]; confirmLabel?: string;
   /** Simulazione del piano (production.plan_check): pulsanti, calcolo e domanda di «Modifica quantità». */
   sim?: SimulationView;
@@ -88,7 +89,20 @@ const isIdempotent = (actionId: string) => {
   return action?.kind === 'write' && action.idempotent === true;
 };
 
+// Il vecchio testo può aver perso segno, unità o identità. La stessa anteprima
+// ricalcolata sul payload già sbagliato non lo renderebbe sicuro.
+export function legacyInterpretation(p: repo.ProposalRow): boolean {
+  const data = p.payload as { origin_event_id?: string; interpretationVersion?: number };
+  return p.status === 'open' && !!data?.origin_event_id && data.interpretationVersion !== 2 &&
+    /^(?:inventory\.(?:count|waste)|receipts\.|documents\.|production\.(?:quick_produce|output_actual|plan_set)|bookings\.create|counter\.)/u.test(p.action_id);
+}
+export const REENTER = 'Questa proposta precede l’aggiornamento dei controlli. Riscrivi la richiesta per verificare prodotto e quantità.';
+
 export async function settleProposal(proposal: repo.ProposalRow, role: string, contextFor: ContextFor): Promise<Settled> {
+  if (legacyInterpretation(proposal)) {
+    const retired = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, { status: 'superseded' });
+    return retired ? { outcome: 'refused', message: REENTER } : { outcome: 'taken', current: await repo.getProposal(proposal.id) };
+  }
   // Presa in carico atomica: un secondo tap, una riconsegna o l'altra superficie non passano di qui.
   const claimed = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision, notExpired: true }, { status: 'applying' });
   if (!claimed) return { outcome: 'taken', current: await repo.getProposal(proposal.id) };

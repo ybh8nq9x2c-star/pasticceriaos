@@ -12,7 +12,7 @@ import * as production from '@/modules/production/service';
 import { coverageAnswer, type PickupCoverage } from '@/modules/production/pickup-coverage';
 import { pathToStatus } from '@/modules/customers/status-path';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
-import { fold, formatDate, formatQty } from '../language';
+import { fold, formatDate, formatQty, nearWord, sameWord } from '../language';
 import { siteLink } from '../site-link';
 import { WRITERS, READERS, blocked, type ActionContext, type ReadAction, type ReadAnswer, type WriteAction } from '../contract';
 import type { Catalog } from '../frames';
@@ -156,18 +156,31 @@ const STATUS_VERB: Record<string, { label: string; done: string }> = {
   delivered: { label: 'Segna ritirata', done: 'segnata come ritirata' },
   cancelled: { label: 'Annulla prenotaz.', done: 'annullata' },
 };
-type StatusPayload = { customerName: string; status: 'confirmed' | 'ready' | 'delivered' | 'cancelled'; orderId?: string };
+const statusInput = z.object({
+  customerName: z.string().trim().min(1).max(200), status: z.enum(['confirmed', 'ready', 'delivered', 'cancelled']),
+  orderId: uuid.optional(), product: z.string().trim().min(1).max(200).optional(), missedPickup: z.literal(true).optional(),
+}).strict();
+type StatusPayload = z.infer<typeof statusInput>;
+const missed = 'Non c’è uno stato «non ritirata». Posso proporti di annullare la prenotazione.';
+
+/** Un nome lungo può contenere una lettera in più e un refuso (brioscje).
+ * La ricerca resta limitata ai prodotti di quella prenotazione già identificata. */
+function matchesPickupWord(said: string, word: string) {
+  if (sameWord(said, word) || nearWord(said, word)) return true;
+  return word.length >= 7 && said.length === word.length + 1 && said.startsWith(word.slice(0, 3))
+    && [...said].some((_, i) => i >= 3 && nearWord(said.slice(0, i) + said.slice(i + 1), word));
+}
 
 export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status']; sale?: 'manual' | 'pos' }> = {
   id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
   effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale. Da «Confermato» in poi segna anche i passi in mezzo (in produzione, pronta), uno dopo l\'altro; da «Da confermare» non salta la conferma.',
   service: 'customers.changeCustomerOrderStatus',
-  schema: z.object({ customerName: z.string().trim().min(1).max(200), status: z.enum(['confirmed', 'ready', 'delivered', 'cancelled']), orderId: uuid.optional() }).strict(),
+  schema: statusInput,
   async preview(payload, ctx) {
     const wanted = fold(payload.customerName);
     const pool = (await customers.listCustomerOrders(false)).filter((o) =>
       payload.orderId ? o.id === payload.orderId : fold(o.customerName) === wanted || fold(o.customerName).split(' ').includes(wanted));
-    if (pool.length === 0) return blocked(`Non trovo una prenotazione aperta a nome «${payload.customerName}».`);
+    if (pool.length === 0) return blocked((payload.missedPickup ? missed + ' ' : '') + `Non trovo una prenotazione aperta a nome «${payload.customerName}».`);
     if (pool.length > 1) {
       return {
         kind: 'choose', question: `A nome «${payload.customerName}» ci sono ${pool.length} prenotazioni aperte. Quale?`,
@@ -175,6 +188,15 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
       };
     }
     const order = await customers.getCustomerOrder(pool[0].id);
+    if (payload.product) {
+      const said = fold(payload.product).split(' ');
+      const matches = order.items.filter(item => [item.description, item.recipeName].some(name => {
+        const parts = fold(name ?? '').split(' ');
+        return said.every(w => parts.some(part => matchesPickupWord(w, part)));
+      }));
+      if (!matches.length) return blocked('Non trovo «' + payload.product + '» nella prenotazione di ' + order.customerName + '. Verifica il prodotto prima di segnare il ritiro.');
+      if (matches.length < order.items.length) return blocked('La prenotazione di ' + order.customerName + ' contiene anche altri prodotti. Il ritiro parziale non si può registrare. Ha ritirato tutto?');
+    }
     if (order.status === payload.status) return { kind: 'done', message: `La prenotazione di ${order.customerName} risulta già ${STATUS_VERB[payload.status].done}.` };
     // Le transizioni sono quelle del gestionale: un passo non ammesso si spiega, non si forza.
     // R5: un fatto già avvenuto porta con sé i passi in mezzo («ha ritirato» una prenotazione confermata:
@@ -190,6 +212,7 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     return {
       kind: 'ready', title: `Prenotazione di ${order.customerName}`, confirmLabel: STATUS_VERB[payload.status].label,
       lines: [
+        ...(payload.missedPickup ? [missed] : []),
         `Ritiro ${formatDate(order.pickupDate, ctx.today)}: ${order.items.map((i) => `${formatQty(i.quantity)} ${i.description}`).join(', ')}`,
         `Stato: da «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}» a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».`,
         ...(between.length > 0 ? [`Segno anche ${between.length === 1 ? 'il passo' : 'i passi'} in mezzo (${between.map((s) => `«${CUSTOMER_ORDER_STATUS_LABELS[s]}»`).join(', ')}): non devi farlo tu.`] : []),
@@ -198,7 +221,8 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
         ...(sale && account?.due ? ['Segno il ritiro. L’eventuale saldo va registrato separatamente.'] : []),
       ],
       resolved: { orderId: order.id, customerName: order.customerName, status: payload.status, sale },
-      state: { status: order.status, paid: account?.paid, due: account?.due },
+      state: { status: order.status, paid: account?.paid, due: account?.due, pickupDate: order.pickupDate, pickupTime: order.pickupTime,
+        items: order.items.map(i => [i.id, i.description, i.recipeId, i.quantity]) },
     };
   },
   async apply({ orderId, customerName, status, sale }) {
@@ -241,7 +265,9 @@ export const coverageRead: ReadAction<CoveragePayload> = {
     const coverage = await production.getPickupCoverage({ date, until: last, ...(recipeIds ? { recipeIds } : {}) });
     const answer = coverageAnswer(coverage, (iso) => formatDate(iso, ctx.today));
     const link = ritiriLink(coverage);
-    const lines = [`${answer.headline}.`, ...answer.lines, ...(link && coverage.verdict !== 'none' ? [`Gli stessi ritiri nell'app: ${link}`] : [])];
+    const quantities = coverage.products.filter(p => p.window.booked > 0).map(p => p.recipeName + ' · pezzi pianificati ' + (p.planned === null ? 'non calcolabili' : formatQty(p.planned))
+      + ' · prodotti ' + formatQty(p.produced) + ' · destinati ai ritiri ' + formatQty(p.destined));
+    const lines = [`${answer.headline}.`, ...quantities, ...answer.lines, ...(link && coverage.verdict !== 'none' ? [`Gli stessi ritiri nell'app: ${link}`] : [])];
     const offers: ReadAnswer['offers'] = [];
     // Prima l'associazione che manca (solo quella): le altre righe restano calcolate.
     const first = coverage.unlinked[0];
@@ -262,8 +288,10 @@ export const coverageRead: ReadAction<CoveragePayload> = {
   },
 };
 
-type AssignPayload = { orderId: string; itemId: string; recipeId: string; until: string | null };
-type AssignResolved = AssignPayload & { recipeName: string; description: string; customerName: string };
+const assignById = z.object({ orderId: uuid, itemId: uuid, recipeId: uuid, until }).strict();
+const assignInput = z.union([assignById, z.object({ description: z.string().trim().min(1).max(200), recipeId: uuid, until }).strict()]);
+type AssignPayload = z.infer<typeof assignInput>;
+type AssignResolved = z.infer<typeof assignById> & { recipeName: string; description: string; customerName: string };
 
 export const assignRecipe: WriteAction<AssignPayload, AssignResolved> = {
   id: 'bookings.assign_recipe', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
@@ -271,8 +299,20 @@ export const assignRecipe: WriteAction<AssignPayload, AssignResolved> = {
   idempotent: true,
   effects: 'Collega a una ricetta della pasticceria UNA voce di prenotazione scritta a mano e ancora senza ricetta: da lì conta nei ritiri e nel piano. Quantità, cliente, orario e stato non cambiano.',
   service: 'customers.assignItemRecipe',
-  schema: z.object({ orderId: uuid, itemId: uuid, recipeId: uuid, until }).strict(),
-  async preview(payload, ctx) {
+  schema: assignInput,
+  async preview(input, ctx) {
+    let payload: z.infer<typeof assignById>;
+    if ('description' in input) {
+      const orders = await customers.openOrdersByItem(input.description);
+      const matches = orders.flatMap(order => order.items
+        .filter(i => fold(i.description) === fold(input.description))
+        .map(i => ({ label: (order.customerName + ' ' + order.pickupDate.slice(5)).slice(0, 20),
+          payload: { orderId: order.id, itemId: i.id, recipeId: input.recipeId, until: input.until } })));
+      if (!matches.length) return blocked('Non trovo «' + input.description + '» nelle prenotazioni aperte. Verifica la descrizione della voce.');
+      if (matches.length > 3) return blocked('Più prenotazioni contengono «' + input.description + '». Apri la prenotazione interessata nell’app.');
+      if (matches.length > 1) return { kind: 'choose', question: 'A quale prenotazione appartiene «' + input.description + '»?', options: matches };
+      payload = matches[0].payload;
+    } else payload = input;
     const order = await customers.getCustomerOrder(payload.orderId);
     const item = order.items.find((i) => i.id === payload.itemId);
     if (!item) return blocked('Questa voce non c\'è più nella prenotazione: riscrivimi la domanda sui ritiri.');

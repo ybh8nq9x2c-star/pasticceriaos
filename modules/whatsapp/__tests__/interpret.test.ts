@@ -8,6 +8,12 @@ const writes = (out: Outcome[]) => out.filter((o): o is Extract<Outcome, { type:
 const kinds = (out: Outcome[]) => out.map((o) => (o.type === 'ignored' ? `ignored:${o.reason}` : o.type === 'forbidden' ? `forbidden:${o.rule}` : o.type));
 
 describe('consultazioni', () => {
+  it('legge solo le occupazioni del giorno richiesto', () => {
+    expect(run('Domani il forno quando è libero?')).toEqual([
+      { type: 'read', draft: { actionId: 'production.oven_availability', payload: { date: '2026-12-03' } } },
+    ]);
+  });
+
   it.each(['a che punto siamo?', 'stato del turno', 'passaggio di consegne', 'riepilogo del turno'])('«%s» legge il turno', text => {
     expect(run(text)[0]).toMatchObject({ type: 'read', draft: { actionId: 'summary.today' } });
   });
