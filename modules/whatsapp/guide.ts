@@ -94,8 +94,8 @@ export const GUIDE: GuideEntry[] = [
   {
     id: 'site.recipe_edit', kind: 'site', when: 'early',
     test: new RegExp(String.raw`\b${EDIT}\b.*\b(?:ricett[ae]|dos[ei] (?:di|del|dello|della|dei|degli|delle)|porzioni (?:di|del|dello|della|dei|degli|delle)|ingredienti (?:di|del|dello|della|dei|degli|delle|dell)|procedimento|prezzo di vendita)\b|\b(?:crea\w*|nuova) (?:una |la )?(?:nuova )?ricetta\b`, 'u'),
-    reply: 'Le ricette si creano e si modificano dal sito: Ricette e anagrafiche → apri la ricetta (dosi, porzioni, prezzo di vendita, stato). Da qui posso mostrartela («cosa c\'è nella crostata?») oppure importarne una nuova se mi mandi il file o la foto.',
-    examples: ['modifica la ricetta della crostata', 'cambia la dose di burro nella crostata', 'crea una ricetta nuova', 'elimina la ricetta dei cornetti'],
+    reply: 'Per modificare una ricetta esistente, aprila sul sito in Ricette e anagrafiche. Per crearne una nuova scrivi «Inserisci ricetta». Puoi dettarmi gli ingredienti o mandarmi una foto.',
+    examples: ['modifica la ricetta della crostata', 'cambia la dose di burro nella crostata', 'elimina la ricetta dei cornetti'],
   },
   {
     id: 'site.ingredient_edit', kind: 'site', when: 'early',

@@ -41,7 +41,7 @@ import { ANALYTICS_OWNER, ANALYTICS_READ_ONLY } from './guide';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
 import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
-import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, readRecipes, type TranscriptIssue } from './reading';
+import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { buttonId, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import * as repo from './repository';
@@ -62,9 +62,11 @@ import { isPhraseActive, isTextAiActive, photoGoesToClaude, transcribePhoto, typ
 import { decide, deepReasons, describeTopic, isHypotheticalPlan, storedUnderstanding, understand, type TextContext } from './understand';
 import { MAX_PHRASE_CHARS, keepsQuestion, looksLikeQuestion, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
 import { PLAN_ORDER } from './handlers/plan-orders';
+import { clarificationOnly, documentAnswer, documentPage, isPackage, packageAnswer, rowLabel, type Line as DocumentDraftLine } from './document-format';
 import { channelReply, documentInstruction, invoicePriceRequest, newTopic, reminderLabel } from './conversation';
 import { operationalAnswer, operationalRequest } from './operational-reads';
 import { workshopIntent } from './workshop';
+import { recipeInput, recipeRequest, recipeSheets } from './recipe-guide';
 
 export interface EngineDeps {
   transport: Transport;
@@ -804,7 +806,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
   const open = (await repo.listOpenProposals(turn.link.id)).filter(p => !legacyInterpretation(p));
-  const pending = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  const pending = open.find(p => isFormatChoice(p) || p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   await routeText(turn, body, open);
   // Mai ripetere una vecchia anteprima come risposta a una lettura indipendente.
   if (!pending || !newTopic(body) || !turn.out.length || turn.role === 'viewer') return;
@@ -813,11 +815,44 @@ async function onText(turn: Turn, body: string): Promise<void> {
     ['answer', 'choice'].includes(parseButtonId(b.id)?.verb ?? '')))) return;
   const still = await repo.getProposal(pending.id);
   if (!still || still.status !== 'open' || still.revision !== pending.revision || !still.pending) return;
-  const reminder = 'Resta in sospeso ' + reminderLabel(still.action_id) + '.';
+  const reminder = 'Resta in sospeso ' + (still.action_id === 'recipes.import' ? 'la ricetta' : reminderLabel(still.action_id)) + '.';
   // I pulsanti della nuova proposta restano gli ultimi della conversazione.
   if (turn.created.length) { turn.out.push(text(reminder)); return; }
   turn.out.push({ type: 'buttons', body: reminder,
     buttons: [{ id: buttonId(still.id, still.revision, 'resume'), title: 'Riprendi' }] });
+}
+
+function isFormatChoice(p?: repo.ProposalRow) {
+  return p?.kind === 'choice' && p.action_id === 'documents.archive_source' &&
+    (p.pending as StoredPending | null)?.options?.some(o => o.draft?.payload.packageMode === 'manual' && o.label === 'Riga per riga');
+}
+
+// Una risposta scritta durante la scelta vale solo per la confezione che identifica
+// senza ambiguità. Non accetta in blocco gli altri formati né attiva la memoria.
+async function replyToFormats(turn: Turn, proposal: repo.ProposalRow, body: string) {
+  const stored = proposal.payload as unknown as StoredPayload;
+  const draft = structuredClone(stored.draft);
+  if (!draft || newTopic(body)) return false;
+  const lines = draft.payload.lines as DocumentDraftLine[];
+  const first = lines.find(isPackage);
+  if (!first) return false;
+  const matches = lines.flatMap((l, i) => {
+    if (!isPackage(l) || l.uncertain || l.check || (l.doubt && l.doubt !== 'unit')) return [];
+    const result = packageAnswer(l, i, body, draft.payload.packageMode === 'remember');
+    return result ? [{ i, result }] : [];
+  });
+  if (matches.length === 1) {
+    const { i, result } = matches[0];
+    lines[i] = result;
+    await takeChoice(turn, proposal, { draft, label: rowLabel(result) });
+    return true;
+  }
+  if (!matches.length && !clarificationOnly(body, first)) return false;
+  const options = (proposal.pending as StoredPending | null)?.options ?? [];
+  turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice',
+    'Non ho registrato nulla. Puoi indicare riga e formato, ad esempio «riga 2, 1 CFZ = 1,6 kg».\n' + proposal.summary,
+    options.map(o => o.label)));
+  return true;
 }
 
 async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Promise<void> {
@@ -877,6 +912,8 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
     return;
   }
   if (/^riprendi (?:il )?piano$/u.test(bare) && await resumeYieldPlan(turn)) return;
+  if (isFormatChoice(open[0]) && await replyToFormats(turn, open[0], body)) return;
+  if (await routeRecipe(turn, body, bare, open)) return;
   if (RESUME_WORDS.test(bare)) { await resumeDraft(turn, body); return; }
 
   const hint = channelReply(body);
@@ -899,6 +936,24 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
   // Un importo destinato a un cliente non risponde a una domanda sul magazzino
   // e non viene riscritto da un modello, neppure durante una correzione.
   const current = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  const waitingFor = current?.pending as StoredPending | null;
+  if (current?.action_id === 'documents.archive_source' && !newTopic(body)) {
+    const index = waitingFor?.index ?? -1;
+    const line = (waitingFor?.draft?.payload.lines as DocumentDraftLine[] | undefined)?.[index];
+    if (waitingFor?.field === 'payload.line_quantity' && line) {
+      if (await answer(turn, current, body)) return;
+      if (clarificationOnly(body, line)) {
+        turn.out.push(text(`Non ho registrato nulla. Sto controllando la riga ${index + 1} «${rowLabel(line)}».`,
+          isPackage(line) ? `Leggo ${line.quantity} ${line.unitSaid}. Scrivi il totale con l’unità oppure completa «1 ${line.unitSaid} = … kg». Per fermarti scrivi «annulla».`
+            : 'Scrivi una sola quantità con la sua unità, per esempio «5 kg». Per fermarti scrivi «annulla».'));
+        return;
+      }
+    }
+    if (waitingFor?.field === 'amend' && /^(?:la )?riga\b/iu.test(bare)) {
+      if (!await answer(turn, current, body)) turn.out.push(text('Non ho cambiato la bozza. Indica una sola riga e il totale con l’unità, ad esempio «riga 3, 8 kg».'));
+      return;
+    }
+  }
   const currentFrame = (current?.payload as StoredPayload | undefined)?.frame;
   if (current && !newTopic(body) && currentFrame?.kind === 'commercial') {
     if (await answer(turn, current, body)) return;
@@ -2001,7 +2056,19 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       // Solo un fornitore ESISTENTE, e solo se il nome ne indica uno: mai il più simile.
       const found = findMentions(tokens, turn.catalog.suppliers);
       if (found.mentions.length !== 1 || found.ambiguous.length > 0) return null;
-      payload.supplierId = found.mentions[0].ref.id;
+      const supplier = found.mentions[0].ref.id;
+      if (pending.draft?.actionId === 'documents.archive_source' && payload.supplierId && payload.supplierId !== supplier) {
+        // Un formato verificato con un altro fornitore deve essere nuovamente proposto.
+        delete payload.packageMode;
+        payload.lines = (payload.lines as DocumentDraftLine[]).map(l => {
+          if (!l.conversion) return l;
+          const reset = { ...l, unit: null, quantity: l.conversion.count, doubt: 'unit' };
+          delete reset.conversion;
+          delete reset.corrected;
+          return reset;
+        });
+      }
+      payload.supplierId = supplier;
       return payload;
     }
     case 'payload.date': {
@@ -2034,11 +2101,18 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       return payload;
     }
     case 'payload.line_quantity': {
-      const lines = payload.lines as { quantity: number | null; unit: UnitOfMeasure | null; doubt?: string | null; check?: unknown; skip?: boolean; received?: { quantity: number; unit: UnitOfMeasure | null } | null }[] | undefined;
+      const lines = payload.lines as (DocumentDraftLine & { skip?: boolean; received?: { quantity: number; unit: UnitOfMeasure | null } | null })[] | undefined;
       const line = lines?.[pending.index ?? -1];
       // «Lascia aperta» vale solo dove è stata offerta: la riga resta nel ricevimento senza quantità, con il motivo.
       if (line && fold(reply.trim()) === fold(LEAVE_OPEN) && pending.options?.some((o) => fold(o.value ?? o.label) === fold(LEAVE_OPEN))) {
         line.skip = true;
+        return payload;
+      }
+      if (lines && line && pending.draft?.actionId === 'documents.archive_source') {
+        const index = pending.index!;
+        const result = documentAnswer(line, index, reply, payload.packageMode === 'remember');
+        if (!result) return null;
+        lines[index] = result;
         return payload;
       }
       const [quantity] = findQuantities(tokens, new Set());
@@ -2138,6 +2212,26 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   };
   const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 
+  if (stored.frame?.kind === 'recipe' && proposal.action_id === 'recipes.import') {
+    // «250 g burro» può essere una dose. «Mi hanno consegnato 250 g di burro» è un'altra operazione.
+    if (newTopic(reply) || commercialMessage(reply) || looksLikeDocument(reply)) return false;
+    const alone = interpret(reply, ictx);
+    if (alone.some(o => o.type === 'read' || o.type === 'write' || o.type === 'forbidden' ||
+        o.type === 'reported' || (o.type === 'unknown' && o.citedCommand))) return false;
+    const next = recipeInput(reply, turn.catalog, stored.frame.recipes[0], pending.field, pending.index);
+    if (!next) {
+      if (!/^(?:\d|[−-]\s*\d)/u.test(reply.trim())) return false;
+      turn.out.push(text('Non ho modificato la ricetta.', proposal.summary));
+      return true;
+    }
+    if (pending.field === 'amend' && next.type === 'write') {
+      await propose(turn, next.draft, next.frame, next.notes, proposal.source_event_id, proposal);
+    } else if (await takeQuestion()) {
+      await present(turn, next, proposal.source_event_id);
+    }
+    return true;
+  }
+
   if (pending.field === 'sheet') {
     const source = proposal.source_event_id ? await repo.getEvent(proposal.source_event_id) : null;
     const transcript = source?.transcript as unknown as StoredTranscript | null | undefined;
@@ -2185,8 +2279,21 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
       }
       return true;
     }
-    // Proposta nata da un documento: si possono correggere fornitore e data.
     if (!stored.draft) return false;
+    if (stored.draft.actionId === 'documents.archive_source' && /^(?:la )?riga\b/iu.test(reply.trim())) {
+      const match = /^(?:la )?riga\s*(\d{1,3})(?:\s*[:,]\s*|\s+)(.+)$/iu.exec(reply.trim());
+      if (!match) return false;
+      const index = Number(match[1]) - 1;
+      const draft = structuredClone(stored.draft);
+      const lines = draft.payload.lines as DocumentDraftLine[];
+      const line = lines[index];
+      if (!line) return false;
+      const updated = documentAnswer(line, index, reply, !!line.conversion?.remember);
+      if (!updated) return false;
+      lines[index] = updated;
+      await propose(turn, draft, null, stored.notes, proposal.source_event_id, proposal);
+      return true;
+    }
     const base: StoredPending = { field: 'payload.supplier', draft: stored.draft };
     const patched = answerPayload(base, reply, turn) ?? answerPayload({ ...base, field: 'payload.date' }, reply, turn);
     if (!patched) return false;
@@ -2316,7 +2423,43 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     return;
   }
   switch (parsed.verb) {
+    case 'rows':
+    case 'remember': {
+      if (proposal.kind !== 'write' || pending || stored.draft?.actionId !== 'documents.archive_source') {
+        turn.out.push(text('Usa il riepilogo più recente del documento.')); return;
+      }
+      const draft = structuredClone(stored.draft);
+      const lines = draft.payload.lines as DocumentDraftLine[];
+      const eligible = lines.filter(l => l.code && !l.uncertain && l.conversion?.perPack);
+      const remember = eligible.some(l => l.conversion!.remember);
+      if (parsed.verb === 'remember') {
+        if (!eligible.length) return;
+        for (const l of eligible) l.conversion!.remember = !remember;
+        draft.payload.packageMode = remember ? 'once' : 'remember';
+        await propose(turn, draft, null, stored.notes, proposal.source_event_id, proposal);
+        return;
+      }
+      const page = parsed.index ?? 0;
+      const pages = Math.ceil(lines.length / 6);
+      if (page >= pages) { turn.out.push(text('Questa pagina non esiste.')); return; }
+      const id = (verb: string) => buttonId(proposal.id, proposal.revision, verb);
+      turn.out.push({
+        type: 'buttons',
+        body: [`Prodotti · pagina ${page + 1} di ${pages}`, ...documentPage(lines, page),
+          'Per archiviare torna al riepilogo. Puoi correggere una riga o annullare prima della conferma.'].join('\n'),
+        buttons: [
+          ...(page + 1 < pages ? [{ id: id('rows:' + (page + 1)), title: 'Altri prodotti' }] : []),
+          { id: id('fix'), title: 'Correggi' },
+          ...(eligible.length ? [{ id: id('remember'), title: remember ? 'Solo questa volta' : 'Ricorda formati' }] : []),
+        ],
+      });
+      return;
+    }
     case 'resume': {
+      if (isFormatChoice(proposal) && pending?.options) {
+        turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', proposal.summary, pending.options.map(o => o.label)));
+        return;
+      }
       if (!pending || (proposal.kind !== 'question' && pending.field !== 'amend')) {
         turn.out.push(text('La richiesta non è più in attesa di una risposta.')); return;
       }
@@ -2362,8 +2505,16 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
           : 'Scrivi la correzione, ad esempio «totale 60 euro», «venerdì alle 16» o «a nome Maria». Ti mostro il nuovo riepilogo.'));
         return;
       }
+      if (stored.frame?.kind === 'recipe') {
+        turn.out.push(text('Scrivi la modifica, per esempio «nome: Frolla al cacao», «12 porzioni» o «200 g burro». Per una nuova riga scrivi «aggiungi 50 g cacao».'));
+        return;
+      }
       if (stored.frame?.kind === 'preparation') {
         turn.out.push(text('Scrivi la correzione, ad esempio «3 dosi» oppure «7,5 kg». Tengo il resto e ti mostro il nuovo riepilogo.'));
+        return;
+      }
+      if (stored.draft?.actionId === 'documents.archive_source') {
+        turn.out.push(text('Indica la riga e il totale, ad esempio «riga 3, 8 kg». Puoi anche correggere la data o scegliere un fornitore già presente.'));
         return;
       }
       turn.out.push(text(stored.frame
@@ -2493,11 +2644,52 @@ async function recoverInterrupted(turn: Turn): Promise<void> {
 }
 
 // ── Foto e PDF ───────────────────────────────────────────────────────────────
-async function onRecipes(turn: Turn, body: string, sourceEventId: string | null): Promise<void> {
-  const recipes = readRecipes(body, turn.catalog);
-  if (recipes.length === 0) { turn.out.push(text('Non riconosco una ricetta: mi servono il nome e le righe degli ingredienti con le dosi.')); return; }
-  if (recipes.length > 3) turn.out.push(text(`Ho trovato ${recipes.length} ricette: ne preparo tre alla volta, le altre rimandamele dopo.`));
-  for (const recipe of recipes.slice(0, 3)) await presentBuilt(turn, buildFrame({ kind: 'recipe', recipes: [recipe] }, turn.catalog, []), sourceEventId);
+// La richiesta esplicita apre una domanda locale anche senza nome o distinta.
+// Il campo atteso ha precedenza su una lettura generica di «250 g burro».
+async function routeRecipe(turn: Turn, body: string, bare: string, open: repo.ProposalRow[]): Promise<boolean> {
+  const active = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  const current = active?.action_id === 'recipes.import' ? active : undefined;
+  if (/^(?:annulla|riprendi) (?:la )?(?:nuova )?ricetta$/u.test(bare)) {
+    const recipes = open.filter(p => p.action_id === 'recipes.import');
+    const chosen = current ?? (recipes.length === 1 ? recipes[0] : null);
+    if (!chosen) turn.out.push(text(recipes.length ? 'Hai più ricette aperte. Scegli la ricetta in «Da confermare».' : 'Non ci sono ricette in sospeso.'));
+    else if (bare.startsWith('annulla')) await onButton(turn, buttonId(chosen.id, chosen.revision, 'cancel'));
+    else if (chosen.pending) await onButton(turn, buttonId(chosen.id, chosen.revision, 'resume'));
+    else turn.out.push(text(chosen.summary, 'Puoi confermare dal riepilogo originale.'));
+    return true;
+  }
+  const input = recipeRequest(body);
+  if (input !== null) {
+    if (!input && current?.kind === 'question') turn.out.push(text(current.summary));
+    else await onRecipes(turn, input, null, current?.kind === 'question' ? current : undefined);
+    return true;
+  }
+  if (!current || newTopic(body) || looksLikeDocument(body)) return false;
+  if (body.includes('\n') && current.kind === 'question' && looksLikeRecipe(body)) {
+    await onRecipes(turn, body, null, current);
+    return true;
+  }
+  return answer(turn, current, body);
+}
+
+async function onRecipes(turn: Turn, body: string, sourceEventId: string | null, current?: repo.ProposalRow): Promise<void> {
+  const frame = (current?.payload as StoredPayload | undefined)?.frame;
+  const previous = frame?.kind === 'recipe' ? frame.recipes[0] : undefined;
+  const recipes = body.includes('\n') || sourceEventId ? recipeSheets(body, turn.catalog, previous) : [];
+  if (!recipes.length) {
+    const step = recipeInput(body, turn.catalog, previous, (current?.pending as StoredPending | null)?.field);
+    if (!step) {
+      turn.out.push(text(current?.summary ?? 'Scrivimi il nome della ricetta e gli ingredienti con le quantità o mandami una foto.'));
+      return;
+    }
+    recipes.push(step);
+  }
+  if (current && !await repo.transitionProposal(current.id, { status: 'open', revision: current.revision }, { status: 'superseded' })) {
+    turn.out.push(text('La domanda è già cambiata. Controlla l’ultimo messaggio.'));
+    return;
+  }
+  if (recipes.length > 3) turn.out.push(text('Ho trovato ' + recipes.length + ' ricette. Ne preparo tre alla volta, rimandami le altre dopo.'));
+  for (const step of recipes.slice(0, 3)) await present(turn, step, sourceEventId);
 }
 
 async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id, acceptCut = false): Promise<void> {
@@ -2546,7 +2738,7 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     return;
   }
   const unsure = transcript.issues.filter((i) => i.kind === 'associazione_incerta');
-  const notes = unsure.length > 0 ? [`In ${unsure.length === 1 ? 'un punto' : `${unsure.length} punti`} non è chiaro a quale riga appartiene una quantità (${unsure.map((i) => i.where).slice(0, 3).join('; ')}): controlla il riepilogo.`] : [];
+  const notes = unsure.length > 0 ? [`Controlla ${unsure.length === 1 ? 'questo punto' : `questi ${unsure.length} punti`} sul foglio (${unsure.map((i) => i.where).slice(0, 3).join(' · ')}).`] : [];
   if (cut) notes.unshift(`La lettura segnalava un possibile taglio${cutWhere ? ` (${cutWhere})` : ''}: uso ciò che si legge perché me l'hai chiesto tu. Controlla che non manchino righe.`);
   const bare = fold(said);
 
@@ -2560,6 +2752,9 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
         ...(l.unitSaid ? { unitSaid: l.unitSaid.slice(0, 20) } : {}), ...(l.doubt ? { doubt: l.doubt } : {}), ...(l.check ? { check: l.check } : {}),
         // Quantità, prezzo netto e importo stampati: servono a salvare il prezzo solo se i conti tornano.
         ...(l.printed ? { printed: l.printed } : {}),
+        ...(l.cells ? { cells: l.cells } : {}),
+        ...(l.uncertain ? { uncertain: true } : {}),
+        ...(l.vatSource ? { vatSource: l.vatSource } : {}),
         // 106: aliquota IVA stampata sulla riga, se la tabella ha la colonna.
         ...(l.vatRate ? { vatRate: l.vatRate } : {}),
       })), orderId: null,
@@ -2659,9 +2854,12 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     return;
   }
 
-  if (looksLikeRecipe(body) || /\bricett/u.test(bare)) {
+  const waiting = (await repo.listOpenProposals(turn.link.id)).find(p => p.kind === 'question');
+  const recipe = waiting?.action_id === 'recipes.import' ? waiting : undefined;
+  if (looksLikeRecipe(body) || /\bricett/u.test(bare) ||
+      (recipe && !said && recipeSheets(body, turn.catalog).length > 0)) {
     if (cut) turn.out.push(text(notes[0]));
-    await onRecipes(turn, body, eventId);
+    await onRecipes(turn, body, eventId, recipe);
     return;
   }
 

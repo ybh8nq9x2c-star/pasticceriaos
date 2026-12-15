@@ -165,3 +165,4 @@
 136_analytics_products_perf.sql
 137_analytics_vat_perf.sql
 138_recipe_pieces_per_batch.sql
+139_document_reading_detail.sql

@@ -81,6 +81,7 @@ export interface CommercialDocument {
   createdAt: string;
   contentSha256: string | null;
   readingCoverage: ReadingCoverage | null;
+  readingDetail?: import('./reading-detail').ReadingDetail | null;
   twinDocumentId: string | null;
   twinRelation: 'correction' | 'distinct' | null;
   comparison: DocumentComparison | null;

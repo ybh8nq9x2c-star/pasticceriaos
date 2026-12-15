@@ -794,6 +794,7 @@ export interface Database {
           // 091 — identità di acquisizione, copertura, esito del confronto
           content_sha256: string | null;
           reading_coverage: ReadingCoverage | null;
+          reading_detail: Json | null;
           twin_document_id: string | null;
           twin_relation: 'correction' | 'distinct' | null;
           comparison: Json | null;
@@ -806,6 +807,7 @@ export interface Database {
           marketplace_order_id?: string | null;
           content_sha256?: string | null;
           reading_coverage?: ReadingCoverage | null;
+          reading_detail?: Json | null;
           twin_document_id?: string | null;
           twin_relation?: 'correction' | 'distinct' | null;
           comparison?: Json | null;
@@ -830,6 +832,7 @@ export interface Database {
           purchase_order_id?: string | null;
           content_sha256?: string | null;
           reading_coverage?: ReadingCoverage | null;
+          reading_detail?: Json | null;
           twin_document_id?: string | null;
           twin_relation?: 'correction' | 'distinct' | null;
           comparison?: Json | null;

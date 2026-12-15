@@ -4,6 +4,10 @@
 //   • il fornitore è sempre uno già in anagrafica: se il documento ne nomina uno
 //     sconosciuto si chiede di sceglierne uno esistente, senza crearlo e senza
 //     associarlo al «più simile».
+import { formatQuantityFull } from '@/lib/units';
+import { readInfo, readingDetail, type ReadingDetail } from '@/modules/documents/reading-detail';
+import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
+import { displayRow, isPackage, proposePackages } from '../document-format';
 import { checkDocumentVat, vatCheckHeadline, vatIssueText, type VatCheck } from '@/modules/fiscal/document-vat';
 import { normalizeVatRate, toCents } from '@/modules/fiscal/vat';
 import { saveReadVatSummary } from '@/modules/documents/vat';
@@ -72,6 +76,7 @@ export const query: ReadAction<{ documentType?: 'invoice' | 'delivery_note' | nu
 
 // ── Archiviare (o confrontare) la foto / il PDF appena ricevuto ─────────────
 const docLine = z.object({
+  ...readInfo,
   // Codice articolo del fornitore, com'è stampato (094): serve a ritrovare il collegamento verificato.
   code: z.string().max(100).nullable().optional(),
   // Confronto con l'ordine: collegamento SCELTO per la riga (un ingrediente, oppure nessuno dei candidati).
@@ -90,6 +95,7 @@ const docLine = z.object({
 const euro = (value: number) => value.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 /** Riga di un documento come la porta una proposta: ciò che serve a chiedere quantità e unità. */
 export interface AskableLine {
+  code?: string | null;
   description: string; quantity: number | null; unit: string | null; unitSaid?: string | null;
   doubt?: string | null; check?: { expected: number; amount: number; implied: number | null } | null;
 }
@@ -107,22 +113,22 @@ export function askLineQuantity(lines: readonly AskableLine[], open: number, ext
   const line = lines[open];
   if (line.quantity !== null && line.unit !== null && toConfirm(line)) {
     // La quantità si legge, ma non si usa in silenzio: sceglie chi ha il foglio davanti.
-    const read = `${formatQty(line.quantity)} ${line.unit}`;
+    const read = `${formatQuantityFull(line.quantity)} ${line.unit}`;
     const rest = lines.length > 1 ? ' Le altre righe non cambiano.' : '';
     const head = `Riga ${open + 1} «${line.description}»: `;
     if (line.doubt === 'cut') {
       return {
         kind: 'ask', field: 'line_quantity', index: open,
         question: `${head}la lettura segnala che in questo punto la foto potrebbe tagliare il foglio. Leggo ${read}: tocca il pulsante se è giusto, oppure scrivimi la quantità che vedi sul foglio.${rest}${tail}`,
-        options: [{ label: read, value: read }, ...more],
+        options: [{ label: read, value: String(line.quantity).replace('.', ',') + ' ' + line.unit }, ...more],
       };
     }
-    const implied = line.check?.implied ? `${formatQty(line.check.implied)} ${line.unit}` : null;
+    const implied = line.check?.implied ? `${formatQuantityFull(line.check.implied)} ${line.unit}` : null;
     const sums = line.check ? ` con il prezzo e lo sconto letti l'importo sarebbe ${euro(line.check.expected)} €, sul documento è ${euro(line.check.amount)} €.` : ' quantità, prezzo e importo letti non tornano fra loro.';
     return {
       kind: 'ask', field: 'line_quantity', index: open,
       question: `${head}leggo ${read}, ma${sums} ${implied ? `Con ${implied} i conti tornano. Guarda il foglio: quale quantità registro?` : 'Uno di questi numeri è letto male. Guarda il foglio: tocca il pulsante se la quantità è giusta, oppure scrivimi quella che vedi.'}${rest}${tail}`,
-      options: [{ label: read, value: read }, ...(implied ? [{ label: implied, value: implied }] : []), ...more],
+      options: [{ label: read, value: String(line.quantity).replace('.', ',') + ' ' + line.unit }, ...(implied ? [{ label: implied, value: String(line.check?.implied).replace('.', ',') + ' ' + line.unit }] : []), ...more],
     };
   }
   const others = lines.length === 2 ? ' L\'altra riga la tengo com\'è.' : lines.length > 2 ? ` Le altre ${lines.length - 1} righe le tengo come sono.` : '';
@@ -130,16 +136,17 @@ export function askLineQuantity(lines: readonly AskableLine[], open: number, ext
   const withUnit = 'Scrivimela con l\'unità (es. «5 kg»).';
   const question = line.quantity !== null
     // Quantità letta, unità no: una confezione non diventa pezzi o chili senza sapere quanto contiene.
-    ? `${head}sul documento leggo ${formatQty(line.quantity)}${line.unitSaid ? ` ${line.unitSaid}` : ''}, ${line.unitSaid ? 'un\'unità che non converto da solo' : 'senza un\'unità'}. Scrivimi la quantità da registrare con la sua unità (es. «5 kg» o «6 pz»).`
+    ? `${head}sul documento leggo ${formatQuantityFull(line.quantity)}${line.unitSaid ? ` ${line.unitSaid}` : ''}, ${line.unitSaid ? 'un\'unità che non converto da solo' : 'senza un\'unità'}. Scrivimi la quantità da registrare con la sua unità (es. «5 kg» o «6 pz»).`
     : line.doubt === 'alignment' || line.doubt === 'unrecognized'
       ? `${head}non sono riuscito ad associare con certezza le celle alle colonne, quindi non scelgo io la quantità. ${withUnit}`
       : line.unit
         ? `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}, l'unità sì (${line.unit}). Scrivimi solo il numero, ad esempio «5».`
         : `${head}la quantità ${line.doubt === 'covered' ? 'è coperta nella foto' : line.doubt === 'empty' ? 'non è scritta' : 'non si legge'}. ${withUnit}`;
-  return { kind: 'ask', field: 'line_quantity', index: open, question: `${question}${others}${tail}`, ...(extra ? { options: more } : {}) };
+  return { kind: 'ask', field: 'line_quantity', index: open, question: `${question}${others}${tail}${line.code ? ` Codice ${line.code}.` : ''}`, ...(extra ? { options: more } : {}) };
 }
 
 const sourceSchema = z.object({
+  packageMode: z.enum(['manual', 'once', 'remember']).optional(),
   mode: z.enum(['archive', 'compare']),
   documentType: z.enum(['delivery_note', 'invoice']),
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
@@ -160,6 +167,7 @@ const sourceSchema = z.object({
 type SourcePayload = z.infer<typeof sourceSchema>;
 type SourceLink = SourcePayload['lines'][number]['link'];
 interface SourceResolved {
+  readingDetail?: ReadingDetail;
   mode: 'archive' | 'compare'; documentType: 'delivery_note' | 'invoice'; supplierId: string; supplierName: string;
   number: string | null; date: string; orderId: string | null;
   sameAs: 'correction' | 'distinct' | null; coverage: 'complete' | 'partial';
@@ -261,8 +269,52 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         }],
       };
     }
+    if (payload.packageMode !== 'manual' && payload.lines.some(isPackage)) {
+      const codes = payload.lines.filter(isPackage).flatMap(l => l.code ? [l.code] : []);
+      // L'assenza dello storico non deve impedire di leggere la foto.
+      const history = codes.length ? await documents.packHistory(supplier.id, codes).catch(() => []) : [];
+      const batch = proposePackages(payload.lines, history);
+      // Un solo collo dubbio sul DDT può essere corretto direttamente, senza un passaggio in più.
+      if (payload.documentType === 'delivery_note' && batch.length === 1 && payload.lines.filter(isPackage).length === 1) {
+        const { index, line } = batch[0];
+        const question = askLineQuantity(payload.lines, index);
+        const value = String(line.quantity).replace('.', ',') + ' ' + line.unit;
+        return { ...question, question: question.question + ` Se è corretto, scegli ${value}${line.conversion?.via === 'history' ? ' (già confermato)' : ''}.`,
+          options: [{ label: value, value }] };
+      }
+      if (batch.length) {
+        const withFormats = (remember: boolean) => {
+          const lines = [...payload.lines];
+          for (const { index, line } of batch) {
+            lines[index] = { ...line, conversion: { ...line.conversion!, remember: remember && !!line.code } };
+          }
+          return { ...payload, lines, packageMode: remember ? 'remember' : 'once' };
+        };
+        const canRemember = codes.length > 0;
+        return {
+          kind: 'choose',
+          question: [
+            `Controlla le confezioni di ${supplier.name}. Le quantità già in kg restano invariate.`,
+            ...batch.map(({ index, line }) => displayRow(line, index) + (line.conversion?.via === 'history' ? ' (già confermato)' : '')),
+            ...(canRemember ? ['Con «Usa e ricorda» riproporrò i formati con codice di questo fornitore, inclusi quelli che mi indicherai. Li ricordo solo dopo che salvi il documento.'] : []),
+          ].join('\n'),
+          options: [
+            ...(canRemember ? [{ label: 'Usa e ricorda', payload: withFormats(true) }] : []),
+            { label: 'Solo questa volta', payload: withFormats(false) },
+            { label: 'Riga per riga', payload: { ...payload, packageMode: 'manual' } },
+          ],
+        };
+      }
+    }
     const open = payload.lines.findIndex((l) => l.quantity === null || l.unit === null || toConfirm(l));
-    if (open >= 0) return askLineQuantity(payload.lines, open);
+    if (open >= 0) {
+      const row = payload.lines[open];
+      const prompt = askLineQuantity(payload.lines, open);
+      if (isPackage(row)) {
+        prompt.question = `Riga ${open + 1} «${row.description}»${row.code ? ' · ' + row.code : ''}. Leggo ${formatQuantityFull(row.quantity!)} ${row.unitSaid}. Quanto contiene una confezione? Completa «1 ${row.unitSaid} = … kg» oppure scrivi il totale con l’unità.`;
+      }
+      return prompt;
+    }
     if (!payload.date) return { kind: 'ask', field: 'date', question: `Non leggo la data del ${kind}. Che data porta?` };
     if (payload.numberOpen && !payload.number) {
       return {
@@ -389,15 +441,31 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       };
     }
     const vatRead = (rows: readonly VatSummaryRead[]) => rows.map((r) => `${formatQty(r.vatRate)}% imponibile ${euro(r.taxable)} €, imposta ${euro(r.tax)} €`).join('; ');
-    const vatLines = !vat ? [] : vat.rows.length === 0
+    const coverage = sourceCoverage(ctx.source.text, ctx.source.issues);
+    // Importi e codici devono essere leggibili per tutte le righe. Le segnalazioni sulla
+    // scadenza o su uno sconto riconciliato rimangono visibili ma non cambiano l'imponibile.
+    const risky = ctx.source.issues.some(i =>
+      (i.kind === 'associazione_incerta' && !/\b(scadenz[ae]|scont[oi]|colli)\b/iu.test(i.where))
+      || (i.kind !== 'fonte_tagliata' && /\b(iva|aliquot[ae]|c\.?\s*i\.?\b|import[oi]\s+(?:illeggibil[ei]|incert[oi]|tagliat[oi]|dubbi[oi]|copert[oi])|total[ei])\b/iu.test(i.where)));
+    const inferred = vat && !vat.rows.length && coverage === 'complete' && !risky
+      ? estimateInvoiceVat(payload.lines) : null;
+    const estimate = inferred && (vat?.total == null || toCents(inferred.total) === toCents(vat.total)) ? inferred : null;
+    const detail = readingDetail.parse({ version: 1, lines: payload.lines, estimateAllowed: !!estimate });
+    const vatLines = !vat ? [] : estimate ? [
+      `Stima IVA ${payload.lines.some(l => l.vatSource === 'code') ? 'dai codici C.I.' : 'dalle righe'} · controlla gli importi`,
+      ...estimate.rows.map(r => `${formatQty(r.vatRate)}% · ${euro(r.taxable)} € + ${euro(r.tax)} € IVA`),
+      `Imponibile ${euro(estimate.taxable)} € · IVA ${euro(estimate.tax)} € · totale stimato ${euro(estimate.total)} €. Resta fuori dal riepilogo IVA fino alla verifica nell’app.`,
+    ] : vat.rows.length === 0
       ? ['Non leggo il riepilogo IVA (aliquota, imponibile, imposta): la fattura resta fuori dal riepilogo IVA finché non lo scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA») o non importi il suo file XML.']
       : payload.vat === 'skip' ? ['La salvo senza IVA: resta fuori dal riepilogo IVA finché non la scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA»).']
         : vat.check.status === 'mismatch' ? [`IVA salvata com\'è letta (${vatRead(vat.rows)}) e segnata «da controllare»: si corregge dal sito (Documenti › la fattura › «Correggi il riepilogo IVA»).`]
           : [`IVA letta: ${vatRead(vat.rows)}.${vat.total !== null ? ' Torna con il totale del documento.' : ' Imposta e imponibile tornano; il totale non lo leggo.'}`];
-    const ratedLines = payload.lines.filter((l) => normalizeVatRate(l.vatRate ?? null) !== null).length;
+    const printedRate = (l: SourcePayload['lines'][number]) =>
+      l.vatSource === 'code' || l.vatSource === 'ambiguous' ? null : normalizeVatRate(l.vatRate ?? null);
+    const ratedLines = payload.lines.filter(l => printedRate(l) !== null).length;
     if (ratedLines > 0) vatLines.push(`Aliquota IVA letta su ${ratedLines} ${ratedLines === 1 ? 'riga' : 'righe'} su ${payload.lines.length}: la salvo sulla riga.`);
     const priced = pricing(payload);
-    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: linkedIds[i], unitPrice: priced.prices[i], vatRate: normalizeVatRate(l.vatRate ?? null) }));
+    const lines = payload.lines.map((l, i) => ({ description: l.description, quantity: l.quantity as number, unit: l.unit as string, ingredientProductId: linkedIds[i], unitPrice: priced.prices[i], vatRate: printedRate(l) }));
     const withPrice = priced.prices.filter((p) => p !== null).length;
     const priceLines = withPrice === 0 ? [] : [
       withPrice === lines.length
@@ -407,16 +475,26 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ? [`Il totale indicato (${euro(priced.totalRead)} €) è diverso dalla somma delle righe: può comprendere IVA o spese, non lo salvo come totale.`]
         : []),
     ];
-    // Parziale solo se un taglio può nascondere righe o dati: uno slogan interrotto o lo sfondo non contano.
-    const coverage = sourceCoverage(ctx.source.text, ctx.source.issues);
+    const item = (i: number) => {
+      const l = lines[i];
+      const row = detail.lines[i];
+      if (row.conversion) return displayRow(payload.lines[i], i);
+      return `• ${l.description}: ${formatQuantityFull(l.quantity)} ${l.unit}${row.code ? ' · ' + row.code : ''}${row.corrected ? ' (riga ' + (i + 1) + ')' : ''}`;
+    };
+    const changed = detail.lines.flatMap((l, i) => l.corrected ? [item(i)] : []);
+    const ordinary = detail.lines.flatMap((l, i) => l.corrected ? [] : [item(i)]);
+    const shown = [...changed, ...ordinary.slice(0, Math.max(0, 8 - changed.length))];
+    const remembered = detail.lines.filter(l => l.conversion?.remember).length;
     return {
       kind: 'ready',
       title: `${payload.mode === 'compare' ? 'Confrontare' : 'Archiviare'} ${kind}${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`,
       confirmLabel: payload.mode === 'compare' ? `Confronta ${kind}`.slice(0, 20) : `Archivia ${kind.toLowerCase() === 'ddt' ? 'DDT' : kind.toLowerCase()}`.slice(0, 20),
       lines: [
         `Data documento: ${formatDate(payload.date, ctx.today)} · ${lines.length} rig${lines.length === 1 ? 'a' : 'he'}`,
-        ...lines.slice(0, 8).map((l) => `• ${l.description}: ${formatQty(l.quantity)} ${l.unit}`),
-        ...(lines.length > 8 ? [`…e altre ${lines.length - 8} righe`] : []),
+        ...(changed.length ? [`Righe corrette o convertite (${changed.length})`] : []),
+        ...shown,
+        ...(lines.length > shown.length ? [`…e altre ${lines.length - shown.length} righe`] : []),
+        ...(remembered ? [`Al prossimo documento ti riproporrò ${remembered === 1 ? 'il formato confermato' : 'i ' + remembered + ' formati confermati'} per questo fornitore.`] : []),
         // Ciò che resta solo testo va detto: in archivio quelle righe non hanno un ingrediente.
         ...(payload.documentType === 'delivery_note' && linkedCount < lines.length
           ? [`Collegate a un tuo ingrediente: ${linkedCount} ${linkedCount === 1 ? 'riga' : 'righe'} su ${lines.length}. Le altre restano come testo: per creare i prodotti o registrare la merce scrivimi «è arrivato tutto come da DDT».`]
@@ -431,7 +509,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
         ...orderLine,
         `Nessun movimento di magazzino${payload.documentType === 'invoice' ? ' e nessun prezzo aggiornato' : withPrice > 0 ? ' e nessun prezzo del catalogo aggiornato' : ''}: salvo solo il documento.`,
       ],
-      resolved: { mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount, ...(linkChoices.length > 0 ? { linkChoices } : {}) , vatSummary: vat && vat.rows.length > 0 && payload.vat !== 'skip' ? vat.rows : null, vatTotal: vat?.total ?? null },
+      resolved: { readingDetail: detail, mode: payload.mode, documentType: payload.documentType, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId, sameAs: payload.sameAs ?? null, coverage, lines, totalAmount: priced.totalAmount, ...(linkChoices.length > 0 ? { linkChoices } : {}) , vatSummary: vat && vat.rows.length > 0 && payload.vat !== 'skip' ? vat.rows : null, vatTotal: vat?.total ?? null },
       state: { order: orderId, twin: resume?.id ?? null, twins: twins.length },
     };
   },
@@ -443,7 +521,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
       readingCoverage: resolved.coverage, ...(resolved.sameAs ? { sameAs: resolved.sameAs } : {}),
       ...(resolved.totalAmount !== null ? { totalAmount: resolved.totalAmount } : {}),
       lines: resolved.lines.map((l) => ({ description: l.description, quantity: l.quantity, unit: l.unit, ingredientProductId: l.ingredientProductId ?? '', ...(l.unitPrice !== null ? { unitPrice: l.unitPrice } : {}), ...(l.vatRate ? { vatRate: l.vatRate } : {}), source: 'document_read' })),
-    }, file);
+    }, file, resolved.readingDetail);
     const id = outcome.documentId;
     // 106 — riepilogo IVA letto: si salva sul documento nuovo (mai su uno già in archivio) e si rifà la quadratura.
     let vatOutcome: string[] = [];
@@ -455,11 +533,12 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     // Esito verificato sul documento riletto, parte per parte: documento, file, confronto.
     const doc = await documents.getDocument(id);
     const name = label(doc);
+    const action = resolved.mode === 'archive' ? 'archiviat' : 'salvat';
     const saved = outcome.reused === 'same_file' ? `${name} di ${resolved.supplierName} era già in archivio: non ho creato un secondo documento`
       : outcome.reused === 'resumed' ? `${name} di ${resolved.supplierName}: ho completato l'acquisizione già iniziata, senza doppioni`
         : outcome.reused === 'correction' ? `${name} di ${resolved.supplierName} salvato come correzione del documento precedente`
           : outcome.reused === 'distinct' ? `${name} di ${resolved.supplierName} salvato come documento distinto`
-            : `${name} di ${resolved.supplierName} ${resolved.mode === 'archive' ? 'archiviato' : 'salvato'}`;
+            : `${name} di ${resolved.supplierName} ${action}${resolved.documentType === 'invoice' ? 'a' : 'o'}`;
     const fileLine = doc.storagePath ? 'file allegato' : 'ATTENZIONE: file NON allegato, rimandami la stessa foto e lo completo';
     // Prezzi e totale: si dichiara ciò che risulta sul documento riletto, non ciò che si voleva salvare.
     const pricesSaved = (saved: { lines: { unitPrice: number | null }[]; totalAmount: number | null }): string[] => {

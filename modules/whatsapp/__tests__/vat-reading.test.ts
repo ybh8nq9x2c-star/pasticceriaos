@@ -4,11 +4,27 @@ vi.mock('server-only', () => ({}));
 import { findItemTable } from '@/modules/goods-receipts/ddt-table';
 import { practiceDocumentSchema } from '@/modules/documents/practice';
 import { openPractice, practiceOpenPayload } from '../handlers/practice';
-import { normalizeTranscript, readAmounts, readVatSummary } from '../reading';
+import { normalizeTranscript, readAmounts, readDocument, readVatSummary } from '../reading';
+import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
 
 const text = (s: string) => normalizeTranscript(s).split('\n');
 
 describe('riepilogo IVA letto dal piede di una fattura fotografata (106)', () => {
+  it('mantiene codice, nome e cifre originali anche sulle confezioni e distingue la stima dal riepilogo stampato', () => {
+    const raw = [
+      'Fattura n. 12 del 06/12/2026',
+      'Codice merce | Descrizione merce o servizio | Colli | U.M. | Quantità | Scadenza | Prezzo | Sconti | Importo | C.I.',
+      'F/6 | Farina 00 KG 10 | 1 | KG | 10,00 | | 1,20000 | -10,00 | 10,80 | 4',
+      'X3 | Cacao 50% | 1 | CFZ | 1,0 | 01/01/2027 | 17,00000 | | 17,00 | 10',
+      'Z4 | Burro | 1 | KG | 1,0 | 12/12/2026 | 10,00000 | | 10,00 | 10',
+    ].join('\n');
+    const reading = readDocument(raw, [], { recipes: [], ingredients: [], suppliers: [] });
+    expect(reading.lines[0]).toMatchObject({ description: 'Farina 00 KG 10', code: 'F/6', vatSource: 'code', vatRate: 4,
+      cells: { price: '1,20000', discount: '-10,00', amount: '10,80', packages: '1', vat: '4' } });
+    expect(reading.lines[1]).toMatchObject({ doubt: 'unit', unitSaid: 'CFZ', cells: { expiry: '01/01/2027' } });
+    expect(estimateInvoiceVat(reading.lines)).toMatchObject({ taxable: 37.8, tax: 3.13, total: 40.93 });
+    expect(readVatSummary(raw)).toEqual([]);
+  });
   it('righe «IVA 10% imponibile … imposta …»', () => {
     const raw = [
       'FATTURA n. 12 del 30/11/2026',

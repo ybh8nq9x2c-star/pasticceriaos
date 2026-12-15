@@ -55,7 +55,7 @@ describe('DDT con due righe uguali per descrizione', () => {
     const out = await w.chat.photo({ text: ddtColumns({ number: '7701', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, 'archivia');
     console.info(`\n── lettura ──\n${body(out)}\n── fine ──`);
     // La chat elenca le righe nell'ordine del foglio, le due del burro con la loro quantità.
-    expect(body(out)).toMatch(/• BURRO PANETTO CONFEZIONE DA 1: 5 kg\n• ZUCCHERO SEMOLATO - SACCO KG10: 10 kg\n• BURRO PANETTO CONFEZIONE DA 1: 3 kg/u);
+    expect(body(out)).toMatch(/• BURRO PANETTO CONFEZIONE DA 1: 5 kg · 5501\n• ZUCCHERO SEMOLATO - SACCO KG10: 10 kg · ZUC0055\n• BURRO PANETTO CONFEZIONE DA 1: 3 kg · 5501/u);
     expect(body(out)).toMatch(/Prezzi netti di tutte le 3 righe: somma 78,31 €, come il totale del documento\./u);
     await w.chat.tap(verbId(out, 'confirm'));
     const { data, error } = await w.db.from('commercial_documents').select('id').eq('organization_id', w.orgId).eq('document_number', '7701').single();

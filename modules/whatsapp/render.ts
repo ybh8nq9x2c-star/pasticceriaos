@@ -9,7 +9,7 @@ import { needsOriginalFile, siteLink } from './site-link';
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
 export function parseButtonId(id: string): { proposalId: string; revision: number; verb: string; index: number | null } | null {
-  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit|resume)(?::(\d{1,2}))?$/u.exec(id);
+  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit|resume|rows|remember)(?::(\d{1,2}))?$/u.exec(id);
   if (!m) return null;
   return { proposalId: m[1], revision: Number(m[2]), verb: m[3], index: m[4] === undefined ? null : Number(m[4]) };
 }
@@ -43,6 +43,8 @@ export function proposalMessage(args: {
       { id: buttonId(args.proposalId, args.revision, 'confirm'), title: args.confirmLabel },
       ...(args.canFix ? [{ id: buttonId(args.proposalId, args.revision, 'fix'), title: 'Correggi' }] : []),
       { id: buttonId(args.proposalId, args.revision, 'cancel'), title: cancel },
+      ...(args.actionId === 'documents.archive_source' && args.channel && args.channel !== 'whatsapp'
+        ? [{ id: buttonId(args.proposalId, args.revision, 'rows:0'), title: 'Vedi prodotti' }] : []),
     ],
   };
 }

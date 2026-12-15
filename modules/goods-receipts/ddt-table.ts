@@ -23,6 +23,7 @@
 // Mai un throw per formato inatteso.
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
+import { normalizeVatRate } from '@/modules/fiscal/vat';
 
 export type ColumnRole =
   | 'code' | 'description' | 'packages' | 'unit' | 'quantity' | 'expiry' | 'lot'
@@ -59,6 +60,12 @@ export interface LinePricing {
   amount: number;
 }
 
+/** Testo delle singole celle, compresi decimali e segni, prima delle conversioni. */
+export type PrintedCells = Partial<Record<'quantity' | 'unit' | 'packages' | 'expiry' | 'price' | 'discount' | 'amount' | 'vat', string>>;
+/** Un codice IVA numerico plausibile è utile per una stima, ma il fornitore
+ * potrebbe avere una codifica propria. Non equivale a un'aliquota esplicita. */
+export type LineVatSource = 'explicit' | 'code' | 'ambiguous';
+
 export interface TableLine {
   /** Posizione nella tabella, da 1. */
   row: number;
@@ -66,6 +73,7 @@ export interface TableLine {
   sourceLine: number;
   code: string | null;
   description: string;
+  cells?: PrintedCells;
   /** Colonna Colli: un dato a sé, mai usato come quantità. */
   packages: number | null;
   quantity: number | null;
@@ -97,11 +105,9 @@ export interface TableLine {
    * (`printed` resta il dato verificato). Il prezzo vale per l'unità del documento (`unitSaid` o `unit`).
    */
   listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
-  /**
-   * 106 — aliquota IVA stampata nella colonna IVA della riga, in percento. Solo se la colonna ha la SUA cella e
-   * contiene un numero («10», «10%», «22,00»): un codice («E15», «NI») non è un'aliquota e resta fuori.
-   */
+  /** 106 — aliquota in percento, con origine distinta per le colonne di codici. */
   vatRate?: number | null;
+  vatSource?: LineVatSource;
 }
 
 export interface DdtTable {
@@ -116,16 +122,18 @@ export interface DdtTable {
 
 const fold = (value: string): string => value.normalize('NFD').replace(/\p{M}/gu, '').toLowerCase().replace(/\s+/gu, ' ').trim();
 
-// L'ordine conta: «Codice articolo» è un codice, «Articolo» da solo una descrizione.
+const VAT_CODE_HEADER = /^(?:c\.? ?i\.?|cod(?:ice)?\.? ?i\.? ?v\.? ?a\.?)$/u;
+// L'ordine conta: «Codice merce» e «Descrizione merce» sono due campi diversi.
 const HEADER_ROLES: readonly (readonly [ColumnRole, RegExp])[] = [
-  ['code', /^(?:cod(?:ice)?\.?(?: art(?:icolo)?\.?)?|art\.|rif(?:erimento)?\.?|sku)$/u],
+  ['vat', VAT_CODE_HEADER],
+  ['code', /^(?:cod(?:ice)?\.?(?: ?(?:art(?:icolo)?|merc[ei](?: o servizio?)?|prod(?:otto)?)\.?)?|art\.|rif(?:erimento)?\.?|sku)$/u],
   ['packages', /^(?:n\.? ?)?(?:colli|cartoni|imballi|confezioni|conf\.?)$/u],
   ['unit', /^(?:u\.? ?m\.?|unita(?: di misura)?|misura)$/u],
   ['quantity', /^(?:q\.? ?t\.? ?a\.?'?|quantita|quant\.)(?: .*)?$/u],
   ['expiry', /scad/u],
   ['lot', /^(?:n\.? ?)?lott[oi]\b/u],
   ['discount', /scont|^sc\.? ?%?$/u],
-  ['vat', /^(?:% ?)?iva\b|^aliq/u],
+  ['vat', /^(?:% ?)?i\.? ?v\.? ?a\b|^aliq/u],
   ['price', /prezzo|^p\.? ?unit|costo unit/u],
   ['amount', /importo|^totale|^valore|^netto$/u],
   ['description', /descrizione|articolo|prodotto|merce|denominazione/u],
@@ -135,6 +143,16 @@ function roleOf(label: string): ColumnRole {
   const folded = fold(label);
   for (const [role, pattern] of HEADER_ROLES) if (pattern.test(folded)) return role;
   return 'other';
+}
+
+function lineVat(label: string, value: string): Pick<TableLine, 'vatRate' | 'vatSource'> {
+  const isCode = VAT_CODE_HEADER.test(fold(label));
+  const match = /^(\d{1,2}(?:[.,]\d{1,2})?)\s*%?$/u.exec(value);
+  if (!match || (isCode && match[1].startsWith('0'))) return { vatSource: 'ambiguous' };
+  const raw = Number(match[1].replace(',', '.'));
+  const vatRate = isCode ? normalizeVatRate(raw) : raw;
+  if (!vatRate) return { vatSource: 'ambiguous' };
+  return { vatRate, vatSource: isCode ? 'code' : 'explicit' };
 }
 
 /** Celle di una riga con «|»: le vuote in mezzo RESTANO (una cella vuota è un dato). */
@@ -193,7 +211,7 @@ function fits(role: ColumnRole, cell: string): boolean {
     case 'price': { const n = toNumber(bare); return n !== null && n >= 0; }
     case 'discount': return /^-?\d{1,3}(?:[.,]\d{1,4})?(?:\s*%)?(?:\s*\+\s*\d{1,3}(?:[.,]\d{1,4})?(?:\s*%)?)*$/u.test(bare);
     case 'amount': return toNumber(bare) !== null;
-    case 'vat': return /^\d{1,2}(?:[.,]\d{1,2})?\s*%?$/u.test(bare) || /^[\p{L}\d]{1,4}$/u.test(bare);
+    case 'vat': return /^\d{1,2}(?:[.,]\d{1,2})?\s*%?$/u.test(bare) || /^[\p{L}\d]{1,4}(?:\.\d{1,2})?$/u.test(bare);
     default: return true;
   }
 }
@@ -329,8 +347,12 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     const cells = splitCells(lines[i]);
     if (cells.length < 2 || isSeparator(cells)) continue;
     const seen = new Set<ColumnRole>();
-    const mapped = cells.map((label) => {
+    // Se il foglio riporta sia «C.I.» sia «Aliquota IVA», prevale sempre
+    // l'aliquota, anche se vuota. Due colonne di pari ruolo restano dubbie.
+    const explicitVat = cells.findIndex(label => roleOf(label) === 'vat' && !VAT_CODE_HEADER.test(fold(label)));
+    const mapped = cells.map((label, index) => {
       const role = roleOf(label);
+      if (role === 'vat' && explicitVat >= 0 && index !== explicitVat) return { role: 'other' as const, label };
       // Due colonne con lo stesso ruolo: vale la prima, l'altra resta una colonna qualsiasi.
       if (role !== 'other' && seen.has(role)) return { role: 'other' as const, label };
       seen.add(role);
@@ -342,6 +364,9 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
 
   const roles = columns.map((c) => c.role);
   const at = (role: ColumnRole) => roles.indexOf(role);
+  const vatLabel = columns[at('vat')]?.label;
+  const duplicateVat = vatLabel && columns.filter(c => roleOf(c.label) === 'vat'
+    && VAT_CODE_HEADER.test(fold(c.label)) === VAT_CODE_HEADER.test(fold(vatLabel))).length > 1;
   const minCells = Math.max(2, roles.length - 4);
   const isRow = (line: string | undefined) => !!line && line.includes('|') && splitCells(line).length >= minCells;
   const nextContent = (from: number) => { let j = from; while (j < lines.length && lines[j].trim() === '') j++; return j; };
@@ -376,6 +401,10 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     }
     const cells = splitCells(raw);
     if (isSeparator(cells)) { table.lastLine = i; continue; }
+    if (cells.length === columns.length && cells.every((c, j) => fold(c) === fold(columns[j].label))) {
+      table.lastLine = i;
+      continue;
+    }
     if (cells.length < minCells) break;
 
     const aligned = align(cells, roles);
@@ -398,7 +427,7 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     const handwritten = cells.map((c) => HANDWRITTEN.exec(c)).find(Boolean);
     const line: TableLine = {
       row: table.lines.length + 1, sourceLine: i,
-      code: at('code') >= 0 && cell('code') && !isHole(cell('code')) ? cell('code') : null,
+      code: aligned?.agreed && cell('code') && !isHole(cell('code')) ? cell('code') : null,
       description: isHole(descriptionRaw) ? '' : cleanDescription(descriptionRaw),
       packages: null, quantity: null, unit: null, unitSaid: null,
       lotNumber: null, lotUnreadable: false, expiry: null, doubt: null,
@@ -408,6 +437,17 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
     table.lines.push(line);
     table.lastLine = i;
     if (!aligned || !aligned.agreed) { line.doubt = aligned ? 'alignment' : 'unrecognized'; continue; }
+
+    const original: PrintedCells = {};
+    for (const role of ['quantity', 'unit', 'packages', 'expiry', 'price', 'discount', 'amount', 'vat'] as const) {
+      const value = cell(role);
+      if (value) original[role] = value;
+    }
+    if (Object.keys(original).length) line.cells = original;
+    if (vatLabel) {
+      if (duplicateVat || !original.vat) line.vatSource = 'ambiguous';
+      else Object.assign(line, lineVat(vatLabel, original.vat));
+    }
 
     const packages = toNumber(cell('packages').replace(HANDWRITTEN, ' ').trim());
     line.packages = packages !== null && Number.isInteger(packages) ? packages : null;
@@ -437,11 +477,6 @@ export function findItemTable(lines: readonly string[]): DdtTable | null {
       if (!unit) line.doubt = 'unit';
       // Prezzo, sconto e importo: solo se ciascuno ha la SUA cella (nessun allineamento indovinato).
       const placed = (role: ColumnRole) => at(role) >= 0 && aligned.byColumn[at(role)] !== null;
-      if (placed('vat')) {
-        const m = /^(\d{1,2}(?:[.,]\d{1,2})?)\s*%?$/u.exec(cell('vat').replace(HANDWRITTEN, ' ').trim());
-        const rate = m ? Number(m[1].replace(',', '.')) : null;
-        if (rate !== null && rate > 0) line.vatRate = rate;
-      }
       if (placed('price') || placed('amount')) {
         const discountCell = placed('discount') ? cell('discount').replace(HANDWRITTEN, ' ').trim() : '';
         line.listed = {

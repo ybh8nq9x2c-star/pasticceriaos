@@ -3,6 +3,8 @@
 // Solo query. Zero logica di matching (vive nel service).
 // =============================================================================
 
+import { parseReadingDetail, recordedLine, type ReadingDetail, type RecordedLine } from './reading-detail';
+import type { Database as Generated } from '@/lib/database.generated';
 import { parseStoredVatCheck } from '@/modules/fiscal/document-vat';
 import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
@@ -30,6 +32,7 @@ export interface InsertDocumentRow {
   /** 091 — identità di acquisizione e copertura della lettura. */
   contentSha256?: string | null;
   readingCoverage?: ReadingCoverage | null;
+  readingDetail?: ReadingDetail | null;
   twinDocumentId?: string | null;
   twinRelation?: 'correction' | 'distinct' | null;
 }
@@ -73,6 +76,7 @@ export async function insertDocumentHeader(doc: InsertDocumentRow): Promise<stri
       storage_path:         doc.storagePath ?? null,
       content_sha256:       doc.contentSha256 ?? null,
       reading_coverage:     doc.readingCoverage ?? null,
+      ...(doc.readingDetail ? { reading_detail: doc.readingDetail as Json } : {}),
       twin_document_id:     doc.twinDocumentId ?? null,
       twin_relation:        doc.twinDocumentId ? doc.twinRelation ?? null : null,
     })
@@ -492,6 +496,7 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
     createdAt:          data.created_at,
     contentSha256:      data.content_sha256 ?? null,
     readingCoverage:    data.reading_coverage ?? null,
+    readingDetail:      parseReadingDetail(data.reading_detail),
     twinDocumentId:     data.twin_document_id ?? null,
     twinRelation:       data.twin_relation ?? null,
     comparison:         toComparison(data.comparison),
@@ -644,4 +649,16 @@ function toComparison(raw: unknown): DocumentComparison | null {
     notes: c.notes.filter((n): n is string => typeof n === 'string'),
     figures: c.figures,
   };
+}
+
+/** L'ultimo foglio con lo stesso codice, anche quando il formato non è più utilizzabile. */
+export async function packHistory(supplier: string, codes: string[]): Promise<RecordedLine[]> {
+  if (!codes.length) return [];
+  const db = await createClient<Generated>();
+  const { data, error } = await db.rpc('document_pack_history', { p_supplier: supplier, p_codes: codes });
+  if (error) throw mapSupabaseError(error);
+  return (data ?? []).flatMap(({ item }) => {
+    const row = recordedLine.safeParse(item);
+    return row.success ? [row.data] : [];
+  });
 }

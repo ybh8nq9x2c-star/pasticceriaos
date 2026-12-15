@@ -1272,6 +1272,25 @@ Il regime IVA (`organizations.vat_regime`, scelto con la forma giuridica nel sit
 - **Nessun modello calcola o deduce l'IVA**: aliquote solo dal documento, dalla cassa o dall'anagrafica (ricetta, ingrediente).
 - Collaudo: `__integration__/43-iva-regime.itest.ts` (anche con `CHANNEL_UNDER_TEST=web`); inventario F01–F07. Regole dei conti: `modules/fiscal/AGENTS.md`.
 
+## Fatture, confezioni e ricette in chat (139)
+
+- La lettura a colonne conserva il codice del fornitore e la descrizione separati. Le celle stampate
+  e la conversione accettata sono in `commercial_documents.reading_detail`. Per le fatture fotografate
+  il prezzo resta leggibile nel dettaglio e non entra nel catalogo.
+- `package-quantity.ts` distingue il peso di una confezione dal totale. Solo le unità di confezione
+  ammettono la moltiplicazione. `document-format.ts` raggruppa al massimo sei proposte e chiede le righe
+  incerte separatamente. La memoria è facoltativa e usa l’ultima lettura dello stesso fornitore nella
+  stessa organizzazione. Codice, descrizione e formato devono coincidere. Ogni riuso richiede un tocco.
+- `Vedi prodotti` pagina la stessa bozza su Telegram e sul sito. `Correggi` e i cambi della preferenza
+  sui formati invalidano la vecchia conferma. Nessuna di queste operazioni registra il documento.
+- `estimateInvoiceVat` richiede tutte le righe leggibili e importi riconciliati. I codici C.I.
+  restano distinti dalle aliquote esplicite. La stima si mostra solo su fatture complete senza riepilogo,
+  non entra nel mese e non sostituisce un XML. Il salvataggio dei valori proposti dall’app richiede
+  il controllo esplicito degli importi.
+- `Inserisci ricetta` apre una bozza `recipes.import`. Il motore conserva nome, ingredienti, dosi e
+  porzioni fra messaggi, vocali trascritti e foto. Si salva solo dopo il riepilogo.
+- Prove ripetibili in `__integration__/81-fattura.itest.ts` e `__integration__/81-ricetta-guidata.itest.ts`.
+
 ## Aggiungere un'operazione
 
 1. Esiste già nel sito e ha un servizio di dominio? Se no, non è lavoro di questo modulo.

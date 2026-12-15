@@ -660,14 +660,14 @@
     "owner",
     "baker"
    ],
-   "status": "site_only",
+   "status": "chat",
    "expect": [
-    "guide:site.recipe_edit"
+    "complete:recipe"
    ],
    "before": [
     "help"
    ],
-   "note": "Una ricetta nuova si può anche importare dalla chat mandando file o foto (recipes.import)."
+   "note": "La chat chiede il nome e raccoglie dosi e porzioni prima della conferma. Si può inviare anche una foto."
   },
   {
    "id": "R10",

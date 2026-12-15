@@ -13,6 +13,7 @@
 // Più righe della stessa operazione finiscono in UN quadro (una sola conferma);
 // operazioni diverse restano proposte distinte.
 // =============================================================================
+import { recipeInput, recipeRequest } from './recipe-guide';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
   answerQty, buildVocabulary, findClocks, findDates, findQuantities, fold, formatQty, minutesOf, negativeAmount, STOPWORDS, tokenize, words,
@@ -2281,6 +2282,10 @@ export function protectedStockRequest(text: string, ctx: InterpretContext): Outc
 }
 
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  if (recipeRequest(text) === '') {
+    const start = recipeInput('', ctx.catalog);
+    if (start?.type === 'ask') return [start];
+  }
   const yieldRequest = yieldCommand(text, ctx.catalog);
   if (yieldRequest) return [yieldRequest];
   return citedCommand(text, ctx) ?? reportedCommand(text, ctx) ?? protectedStockRequest(text, ctx) ?? interpretWhole(text, ctx);

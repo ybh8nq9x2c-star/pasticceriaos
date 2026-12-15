@@ -77,7 +77,7 @@ export function practiceOpenPayload(reading: {
   lines: readonly {
     code: string | null; description: string; quantity: number | null; unit: UnitOfMeasure | null; unitSaid: string | null; doubt: string | null;
     lotNumber: string | null; lotUnreadable: boolean; expiry?: string | null; expiryUnreadable?: boolean;
-    lots?: { lot: string | null; expiry: string | null }[]; listed?: SheetLine['listed'] | null; vatRate?: number | null;
+    lots?: { lot: string | null; expiry: string | null }[]; listed?: SheetLine['listed'] | null; vatRate?: number | null; vatSource?: 'code' | 'explicit' | 'ambiguous';
   }[];
 }): PracticeOpenPayload {
   return {
@@ -94,7 +94,7 @@ export function practiceOpenPayload(reading: {
       expiryUnreadable: l.expiryUnreadable === true,
       lots: l.lots && l.lots.length > 1 ? l.lots.map((x) => ({ lot: x.lot?.slice(0, 60) ?? null, expiry: isoOf(x.expiry) })) : null,
       listed: l.listed ?? null,
-      ...(l.vatRate ? { vatRate: l.vatRate } : {}),
+      ...(l.vatRate && l.vatSource !== 'code' && l.vatSource !== 'ambiguous' ? { vatRate: l.vatRate } : {}),
     })),
   };
 }

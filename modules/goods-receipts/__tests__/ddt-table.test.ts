@@ -94,6 +94,41 @@ describe('colonne: Colli, U.M., Quantità e formato nel nome sono dati distinti'
   });
 });
 
+describe('codice merce e colonne IVA', () => {
+  const header = 'Codice merce | Descrizione merce o servizio | Colli | U.M. | Quantità | Scadenza | Prezzo | Sconti | Importo | C.I.';
+  it('separa codice e denominazione, anche quando il nome contiene quantità o percentuali', () => {
+    const result = findItemTable([header,
+      '0009 | FARINA 00 SACCO KG 25 | 2 | KG | 50,00 | | 1,00000 | -10,00 | 45,00 | 4',
+      header,
+      'AB/39 | CIOCCOLATO 55% GR 300 | 2 | CFZ | 2,0 | 30/04/2028 | 24,47000 | | 48,94 | 10',
+      'X42 | UOVA FRESCHE | 6 | KG | 6,0 | 25/12/2026 | 3,05000 | | 18,30 | 22',
+    ]);
+    expect(result?.lines).toHaveLength(3);
+    expect(result?.lines[0]).toMatchObject({ code: '0009', description: 'FARINA 00 SACCO KG 25', quantity: 50, unit: 'kg',
+      vatRate: 4, vatSource: 'code', printed: { amount: 45 }, cells: { packages: '2', price: '1,00000', discount: '-10,00', amount: '45,00', vat: '4' } });
+    expect(result?.lines[0].cells).not.toHaveProperty('expiry');
+    expect(result?.lines[1]).toMatchObject({ code: 'AB/39', description: 'CIOCCOLATO 55% GR 300', unit: null, unitSaid: 'CFZ',
+      doubt: 'unit', vatRate: 10, vatSource: 'code', printed: { amount: 48.94 }, cells: { expiry: '30/04/2028' } });
+    expect(result?.lines[2]).toMatchObject({ vatRate: 22, vatSource: 'code' });
+  });
+  it.each(['C.I.', 'C. I.', 'CI', 'Cod.Iva', 'Cod. IVA', 'Codice I.V.A.'])('con %s conserva i codici speciali senza attribuire aliquote', label => {
+    const codes = ['4', '5', '10', '22', '0', '04', '7', 'E15', 'N6.4', 'NI', '10 + 22', '[illeggibile]'];
+    const result = findItemTable(['Cod. Prodotto | Descrizione | Q.tà | U.M. | ' + label,
+      ...codes.map(code => 'W4 | Burro | 1 | kg | ' + code)]);
+    expect(result?.lines.map(l => l.cells?.vat)).toEqual(codes);
+    expect(result?.lines.map(l => l.vatRate ?? null)).toEqual([4, 5, 10, 22, null, null, null, null, null, null, null, null]);
+    expect(result?.lines.slice(4).every(l => l.vatSource === 'ambiguous')).toBe(true);
+  });
+  it('l’aliquota esplicita prevale sul codice interno e una doppia aliquota resta dubbia', () => {
+    const dual = findItemTable(['Descrizione | Quantità | C.I. | Aliquota IVA', 'Burro | 1 kg | 10 | 4%', 'Latte | 1 l | 4 | N1']);
+    expect(dual?.lines[0]).toMatchObject({ vatSource: 'explicit', vatRate: 4, cells: { vat: '4%' } });
+    expect(dual?.lines[1].vatRate).toBeUndefined();
+    const conflict = findItemTable(['Descrizione | Quantità | IVA | Aliq.', 'Burro | 1 kg | 10 | 4%']);
+    expect(conflict?.lines[0].vatSource).toBe('ambiguous');
+    expect(conflict?.lines[0].vatRate).toBeUndefined();
+  });
+});
+
 describe('intestazione: ogni campo dalla sua etichetta', () => {
   const read = (lines: string[]) => readDdtFields(lines, null);
 

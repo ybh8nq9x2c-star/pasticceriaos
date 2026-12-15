@@ -12,7 +12,7 @@ import { COLUMNS_ISSUES, COLUMNS_ROWS, COLUMNS_ROWS_EXPLICIT, PROVIDER_ISSUES, d
 import { acquiredNotice } from '../render';
 import type { TelegramBenchConfig } from '../telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
-import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, type MimoScript, type World } from './world';
+import { body, buttonsOf, count, createWorld, linkTelegramChat, png, titleId, verbId, WEB_UNDER_TEST, type MimoScript, type World } from './world';
 
 let w: World;
 beforeAll(async () => { w = await createWorld('ddtcol'); });
@@ -453,6 +453,7 @@ describe('prezzi e totale di un DDT valorizzato: si salvano solo se verificati, 
 
   it('unità non convertibile riscritta da chi ha il foglio (1 CFZ → 0,25 kg): prezzo per l\'unità registrata, importo stampato', async () => {
     const asked = await w.chat.photo({ text: ddtColumns({ number: '4464', rows: COLUMNS_ROWS_EXPLICIT, total: SUM_15 }), issues: PROVIDER_ISSUES }, 'archivia');
+    expect(body(asked)).toContain('VAN0250');
     const proposal = await w.chat.say('0,25 kg');
     expect(body(proposal)).toMatch(/Prezzi netti di tutte le 15 righe: somma 504,03 €, come il totale del documento\./);
     await w.chat.tap(verbId(proposal, 'confirm'));
@@ -574,7 +575,9 @@ describe('Telegram e WhatsApp simulato: stessa proposta e stessi controlli per l
     const tgProposal = await tgSay('0,25 kg');
     same(tgAsked, waAsked);
     same(tgProposal, waProposal);
-    expect(titles(tgProposal)).toEqual(buttonsOf(waProposal).buttons.map((b) => b.title));
+    const base = ['Archivia DDT', 'Correggi', 'Annulla'];
+    expect(buttonsOf(waProposal).buttons.map(b => b.title)).toEqual(WEB_UNDER_TEST ? [...base, 'Vedi prodotti'] : base);
+    expect(titles(tgProposal)).toEqual([...base, 'Vedi prodotti']);
     expect(text(tgProposal)).toMatch(/• FARINA 00 SACCO 10KG: 40 kg/);
   });
 

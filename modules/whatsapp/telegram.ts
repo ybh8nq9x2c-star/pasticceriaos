@@ -195,9 +195,9 @@ export function telegramHtml(body: string): string {
   }).join('\n');
 }
 
-/** Stessi limiti di WhatsApp (tre pulsanti, venti caratteri): si prova ciò che vedrà il cliente. */
+/** La fattura ha anche un quarto pulsante per consultare le righe. */
 export function telegramButtons(message: Extract<OutMessage, { type: 'buttons' }>): TelegramButton[][] {
-  return message.buttons.slice(0, 3).map((b) => [{ text: b.title.slice(0, 20), callback_data: b.id }]);
+  return message.buttons.slice(0, message.buttons[3]?.id.endsWith(':rows:0') ? 4 : 3).map((b) => [{ text: b.title.slice(0, 20), callback_data: b.id }]);
 }
 
 const mimeFromBytes = (bytes: Buffer): string | null => {

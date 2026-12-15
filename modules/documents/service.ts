@@ -19,6 +19,7 @@ import {
   isPriceProposalEligible, proposeInvoicePrices, type InvoicePriceProposal,
 } from './invoice-prices';
 import * as repo from './repository';
+export { packHistory } from './repository';
 import { refreshVatCheck } from './vat';
 import { normalizeName } from './matching';
 import { compareDocument, type VerificationLimit } from './compare';
@@ -152,7 +153,7 @@ async function compareSafely(documentId: string): Promise<AcquireOutcome['compar
  * L'esito è per parti: documento, file, confronto. Mai un «fatto» globale se
  * una parte è rimasta indietro.
  */
-export async function acquireDocument(raw: unknown, file?: File | null): Promise<AcquireOutcome> {
+export async function acquireDocument(raw: unknown, file?: File | null, detail?: import('./reading-detail').ReadingDetail): Promise<AcquireOutcome> {
   const orgId = await requireWriterOrg('registrare un documento');
   const input = createDocumentSchema.parse(raw);
   const hasFile = !!file && file.size > 0;
@@ -231,6 +232,7 @@ export async function acquireDocument(raw: unknown, file?: File | null): Promise
         storagePath,
         contentSha256:      sha,
         readingCoverage:    input.readingCoverage ?? null,
+        readingDetail:      detail,
         twinDocumentId:     input.sameAs ? sameIdentity[0]?.id ?? null : null,
         twinRelation:       input.sameAs ?? null,
       },

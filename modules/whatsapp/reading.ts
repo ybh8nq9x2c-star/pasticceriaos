@@ -27,7 +27,11 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { parseDdtText } from '@/modules/goods-receipts/ddt-parser';
-import { datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso, type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing } from '@/modules/goods-receipts/ddt-table';
+import {
+  datesIn, findItemTable, headerWithoutOtherData, readDdtFields, roleOfWord, segmentsOf, toIso,
+  type ColumnRole, type DdtFields, type DdtTable, type LineArithmetic, type LineDoubt, type LinePricing,
+  type LineVatSource, type PrintedCells,
+} from '@/modules/goods-receipts/ddt-table';
 import { parseText } from '@/modules/recipe-import/parse';
 import { fold } from './language';
 import { documentSupplier, senderContactLines, senderName, supplierWarning, unnamedSenderHeader, type SupplierNotice } from '@/modules/goods-receipts/supplier-names';
@@ -70,6 +74,7 @@ export interface DocumentLine {
   /** Codice articolo del fornitore com'è stampato nella sua colonna; null se il documento non lo riporta. */
   code: string | null;
   description: string;
+  cells?: PrintedCells;
   quantity: number | null;
   unit: UnitOfMeasure | null;
   /** L'unità com'è scritta sul documento quando non è una di quelle del gestionale (CFZ, CT…). */
@@ -96,8 +101,9 @@ export interface DocumentLine {
   expiryUnreadable?: boolean;
   lots?: { lot: string | null; expiry: string | null }[];
   listed?: { price: number | null; discount: string | null; factor: number | null; amount: number | null } | null;
-  /** 106 — aliquota IVA stampata sulla riga (colonna IVA della tabella), in percento. */
+  /** 106 — in percento. Un valore della colonna dei codici è solo indicativo. */
   vatRate?: number | null;
+  vatSource?: LineVatSource;
 }
 
 /** Un importo com'è stampato («1.234,56», «545,90», «545.90») → numero; null se non è un importo. */
@@ -214,7 +220,7 @@ export function readVatSummary(text: string): VatSummaryRead[] {
   // articoli letti per intero non sono mai righe del riepilogo, anche se portano un'aliquota e due importi.
   const raw = text.split(/\r?\n/u);
   const table = findItemTable(raw);
-  const itemRows = new Set((table?.lines ?? []).filter((l) => l.quantity !== null && l.doubt === null).map((l) => l.sourceLine));
+  const itemRows = new Set((table?.lines ?? []).filter((l) => l.quantity !== null).map((l) => l.sourceLine));
   const out: VatSummaryRead[] = [];
   let headerAt = -10;
   for (let i = table ? table.headerLine + 1 : 0; i < raw.length; i++) {
@@ -536,8 +542,10 @@ function textLines(rawLines: readonly string[], sources?: number[]): Omit<Docume
     lines.push({ code: null, description, quantity: null, unit: holeUnit ? HOLE_UNIT[holeUnit[1].toLowerCase()] : null, unitSaid: null, doubt: 'unreadable', check: null, printed: null, lotNumber: lot ? lot[1] : null, lotUnreadable: lotHole, handwritten: null, order: index });
   });
   lines.sort((a, b) => a.order - b.order);
-  sources?.push(...lines.map((l) => l.order));
-  return lines.map(({ order: _order, ...line }) => line);
+  return lines.map(({ order, ...line }) => {
+    sources?.push(order);
+    return line;
+  });
 }
 
 /**
@@ -618,9 +626,10 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   const found: Omit<DocumentLine, 'ingredientProductId'>[] = table
     ? table.lines.map((l) => ({
         code: l.code,
+        ...(l.cells ? { cells: l.cells } : {}), ...(l.vatSource ? { vatSource: l.vatSource } : {}),
         description: l.description || (l.code ? `Articolo ${l.code}` : `Riga ${l.row} della tabella`),
         quantity: l.doubt === 'alignment' || l.doubt === 'unrecognized' ? null : l.quantity,
-        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.doubt === 'arithmetic' ? l.arithmetic : null, printed: l.printed,
+        unit: l.unit, unitSaid: l.unitSaid, doubt: l.doubt, check: l.arithmetic, printed: l.printed,
         lotNumber: l.lotNumber, lotUnreadable: l.lotUnreadable, handwritten: l.handwritten,
         ...(l.expiry ? { expiry: l.expiry } : {}), ...(l.expiryUnreadable ? { expiryUnreadable: true } : {}),
         ...(l.lots ? { lots: l.lots } : {}), ...(l.listed ? { listed: l.listed } : {}), ...(l.vatRate ? { vatRate: l.vatRate } : {}),

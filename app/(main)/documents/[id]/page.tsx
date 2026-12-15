@@ -5,7 +5,10 @@
 // =============================================================================
 
 import { summaryFromLines, vatCheckHeadline, vatIssueText, vatKeyLabel } from '@/modules/fiscal/document-vat';
-import { toCents } from '@/modules/fiscal/vat';
+import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
+import { toCents, vatRateLabel } from '@/modules/fiscal/vat';
+import type { ReadingDetail, RecordedLine } from '@/modules/documents/reading-detail';
+import { formatQuantityFull } from '@/lib/units';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
@@ -15,7 +18,7 @@ import { requireSession } from '@/modules/identity/service';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
 import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
 import type { ReceiptStatus } from '@/lib/database.types';
-import { formatUnitPrice } from '@/lib/price-format';
+import { formatPriceAmount, formatUnitPrice } from '@/lib/price-format';
 import { ConfirmCopiedLines } from './ConfirmCopiedLines';
 import { VatSummaryEditor } from './VatSummaryEditor';
 import { listOrders } from '@/modules/ordering/service';
@@ -37,6 +40,114 @@ export const metadata: Metadata = { title: 'Documento' };
 
 function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' });
+}
+
+function invoiceEstimate(doc: CommercialDocument) {
+  const detail = doc.readingDetail;
+  if (doc.documentType !== 'invoice' || doc.fromEInvoice || doc.vatSummary.length ||
+      doc.readingCoverage === 'partial' || !detail?.estimateAllowed) return null;
+  const estimate = estimateInvoiceVat(detail.lines);
+  if (!estimate || (doc.totalAmount !== null && toCents(doc.totalAmount) !== toCents(estimate.total))) return null;
+  return estimate;
+}
+
+function ReadProduct({ line, position }: { line: RecordedLine; position: number }) {
+  return (
+    <p className="text-sm font-semibold text-ink [overflow-wrap:anywhere]">
+      <span className="mr-1 font-normal text-ink-muted">Riga {position}</span>{' '}
+      {line.code && <><span className="mr-1 font-mono text-xs text-ink-muted">{line.code}</span>{' '}</>}
+      {line.description}
+    </p>
+  );
+}
+
+function printedUnit(line: RecordedLine) {
+  if (line.unitSaid) return line.unitSaid;
+  if (!line.conversion) return line.unit;
+  return line.conversion.count === 1 ? 'confezione' : 'confezioni';
+}
+
+/** I numeri di riga appartengono alla lettura. Abbinamenti successivi possono riordinare la tabella del documento. */
+function DocumentReading({ detail }: { detail: ReadingDetail }) {
+  const changed = detail.lines.flatMap((line, i) => line.conversion || line.corrected ? [{ line, position: i + 1 }] : []);
+  const origin = { description: 'Formato letto nella descrizione', history: 'Formato già usato per questo articolo', operator: 'Formato indicato in chat' };
+  return (
+    <section className="min-w-0 overflow-hidden rounded-xl border border-border bg-surface-2" data-testid="doc-reading">
+      {changed.length > 0 && (
+        <div className="border-b border-divider">
+          <h2 className="px-4 pt-4 text-sm font-semibold text-ink sm:px-6">Conversioni e correzioni</h2>
+          <ul className="divide-y divide-divider">
+            {changed.map(({ line, position }) => {
+              const conversion = line.conversion;
+              const sourceQuantity = line.cells?.quantity;
+              return (
+                <li key={position} className="space-y-1 px-4 py-3 sm:px-6" data-testid="doc-reading-change">
+                  <ReadProduct line={line} position={position} />
+                  <p className="text-sm tabular-nums text-ink [overflow-wrap:anywhere]">
+                    {!conversion && sourceQuantity ? (
+                      <>{sourceQuantity} {line.cells?.unit} →{' '}</>
+                    ) : !conversion && line.printed && line.printed.quantity !== line.quantity && (
+                      <>{formatQuantityFull(line.printed.quantity)} {line.unitSaid || line.unit} →{' '}</>
+                    )}
+                    {conversion && <>
+                      {formatQuantityFull(conversion.count)} {printedUnit(line)}
+                      {conversion.perPack !== null && <> × {formatQuantityFull(conversion.perPack)} {line.unit}</>} →{' '}
+                    </>}
+                    <strong>{formatQuantityFull(line.quantity)} {line.unit}</strong>
+                  </p>
+                  <p className="text-xs text-ink-muted">
+                    {line.corrected && 'Quantità corretta in chat. '}
+                    {conversion && origin[conversion.via]}
+                    {conversion?.remember && ' · Formato da riutilizzare'}
+                  </p>
+                </li>
+              );
+            })}
+          </ul>
+        </div>
+      )}
+      <details>
+        <summary className="min-h-11 cursor-pointer px-4 py-3 text-sm font-semibold text-primary sm:px-6">
+          Dati letti sul documento · {detail.lines.length === 1 ? '1 riga' : `${detail.lines.length} righe`}
+        </summary>
+        <ol className="divide-y divide-divider border-t border-divider">
+          {detail.lines.map((line, i) => {
+            const cells = line.cells;
+            const printedQty = line.printed?.quantity ?? line.conversion?.count ?? (line.corrected ? null : line.quantity);
+            const vat = line.vatRate != null ? vatRateLabel(line.vatRate) : null;
+            const fields: [string, string | undefined | null][] = [
+              ['Colli', cells?.packages],
+              ['Quantità', cells?.quantity ? [cells.quantity, cells.unit].filter(Boolean).join(' ')
+                : printedQty !== null ? `${formatQuantityFull(printedQty)} ${printedUnit(line)}` : null],
+              ['Scadenza', cells?.expiry],
+              ['Prezzo unitario', cells?.price],
+              ['Sconto', cells?.discount],
+              ['Prezzo unitario netto', line.printed && (!cells?.price || cells.discount) ? `€${formatPriceAmount(line.printed.net)}` : null],
+              ['Importo', cells?.amount || (line.printed ? `€${formatCurrency(line.printed.amount)}` : null)],
+              [line.vatSource === 'explicit' ? 'IVA' : 'C.I.', cells?.vat || (line.vatSource === 'explicit' ? vat : null)],
+              ['Aliquota stimata dal C.I.', line.vatSource === 'code' ? vat : null],
+            ];
+            return (
+              <li key={i} className="space-y-2 px-4 py-4 sm:px-6" data-testid="doc-reading-line">
+                <ReadProduct line={line} position={i + 1} />
+                <dl className="grid grid-cols-2 gap-x-4 gap-y-2 sm:grid-cols-3">
+                  {fields.map(([name, value]) => value && (
+                    <div key={name} className="min-w-0">
+                      <dt className="text-xs text-ink-muted">{name}</dt>
+                      <dd className="text-sm tabular-nums text-ink [overflow-wrap:anywhere]">{value}</dd>
+                    </div>
+                  ))}
+                </dl>
+                {(line.uncertain || line.vatSource === 'ambiguous') && (
+                  <p className="text-xs text-warning-strong">{line.uncertain ? 'Verifica questa riga sul documento.' : 'Controlla l’aliquota IVA sul documento.'}</p>
+                )}
+              </li>
+            );
+          })}
+        </ol>
+      </details>
+    </section>
+  );
 }
 
 export default async function DocumentDetailPage(props: {
@@ -64,6 +175,8 @@ export default async function DocumentDetailPage(props: {
   // Collegamenti (best-effort): la pagina resta leggibile se non si caricano.
   const links = await getDocumentLinks(doc.id).catch(() => null);
   const cmp = doc.comparison;
+  const estimate = invoiceEstimate(doc);
+  const invoiceReading = doc.documentType === 'invoice' && !doc.fromEInvoice && doc.readingDetail;
   const qty = (n: number) => String(Math.round(n * 10000) / 10000).replace('.', ',');
   // ADR 007: fattura verificata → prezzi PROPOSTI (best-effort: null = non leggibile).
   const priceProposal = isPriceProposalEligible(doc.documentType, doc.documentStatus)
@@ -111,7 +224,7 @@ export default async function DocumentDetailPage(props: {
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="lg:col-span-2 space-y-6">
+        <div className="min-w-0 lg:col-span-2 space-y-6">
           {/* File allegato (signed URL, 1h) */}
           {fileUrl && (
             <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
@@ -195,6 +308,8 @@ export default async function DocumentDetailPage(props: {
             </section>
           )}
 
+          {doc.readingDetail && <DocumentReading detail={doc.readingDetail} />}
+
           {/* Righe con varianze */}
           <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
             <div className="px-6 py-4 border-b border-divider">
@@ -222,7 +337,7 @@ export default async function DocumentDetailPage(props: {
                         <span className="block text-xs text-danger">non corrisponde a righe ordine</span>
                       )}
                     </td>
-                    <td className="px-6 py-3 text-right font-mono">{l.quantity} <span className="text-xs text-ink-muted">{UNIT_SHORT[l.unit]}</span></td>
+                    <td className="px-6 py-3 text-right font-mono">{formatQuantityFull(l.quantity)} <span className="text-xs text-ink-muted">{UNIT_SHORT[l.unit]}</span></td>
                     <td className="px-6 py-3 text-right font-mono text-ink-muted">
                       {l.unitPrice !== null ? formatUnitPrice(l.unitPrice, l.unit, { derived: false }) : '—'}
                     </td>
@@ -268,15 +383,29 @@ export default async function DocumentDetailPage(props: {
             <section className="bg-surface-2 rounded-xl border border-border p-5 space-y-3" data-testid="doc-vat" data-vat-status={doc.vatCheck?.status ?? 'none'}>
               <h2 className="font-semibold text-ink">IVA del documento</h2>
               {(() => {
-                const rows = doc.vatSummary.length > 0
-                  ? doc.vatSummary.map((r) => ({ vatRate: r.vatRate, vatNature: r.vatNature, taxable: r.taxable, tax: r.tax }))
+                // Una lettura incompleta o incoerente non deve produrre una seconda stima dalle sole righe leggibili.
+                const rows = doc.vatSummary.length > 0 ? doc.vatSummary
+                  : invoiceReading ? (estimate?.rows ?? []).map(r => ({ ...r, vatNature: null }))
                   : summaryFromLines(doc.lines.map((l) => ({ totalCents: l.lineTotal === null ? null : toCents(l.lineTotal), vatRate: l.vatRate, vatNature: l.vatNature })))
                       .map((r) => ({ vatRate: r.vatRate, vatNature: r.vatNature, taxable: r.taxableCents / 100, tax: r.taxCents / 100 }));
                 return rows.length === 0 ? (
-                  <p className="text-sm text-ink-muted">Nessuna riga ha l’aliquota IVA: questo documento non entra nel riepilogo IVA.</p>
+                  <p className="text-sm text-ink-muted">
+                    {invoiceReading ? 'Riepilogo IVA da verificare. Controlla imponibile e imposta sul documento originale.'
+                      : 'Nessuna riga ha l’aliquota IVA: questo documento non entra nel riepilogo IVA.'}
+                  </p>
                 ) : (
                   <>
-                    <table className="w-full text-sm" data-testid="doc-vat-summary">
+                    {estimate && (
+                      <div className="rounded-lg bg-warning-light p-3 text-sm text-ink" data-testid="doc-vat-estimate">
+                        <p className="font-semibold">Stima IVA da verificare</p>
+                        <p className="mt-1">Calcolata sugli importi delle righe lette.
+                          {doc.readingDetail?.lines.some(line => line.vatSource === 'code') && ' Le aliquote ricavate dal codice C.I. sono indicative.'}
+                          {' '}Queste cifre restano fuori dal riepilogo mensile finché non verifichi e salvi gli importi.</p>
+                      </div>
+                    )}
+                    <div className="overflow-x-auto">
+                    <table className="w-full text-sm" data-testid={estimate ? 'doc-vat-estimate-table' : 'doc-vat-summary'}>
+                      {estimate && <caption className="sr-only">Stima dell’IVA per aliquota</caption>}
                       <thead><tr className="text-left text-xs text-ink-muted"><th className="py-1 font-medium">IVA</th><th className="py-1 text-right font-medium">Imponibile</th><th className="py-1 text-right font-medium">Imposta</th></tr></thead>
                       <tbody>
                         {rows.map((r) => (
@@ -287,15 +416,32 @@ export default async function DocumentDetailPage(props: {
                           </tr>
                         ))}
                       </tbody>
+                      {estimate && (
+                        <tfoot className="border-t border-divider font-semibold">
+                          <tr>
+                            <th scope="row" className="py-2 text-left">Totali</th>
+                            <td className="py-2 text-right font-mono tnum">€{formatCurrency(estimate.taxable)}</td>
+                            <td className="py-2 text-right font-mono tnum">€{formatCurrency(estimate.tax)}</td>
+                          </tr>
+                          <tr>
+                            <th scope="row" colSpan={2} className="text-left">Totale stimato con IVA</th>
+                            <td className="text-right font-mono tnum">€{formatCurrency(estimate.total)}</td>
+                          </tr>
+                        </tfoot>
+                      )}
                     </table>
-                    <p className="text-xs text-ink-muted">
-                      {doc.vatSummary.length > 0 ? 'Riepilogo com’è scritto sul documento.' : 'Riepilogo ricavato dalle righe: il documento non lo riporta.'}
-                      {doc.fromEInvoice ? ' Importato dalla fattura elettronica.' : ''}
-                    </p>
+                    </div>
+                    {!estimate && (
+                      <p className="text-xs text-ink-muted">
+                        {doc.vatSummary.some(row => row.source === 'operator') ? 'Riepilogo salvato manualmente.'
+                          : doc.vatSummary.length > 0 ? 'Riepilogo com’è scritto sul documento.' : 'Riepilogo ricavato dalle righe del documento.'}
+                        {doc.fromEInvoice ? ' Importato dalla fattura elettronica.' : ''}
+                      </p>
+                    )}
                   </>
                 );
               })()}
-              {doc.vatCheck && (
+              {doc.vatCheck && (!estimate || doc.vatCheck.status === 'mismatch') && (
                 <div className={doc.vatCheck.status === 'ok' ? 'text-sm text-success-strong' : 'text-sm text-warning-strong'} data-testid="doc-vat-check">
                   <p className="font-semibold">{vatCheckHeadline(doc.vatCheck)}</p>
                   {doc.vatCheck.issues.length > 0 && (
@@ -304,8 +450,8 @@ export default async function DocumentDetailPage(props: {
                 </div>
               )}
               {canWrite && !doc.fromEInvoice && (
-                <VatSummaryEditor documentId={doc.id} hasSummary={doc.vatSummary.length > 0}
-                  initial={doc.vatSummary.filter((r) => r.vatNature === null && [4, 5, 10, 22].includes(r.vatRate)).map((r) => ({ vatRate: r.vatRate, taxable: r.taxable, tax: r.tax }))} />
+                <VatSummaryEditor documentId={doc.id} hasSummary={doc.vatSummary.length > 0} estimated={!!estimate}
+                  initial={estimate?.rows ?? doc.vatSummary.filter((r) => r.vatNature === null && [4, 5, 10, 22].includes(r.vatRate)).map((r) => ({ vatRate: r.vatRate, taxable: r.taxable, tax: r.tax }))} />
               )}
             </section>
           )}

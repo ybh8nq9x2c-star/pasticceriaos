@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 138_recipe_pieces_per_batch.sql
+// Ultima migration della catena al momento della generazione: 139_document_reading_detail.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -167,14 +167,14 @@ isOneToOne: false
                   ]
                 },"commercial_documents": {
                   Row: {
-                    "comparison": Json | null,"content_sha256": string | null,"created_at": string,"delivery_date": string | null,"document_date": string,"document_number": string | null,"document_status": Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date": string | null,"einvoice": Json | null,"file_url": string | null,"goods_amount": number | null,"id": string,"marketplace_order_id": string | null,"matched_at": string | null,"notes": string | null,"organization_id": string,"other_amount": number | null,"purchase_order_id": string | null,"reading_coverage": string | null,"storage_path": string | null,"subtotal_amount": number | null,"supplier_id": string | null,"supplier_read": Json | null,"tax_amount": number | null,"total_amount": number | null,"transport_amount": number | null,"twin_document_id": string | null,"twin_relation": string | null,"updated_at": string,"uploaded_by_org_id": string | null,"vat_check": Json | null
+                    "comparison": Json | null,"content_sha256": string | null,"created_at": string,"delivery_date": string | null,"document_date": string,"document_number": string | null,"document_status": Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date": string | null,"einvoice": Json | null,"file_url": string | null,"goods_amount": number | null,"id": string,"marketplace_order_id": string | null,"matched_at": string | null,"notes": string | null,"organization_id": string,"other_amount": number | null,"purchase_order_id": string | null,"reading_coverage": string | null,"reading_detail": Json | null,"storage_path": string | null,"subtotal_amount": number | null,"supplier_id": string | null,"supplier_read": Json | null,"tax_amount": number | null,"total_amount": number | null,"transport_amount": number | null,"twin_document_id": string | null,"twin_relation": string | null,"updated_at": string,"uploaded_by_org_id": string | null,"vat_check": Json | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date": string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id": string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
+                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date": string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type": Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id": string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"reading_detail"?: Json | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
                   }
                   Update: {
-                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date"?: string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type"?: Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
+                    "comparison"?: Json | null,"content_sha256"?: string | null,"created_at"?: string,"delivery_date"?: string | null,"document_date"?: string,"document_number"?: string | null,"document_status"?: Database["public"]['Enums']["document_status"],"document_type"?: Database["public"]['Enums']["document_type"],"due_date"?: string | null,"einvoice"?: Json | null,"file_url"?: string | null,"goods_amount"?: number | null,"id"?: string,"marketplace_order_id"?: string | null,"matched_at"?: string | null,"notes"?: string | null,"organization_id"?: string,"other_amount"?: number | null,"purchase_order_id"?: string | null,"reading_coverage"?: string | null,"reading_detail"?: Json | null,"storage_path"?: string | null,"subtotal_amount"?: number | null,"supplier_id"?: string | null,"supplier_read"?: Json | null,"tax_amount"?: number | null,"total_amount"?: number | null,"transport_amount"?: number | null,"twin_document_id"?: string | null,"twin_relation"?: string | null,"updated_at"?: string,"uploaded_by_org_id"?: string | null,"vat_check"?: Json | null
                   }
                   Relationships: [
                     {
@@ -3093,6 +3093,11 @@ isOneToOne: false
                            },
 "discard_work_draft":
 { Args: { "p_kind": string,"p_scope"?: string,"p_seq"?: number,"p_writer_id"?: string }; Returns: boolean
+                           },
+"document_pack_history":
+{ Args: { "p_codes": (string)[],"p_supplier": string }; Returns: {
+              "item": Json
+            }[]
                            },
 "effective_vat_regime":
 { Args: { "p_legal_form": string,"p_regime": string }; Returns: string
