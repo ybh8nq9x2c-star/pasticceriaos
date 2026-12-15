@@ -1,6 +1,6 @@
 // =============================================================================
 // <ActivityLink> — accesso al feed «Avvisi» (UX-21) con il numero di messaggi
-// non letti. Distinto dalla campanella, che resta per le scorte sotto soglia.
+// non letti. La campanella comprende anche le segnalazioni di Magazzino.
 // =============================================================================
 
 import Link from 'next/link';

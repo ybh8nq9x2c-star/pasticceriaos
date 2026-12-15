@@ -26,13 +26,11 @@ import {
 
 interface AppTopbarProps {
   variant?: 'customer' | 'supplier';
-  /** Conteggio alert reali (scorte sotto soglia) per la campanella. */
-  lowStockCount?: number;
   /** Avvisi non letti, separati dalle proposte che si possono confermare. */
   activityUnread?: number;
 }
 
-export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnread = 0 }: AppTopbarProps) {
+export function AppTopbar({ variant = 'customer', activityUnread = 0 }: AppTopbarProps) {
   const pathname = useNavigationPath();
   const sections = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
@@ -73,15 +71,7 @@ export function AppTopbar({ variant = 'customer', lowStockCount = 0, activityUnr
           </Link>
         )}
         {variant === 'customer' && <ActivityLink unread={activityUnread} active={item === CUSTOMER_NOTICES} />}
-        <NotificationBell
-          count={lowStockCount}
-          href={variant === 'customer' ? '/inventory' : '/supplier/orders'}
-          label={
-            variant === 'customer'
-              ? `${lowStockCount} ingredienti sotto soglia`
-              : `${lowStockCount} ordini da evadere`
-          }
-        />
+        <NotificationBell supplier={variant === 'supplier'} />
         {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-10 h-10 coarse:w-11 coarse:h-11 rounded-lg text-ink-muted hover:text-ink hover:bg-surface-offset transition-colors" />}
         <ThemeToggle />
         {isHome && <BrandLogo height={28} className="ml-3 pl-4 border-l border-divider" />}

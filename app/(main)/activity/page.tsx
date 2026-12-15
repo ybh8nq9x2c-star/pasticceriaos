@@ -2,13 +2,13 @@
 // app/(main)/activity/page.tsx — Da confermare, ricevute e avvisi.
 // Feed della tabella `notifications`: conferme e segnalazioni dal portale
 // fornitore, documenti allegati, avvisi scadenze, anomalie della riconciliazione
-// notturna. La campanella resta l'indicatore delle scorte sotto soglia.
+// notturna. La campanella include gli avvisi e le segnalazioni di Magazzino.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Activity as ActivityIcon, AlertTriangle, Info, OctagonAlert } from 'lucide-react';
-import { getLastNightlyCheck, listActivity } from '@/modules/activity/service';
+import { getLastNightlyCheck, listActivity, countUnreadActivity } from '@/modules/activity/service';
 import { activityCta, activityHref, groupByDay, nightlyCheckText } from '@/modules/activity/display';
 import type { ActivityKind } from '@/modules/activity/types';
 import { PageHeader } from '@/components/ui/PageHeader';
@@ -195,13 +195,14 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
     );
   }
 
-  const [items, nightly] = await Promise.all([
+  const [outstanding, items, nightly] = await Promise.all([
+    countUnreadActivity().catch(() => undefined),
     listActivity(50),
     // best-effort: senza 065 applicata la pagina resta utilizzabile
     getLastNightlyCheck().catch(() => undefined),
   ]);
   const check = nightly === undefined ? null : nightlyCheckText(nightly, new Date());
-  const unread = items.filter((i) => !i.read).length;
+  const unread = outstanding ?? items.filter((i) => !i.read).length;
   const groups = groupByDay(items, new Date());
   const latest = items[0]?.createdAt ?? null;
 
@@ -210,7 +211,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
       <PageHeader
         title="Avvisi"
         subtitle="Aggiornamenti su fornitori, documenti, scadenze e controlli notturni."
-        action={unread > 0 ? <MarkAllReadButton /> : undefined}
+        action={<MarkAllReadButton unread={unread} />}
       />
 
       <div className="flex flex-wrap gap-x-4">
@@ -236,7 +237,7 @@ export default async function ActivityPage({ searchParams }: { searchParams: Pro
         {latest
           ? <>Ultimo avviso ricevuto: <strong className="text-ink">{new Date(latest).toLocaleString('it-IT', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })}</strong>{unread > 0 ? <> · {unread} da leggere</> : null}.</>
           : 'Nessun avviso ricevuto finora.'}
-        {' '}Le scorte sotto soglia restano sulla campanella.
+        {' '}Le scorte da controllare restano in Magazzino.
       </p>
 
       {items.length === 0 ? (

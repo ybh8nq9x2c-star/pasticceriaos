@@ -73,7 +73,7 @@ workspace bypassando i guard.
   stesso agente di Telegram (`components/agent/AgentChat.tsx`, `modules/whatsapp/web.ts`), con il giorno della scheda
   come contesto verificato dal server. Il codice e i dati della chat si caricano solo all'apertura del pannello.
 - **Canale**: `ChannelChip` mostra ciò che è vero in questo ambiente (`modules/whatsapp/access.ts`): Telegram in
-  produzione collegato («Scrivi su Telegram», link `t.me` del bot) o da collegare («Collega Telegram», WhatsApp non
+  produzione già collegato (nessuna scorciatoia, bot in Impostazioni) o da collegare («Collega Telegram», WhatsApp non
   configurato, stato **letto**) — ADR 017; banco di prova Telegram collegato («Chat di prova: Telegram»), «Collega la
   chat di prova» (banco attivo, WhatsApp non configurato, stato del collegamento **letto**), WhatsApp collegato,
   «Collega WhatsApp» (ogni membro, ADR 015), oppure nulla.

@@ -3,6 +3,7 @@
 // Business logic per inventory movements e livelli.
 // =============================================================================
 
+import { createHash } from 'node:crypto';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, stripRpcPrefix } from '@/lib/errors';
@@ -382,10 +383,12 @@ export async function getLowStockAlerts(): Promise<LowStockAlert[]> {
   return repo.listLowStockAlerts(orgId);
 }
 
-/** Numero delle scorte sotto soglia per il badge del menu: conta sul database, senza trasferire le righe. */
-export async function countLowStockAlerts(): Promise<number> {
+// Il dispositivo memorizza solo impronte opache. Un movimento o una soglia cambiata
+// generano una nuova segnalazione, anche se il numero di ingredienti rimane uguale.
+export async function getStockAlertKeys(): Promise<string[]> {
   const orgId = await requireOrgId();
-  return repo.countLowStockAlerts(orgId);
+  const versions = await repo.listStockAlertVersions(orgId);
+  return versions.map(v => createHash('sha256').update(JSON.stringify([orgId, ...v])).digest('hex').slice(0, 24));
 }
 
 // ---------------------------------------------------------------------------

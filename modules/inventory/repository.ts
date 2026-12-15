@@ -304,15 +304,15 @@ export async function listLowStockAlerts(orgId: string): Promise<LowStockAlert[]
   }));
 }
 
-/** Quante scorte sono sotto soglia: solo il numero (il badge del menu non ha bisogno delle righe). */
-export async function countLowStockAlerts(orgId: string): Promise<number> {
-  const supabase = await createClient();
-  const { count, error } = await supabase
-    .from('v_inventory_stock_full')
-    .select('ingredient_product_id', { count: 'exact', head: true })
-    .eq('organization_id', orgId).or(STOCK_EXCEPTION_FILTER);
+// Solo le colonne che identificano la segnalazione vista. Stesso filtro di Magazzino.
+export async function listStockAlertVersions(orgId: string) {
+  const db = await createClient();
+  const { data, error } = await readAllPages((from, to) => db.from('v_inventory_stock_full')
+    .select('ingredient_product_id, current_quantity, min_threshold, last_updated_at')
+    .eq('organization_id', orgId).or(STOCK_EXCEPTION_FILTER)
+    .order('ingredient_product_id').range(from, to));
   if (error) throw mapSupabaseError(error);
-  return count ?? 0;
+  return data.map(r => [r.ingredient_product_id, r.current_quantity, r.min_threshold, r.last_updated_at]);
 }
 
 // ---------------------------------------------------------------------------

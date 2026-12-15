@@ -21,7 +21,7 @@ import { ReadyBadge } from '@/components/today/ReadyBadge';
 import { ThemeToggle } from '@/components/shared/ThemeToggle';
 import { HelpLauncher } from '@/components/help/HelpLauncher';
 import { Badge } from '@/components/ui/Badge';
-import { ChannelChip } from '@/components/today/ChannelChip';
+import { ChannelChip, channelCopy } from '@/components/today/ChannelChip';
 import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
   CUSTOMER_CONTEXT_NAV, CUSTOMER_MOBILE_MENU, CUSTOMER_BOTTOM, CUSTOMER_DECISIONS, CUSTOMER_NOTICES,
@@ -142,12 +142,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             </Link>
           )}
           {variant === 'customer' && <HelpLauncher className="inline-flex items-center justify-center w-11 h-11 rounded-lg text-ink-muted hover:text-ink active:bg-surface-offset transition-colors shrink-0" />}
-          <NotificationBell
-            count={variant === 'customer' ? lowStockCount : 0}
-            href={variant === 'customer' ? '/inventory' : '/supplier/orders'}
-            label={`${lowStockCount} ingredienti sotto soglia`}
-            className="w-11 h-11 shrink-0"
-          />
+          <NotificationBell supplier={variant === 'supplier'} />
           {variant === 'customer' && homeLink}
         </div>
       </header>
@@ -249,7 +244,7 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
               })}
             </div>
 
-            {variant === 'customer' && channel && (
+            {variant === 'customer' && channel && channelCopy(channel) && (
               <div className="px-2 py-1 border-t border-divider">
                 <ChannelChip access={channel} variant="nav" />
               </div>

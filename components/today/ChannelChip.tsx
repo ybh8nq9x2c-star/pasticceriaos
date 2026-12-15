@@ -20,13 +20,12 @@ type Copy = { text: string; href: string | null; external?: boolean; channel: st
 export function channelCopy(access: ChannelAccess): Copy | null {
   switch (access.kind) {
     case 'none':
+    case 'telegram_active':
       return null;
     case 'telegram_test':
       return { text: 'Chat di prova: Telegram', href: null, channel: 'telegram-test', action: false };
     case 'telegram_link':
       return { text: 'Collega la chat di prova', href: '/settings', channel: 'telegram-link', action: true };
-    case 'telegram_active':
-      return { text: 'Scrivi su Telegram', href: access.href, external: true, channel: 'telegram', action: true };
     case 'telegram_connect':
       return { text: 'Collega Telegram', href: '/settings', channel: 'telegram-connect', action: true };
     case 'whatsapp_link':

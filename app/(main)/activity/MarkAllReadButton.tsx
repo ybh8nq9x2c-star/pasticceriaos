@@ -1,23 +1,22 @@
 'use client';
 
-import { useActionState } from 'react';
+import { useNotices } from '@/components/shared/NoticeProvider';
 import { CheckCheck } from 'lucide-react';
-import { markAllActivityReadAction } from '@/modules/activity/actions';
-import { IDLE_STATE } from '@/lib/utils';
 
-export function MarkAllReadButton() {
-  const [state, action, pending] = useActionState(markAllActivityReadAction, IDLE_STATE);
+export function MarkAllReadButton({ unread }: { unread: number }) {
+  const { stock, readAll, pending, error } = useNotices();
+  if (!unread && !stock && !error) return null;
   return (
-    <form action={action} className="flex items-center gap-2">
-      {state.status === 'error' && <span role="alert" className="text-xs text-danger">{state.error}</span>}
+    <div className="flex items-center gap-2">
+      {error && <span role="alert" className="text-xs text-danger">{error}</span>}
       <button
-        type="submit"
+        type="button" onClick={() => readAll(unread)}
         disabled={pending}
         className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg border border-border text-sm font-semibold text-ink hover:bg-surface-offset disabled:opacity-60 whitespace-nowrap"
       >
         <CheckCheck size={16} aria-hidden="true" />
-        {pending ? 'Un attimo…' : 'Segna tutto come letto'}
+        {pending ? 'Un attimo…' : 'Leggi tutto'}
       </button>
-    </form>
+    </div>
   );
 }

@@ -77,11 +77,11 @@ test.describe('Telegram in produzione — Impostazioni, collegamento personale, 
     await expect(page.getByTestId('telegram-link-active')).toContainText(String(CHAT).slice(-4));
     await expect(page.getByTestId('telegram-link-active')).not.toContainText(String(CHAT));
 
-    // La home porta al bot giusto.
+    // A collegamento attivo il bot rimane in Impostazioni, senza richiami in console.
     await page.goto('/dashboard');
-    const chip = page.getByTestId('home-channel');
-    await expect(chip).toHaveAttribute('data-channel', 'telegram');
-    await expect(chip).toHaveAttribute('href', `https://t.me/${BOT}`);
+    await expect(page.getByRole('link', { name: 'Stato del turno' })).toBeVisible();
+    await expect(page.getByTestId('home-channel')).toHaveCount(0);
+    await expect(page.getByTestId('nav-channel')).toHaveCount(0);
 
     // Revoca dal sito: la chat torna sconosciuta, senza dati.
     await page.goto('/settings');

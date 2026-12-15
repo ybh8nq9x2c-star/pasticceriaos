@@ -14,7 +14,7 @@ import { useNavigationPath } from './useNavigationPath';
 import { ChevronDown, Menu } from 'lucide-react';
 import { Logo, LogoMark } from '@/components/shared/Logo';
 import { OrgBadge } from '@/components/layout/OrgBadge';
-import { ChannelChip } from '@/components/today/ChannelChip';
+import { ChannelChip, channelCopy } from '@/components/today/ChannelChip';
 import { ReadyBadge } from '@/components/today/ReadyBadge';
 import type { ChannelAccess } from '@/modules/whatsapp/access';
 import {
@@ -80,7 +80,7 @@ export function AppSidebar({
 
       {/* Canale + org badge */}
       <div className="p-2 xl:p-3 border-t border-divider shrink-0">
-        {variant === 'customer' && channel && (
+        {variant === 'customer' && channel && channelCopy(channel) && (
           <div className="mb-1">
             <div className="xl:hidden"><ChannelChip access={channel} variant="nav" collapsed /></div>
             <div className="hidden xl:block"><ChannelChip access={channel} variant="nav" /></div>
