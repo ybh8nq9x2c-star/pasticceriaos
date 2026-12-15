@@ -990,6 +990,23 @@ Un fornitore dell'anagrafica può essere «di carta» (email, portale, manuale) 
 
 Collaudi: `__tests__/shared-order.test.ts`, `__integration__/10-ordini-collegati.itest.ts`, e2e `86` T7.
 
+### Arrivi su ordine condiviso (144 e 145)
+
+Le domande sugli ordini e sui ricevimenti leggono `listSharedReceiptOrders`. Una quantità dettata,
+un DDT e una fattura possono riferirsi anche a un ordine che il fornitore non ha ancora aggiornato.
+`handlers/shared-arrival.ts` mostra la scelta tra ordine condiviso, ordine esterno compatibile
+e acquisto a parte. Quest’ultima voce resta disponibile anche se l’ordine condiviso è già preparato.
+«È arrivato tutto» usa il solo residuo.
+
+La conferma `receipts.prepare_shared` prepara l’ordine con i collegamenti mostrati, senza caricare
+le scorte. Il motore conserva il riferimento alla foto e riprende la richiesta originale per
+l’anteprima del carico. Se manca un collegamento o esiste un carico libero recente, si apre la scheda
+dell’ordine. «Ricontrolla» legge di nuovo le quantità e si ferma se nel frattempo la consegna è
+stata collegata. I DDT successivi restano sullo stesso ordine. Per una fattura con DDT richiamato
+o ricevimento già aperto si controlla prima il ricevimento nell’app.
+
+Prove in `__tests__/shared-arrival.test.ts` e `__integration__/85-ricevimento-condiviso.itest.ts`.
+
 ## Telegram: produzione e banco di prova
 
 Dal 2026-12-05 (ADR 017) il bot attuale serve la **produzione** sul dominio pubblico; il **banco di prova**
@@ -1194,10 +1211,16 @@ cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
 ## Pratica del DDT da UNA foto (100, 10 dicembre 2026, candidato `feat/ddt-ricevimento-foto`)
 
 Una foto di DDT → «Merce arrivata» → `receipts.practice_open`: il tocco su «Merce arrivata» **è** la conferma
-dell'apertura (`engine.showPrepared`, nessun «Apri pratica»). Una lettura del lettore, il documento archiviato
+dell'apertura (`engine.showPrepared`, nessun «Apri pratica»). Una sola lettura, il documento salvato
 (`documents/practice.ts`), un ricevimento-pratica scritto da `receive_delivery_note` v2 con `practice: true` e
 **nessun carico**; segue subito la prima domanda o il riepilogo «Registra carico». Un DDT pulito: due tocchi.
 La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza confezioni e quantità, chieste dopo).
+
+Il nuovo DDT si trova in **Magazzino › Documenti › Attivi** (`received`) anche prima del carico.
+La ricevuta indica la sezione effettiva e distingue il collegamento al documento da quello al ricevimento.
+«Archivia DDT» sposta invece il documento in **Archiviati** (`archived`) e chiude il confronto.
+Se il fornitore è da collegare, la ricerca nell’app usa anche il nome del mittente letto sul DDT.
+Per più DDT dello stesso ordine, il ritorno alla pratica si basa sul documento e sulle sue righe.
 
 - **Solo le eccezioni, una alla volta** (`handlers/practice.ts`, `nextQuestion`): fornitore mancante → ricordare il
   formato → collegamenti simili (UNA domanda raggruppata, mai collegati per somiglianza) → per riga: confezione
@@ -1281,7 +1304,9 @@ Il regime IVA (`organizations.vat_regime`, scelto con la forma giuridica nel sit
   ammettono la moltiplicazione. `document-format.ts` raggruppa al massimo sei proposte e chiede le righe
   incerte separatamente. La memoria è facoltativa e usa l’ultima lettura dello stesso fornitore nella
   stessa organizzazione. Codice, descrizione e formato devono coincidere. Ogni riuso richiede un tocco.
-- `Vedi prodotti` pagina la stessa bozza su Telegram e sul sito. `Correggi` e i cambi della preferenza
+- `Vedi prodotti` pagina la stessa bozza su Telegram e sul sito. `Torna al riepilogo` conserva la revisione
+  durante la consultazione e prepara un nuovo riepilogo se si esce dalla correzione.
+  `Correggi` e i cambi della preferenza
   sui formati invalidano la vecchia conferma. Nessuna di queste operazioni registra il documento.
 - `estimateInvoiceVat` richiede tutte le righe leggibili e importi riconciliati. I codici C.I.
   restano distinti dalle aliquote esplicite. La stima si mostra solo su fatture complete senza riepilogo,
@@ -1290,6 +1315,19 @@ Il regime IVA (`organizations.vat_regime`, scelto con la forma giuridica nel sit
 - `Inserisci ricetta` apre una bozza `recipes.import`. Il motore conserva nome, ingredienti, dosi e
   porzioni fra messaggi, vocali trascritti e foto. Si salva solo dopo il riepilogo.
 - Prove ripetibili in `__integration__/81-fattura.itest.ts` e `__integration__/81-ricetta-guidata.itest.ts`.
+
+## Conferma IVA della fattura (141)
+
+La ricevuta di una fattura apre la lettura `documents.invoice_steps`. «Apri fattura FT-082»
+la riapre per numero esatto. Quando il numero si ripete, la persona sceglie la fattura.
+Il collegamento dalla scheda usa `#` seguito dall’id. Non serve rimandare la foto.
+
+«Verifica IVA» o «Verifica IVA fattura FT-082» prepara `documents.confirm_vat` per
+titolare o collaboratore. La stima si calcola con le stesse regole del sito. Soltanto
+«Ho verificato l’IVA» registra il riepilogo con origine `operator` per il calcolo mensile.
+La funzione `confirm_invoice_vat` blocca la fattura e le righe durante il controllo
+e rifiuta XML, correzioni che la superano e riepiloghi già presenti. Prezzi e giacenze
+rimangono invariati. Prova locale in `__integration__/82-iva-fattura.itest.ts`.
 
 ## Aggiungere un'operazione
 

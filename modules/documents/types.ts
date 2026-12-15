@@ -31,8 +31,11 @@ export interface DocumentLine {
   orderLineItemId: string | null;
   ingredientProductId: string | null;
   description: string;
-  quantity: number;
-  unit: UnitOfMeasure;
+  quantity: number | null;
+  unit: UnitOfMeasure | null;
+  /** Come sul foglio, anche quando manca la conversione in unità di magazzino. */
+  docQuantity?: number | null;
+  docUnit?: string | null;
   unitPrice: number | null;
   lineTotal: number | null;
   quantityVariance: number | null;

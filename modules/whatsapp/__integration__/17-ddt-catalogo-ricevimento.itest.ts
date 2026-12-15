@@ -1013,13 +1013,18 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     const stock = await stockOf(o, o.ingredients.farina);
     const invoice = ddtColumns({ number: 'FT-5801', rows: ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0'], header: HEAD, total: null }).replace('Documento di Trasporto', 'Fattura\nRif. DDT n. 5801 del 28/11/2026');
     const out = await o.chat.photo({ text: invoice, issues: [] }, 'è arrivata la merce, carica');
-    expect(body(out)).toMatch(/Una fattura non carica merce: l'arrivo si registra dal DDT o dal ricevimento\./);
+    expect(body(out)).toContain('La fattura richiama un DDT');
+    expect(body(out)).toContain('evitare un doppio carico');
     expect(titles(out)).not.toContain('Merce arrivata');
     // Archiviata o confrontata che sia, la fattura non muove il magazzino.
     const archive = titles(out).find((t) => /archivia/i.test(t));
     if (archive) {
       const proposal = await o.chat.tap(titleId(out, archive));
-      if (hasConfirm(proposal)) await o.chat.tap(verbId(proposal, 'confirm'));
+      if (hasConfirm(proposal)) {
+        const saved = await o.chat.tap(verbId(proposal, 'confirm'));
+        expect(body(saved)).toContain('La fattura richiama il DDT 5801');
+        expect(saved.flatMap(m => m.type === 'buttons' ? m.buttons.map(b => b.title) : [])).not.toContain('Ricevi merce');
+      }
     }
     expect(await movements(o)).toBe(moved);
     expect(await allReceipts(o)).toBe(had);

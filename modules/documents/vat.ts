@@ -12,6 +12,44 @@ import { AuthError, BusinessRuleError, NotFoundError, mapSupabaseError } from '@
 import { requireSession } from '@/modules/identity/service';
 import { checkDocumentVat, type StoredVatCheck, type VatCheck } from '@/modules/fiscal/document-vat';
 import { VAT_RATES, toCents } from '@/modules/fiscal/vat';
+import { invoiceEstimate } from './amounts';
+import { getDocumentById } from './repository';
+import type { CommercialDocument } from './types';
+
+/** Il riepilogo visto dall'operatore e le sole colonne che ne determinano
+ * l'identità e gli importi. La funzione SQL verifica lo stesso stato sotto lock. */
+export function invoiceVatProposal(doc: CommercialDocument) {
+  const estimate = invoiceEstimate(doc);
+  if (!estimate || !doc.readingDetail) return null;
+  const expected = {
+    header: [doc.supplierId, doc.documentNumber, doc.documentDate, doc.totalAmount],
+    reading: doc.readingDetail,
+    lines: doc.lines.map(l => [l.id, l.description, l.quantity, l.unit, l.source, l.lineTotal, l.vatRate, l.vatNature]),
+  };
+  return { documentId: doc.id, estimate, expected };
+}
+export type InvoiceVatProposal = NonNullable<ReturnType<typeof invoiceVatProposal>>;
+
+/** Una conferma da chat aggiunge il riepilogo solo se ancora assente.
+ * La correzione di un riepilogo esistente è un'azione separata del sito. */
+export async function confirmInvoiceVat({ documentId, expected, estimate }: InvoiceVatProposal) {
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Non hai i permessi per confermare l’IVA.');
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('confirm_invoice_vat', {
+    p_document_id: z.string().uuid().parse(documentId), p_expected: expected, p_rows: estimate.rows,
+  });
+  if (error) throw mapSupabaseError(error);
+  if (!data) throw new BusinessRuleError('La fattura è cambiata o è già stata corretta. Riaprila per controllare l’IVA.');
+  const saved = await getDocumentById(documentId);
+  if (saved.organizationId !== session.organizationId || saved.vatCheck?.status !== 'ok' ||
+      saved.vatCheck.summaryFrom !== 'document' || saved.vatSummary.length !== estimate.rows.length ||
+      !saved.vatSummary.every((r, i) => r.source === 'operator' && r.vatRate === estimate.rows[i].vatRate &&
+        r.taxable === estimate.rows[i].taxable && r.tax === estimate.rows[i].tax)) {
+    throw new BusinessRuleError('Non riesco a verificare il riepilogo IVA appena inviato. Controlla la fattura in Documenti.');
+  }
+  return saved;
+}
 
 /** Ricalcola e salva la quadratura IVA. Ritorna null se il documento non è una fattura o una nota di credito. */
 export async function refreshVatCheck(documentId: string): Promise<VatCheck | null> {

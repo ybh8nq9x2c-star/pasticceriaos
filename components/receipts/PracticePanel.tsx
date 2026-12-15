@@ -4,6 +4,7 @@
 // arrivato (mai lo stesso dato), la conversione della confezione, lotti e scadenze con la loro provenienza
 // (letti, confermati, corretti, mancanti) e il prezzo del documento con il suo stato (ADR 007).
 // =============================================================================
+import type { ReactNode } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { formatDateShort } from '@/lib/utils';
 import { PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
@@ -18,10 +19,23 @@ const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confer
 const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 7 });
 const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 
-export async function PracticePanel({ receiptId, documentId, canWrite, fromChat }: { receiptId: string; documentId?: string; canWrite: boolean; fromChat?: boolean }) {
+export async function PracticePanel({ receiptId, documentId, canWrite, origin, children }: {
+  receiptId: string;
+  documentId?: string;
+  canWrite: boolean;
+  origin?: 'chat' | 'document';
+  children: ReactNode;
+}) {
   const practice = await loadPractice(receiptId, documentId).catch(() => null);
-  if (!practice?.document || !practice.lines.some((l) => l.read)) return fromChat
-    ? <p role="alert" id="pratica-in-chat" className="scroll-mt-24 text-warning-strong">Non riesco a leggere la pratica indicata nella chat. Controlla il documento prima di registrare il carico.</p> : null;
+  // Un allegato caricato dal sito può non avere righe lette. Resta apribile anche senza pannello.
+  if (!practice?.document || !practice.lines.some((l) => l.read)) return (
+    <div id={origin === 'document' ? 'pratica-documento' : undefined} className="scroll-mt-24">
+      {origin === 'chat' && (
+        <p role="alert" id="pratica-in-chat" className="scroll-mt-24 text-warning-strong">Non riesco a leggere la pratica indicata nella chat. Controlla il documento prima di registrare il carico.</p>
+      )}
+      {children}
+    </div>
+  );
   const open = ['draft', 'expected', 'partial'].includes(practice.status);
   const read = practice.document.supplierRead;
   const suppliers = !practice.supplierId && open && canWrite ? await listSuppliers(true) : [];
@@ -39,11 +53,12 @@ export async function PracticePanel({ receiptId, documentId, canWrite, fromChat 
   const ddtLabel = `DDT${practice.number ? ` ${practice.number}` : ''}${practice.date ? ` del ${formatDateShort(practice.date)}` : ''}`;
   return (
     <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="scroll-mt-24 rounded-xl border border-border bg-surface-2 p-4 space-y-3">
-      {fromChat && <p id="pratica-in-chat" className="scroll-mt-24 text-sm font-semibold text-ink-muted">DDT aperto dalla chat</p>}
-      <h2 className="text-base font-semibold text-ink">
+      {origin === 'chat' && <p id="pratica-in-chat" className="scroll-mt-24 text-sm font-semibold text-ink-muted">DDT aperto dalla chat</p>}
+      <h2 id={origin === 'document' ? 'pratica-documento' : undefined} className="scroll-mt-24 text-base font-semibold text-ink">
         Pratica del DDT{practice.number ? ` ${practice.number}` : ''}{practice.date ? ` del ${formatDateShort(practice.date)}` : ''} · letta da una foto
         {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}
       </h2>
+      {children}
 
       {!practice.supplierId && (
         <div className="rounded-lg border border-warning-soft bg-warning-light p-3 space-y-2" data-testid="practice-supplier">

@@ -49,11 +49,12 @@ export function OrderReceiveSheet({
     setWarning(null);
     setError(null);
   }
-  if (!order) return null;
+  // Gli ordini condivisi passano dalla loro scheda, anche se hanno già un ordine locale.
+  if (!order || order.marketplaceOrderId) return null;
   const isPartial = order.status === 'partial';
 
   function confirm() {
-    if (!order) return;
+    if (!order || order.marketplaceOrderId) return;
     setError(null);
     startTransition(async () => {
       const res = await receiveOrderInFullAction(order.id, warning?.review);

@@ -2281,7 +2281,20 @@ export function protectedStockRequest(text: string, ctx: InterpretContext): Outc
   return null;
 }
 
+/** Il numero conserva prefisso, zeri e separatori. Il sito può passare un
+ * riferimento univoco. La verifica IVA prepara solo il riepilogo. */
+export function invoiceRequest(text: string): Outcome[] | null {
+  const found = /^(?:(apri|mostra|mostrami)\s+(?:la\s+)?|(?:verifica|controlla|conferma|salva)\s+(?:l['’]\s*)?(?:(?:il\s+)?riepilogo\s+|(?:la\s+)?stima\s+)?iva\s+(?:(?:della|sulla|per la)\s+)?)fattura\s+(?:(?:n|nr|numero)\.?\s+)?(#[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}|(?=[a-z\d./_-]*\d)[a-z\d][a-z\d./_-]{0,99})$/iu.exec(text.trim());
+  if (!found) return null;
+  const payload = found[2].startsWith('#') ? { documentId: found[2].slice(1).toLowerCase() } : { number: found[2] };
+  return found[1]
+    ? [{ type: 'read', draft: { actionId: 'documents.invoice_steps', payload } }]
+    : [{ type: 'write', frame: { kind: 'direct' }, notes: [], draft: { actionId: 'documents.confirm_vat', payload } }];
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  const invoice = invoiceRequest(text);
+  if (invoice) return invoice;
   if (recipeRequest(text) === '') {
     const start = recipeInput('', ctx.catalog);
     if (start?.type === 'ask') return [start];

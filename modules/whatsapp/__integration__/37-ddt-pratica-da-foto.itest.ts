@@ -7,12 +7,13 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { addPracticeSupplier } from '@/modules/goods-receipts/document-receiving';
 import { getPracticeDocument } from '@/modules/documents/practice';
+import { listDocumentsPage } from '@/modules/documents/service';
 import { loadPractice } from '@/modules/goods-receipts/practice-state';
 import { updateLine } from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import * as team from '@/modules/identity/team';
 import { notMemberNotice } from '../render';
-import { practiceDdt } from '../__tests__/ddt-practice.fixture';
+import { practiceDdt, PRACTICE_SUPPLIER } from '../__tests__/ddt-practice.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, body, count, createWorld, linkTelegramChat, png, stockOf, verbId, type World } from './world';
 
@@ -77,8 +78,24 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const { data } = await w.db.from('purchase_receipts').select('id, supplier_id, status, source_document_id').eq('organization_id', w.orgId).eq('ddt_number', '3304').single();
     receiptId = data!.id;
     expect(data).toMatchObject({ supplier_id: null, status: 'draft' });
+    expect(opened).toContain('DDT salvato in Magazzino › Documenti › Attivi. File allegato.');
+    expect(opened).not.toContain('Foto archiviata');
+    expect(opened).toContain(`/documents/${data!.source_document_id}`);
+    expect(opened).toContain(`/receipts/${receiptId}?ddt=${data!.source_document_id}`);
     expect(await count(w, 'inventory_movements')).toBe(5); // solo le giacenze iniziali del mondo
     expect(w.chat.mimoCalls).toBe(reads + 1);
+  });
+
+  it('in Documenti il DDT si trova per mittente letto anche prima del collegamento', async () => {
+    const search = (q: string) => w.site(() => listDocumentsPage({ status: null, type: null, q, page: 1 }));
+    const found = await search('Dólce forniture');
+    expect(found.total).toBe(1);
+    expect(found.items[0]).toMatchObject({
+      documentNumber: '3304', documentStatus: 'received', supplierName: null, supplierNameRead: PRACTICE_SUPPLIER,
+    });
+    expect((await search('ordini@dolce-forniture.example.test')).total).toBe(0);
+    expect((await search('inesistente",supplier_id.is.null,(')).total).toBe(0);
+    expect((await w.site(() => listDocumentsPage({ status: 'archived', type: null, q: 'Dolce', page: 1 }))).total).toBe(0);
   });
 
   it('nell\'app: la stessa pratica, la stessa foto, il fornitore precompilato; «Aggiungi fornitore» la collega', async () => {
@@ -93,6 +110,10 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
       receiptId, name: 'Dolce Forniture Sintetiche S.r.l.', email: doc.supplierRead!.email!, phone: doc.supplierRead!.phone ?? '', notes: `P. IVA ${doc.supplierRead!.vat}`,
     }));
     expect(added.created).toBe(true);
+    const linked = await w.site(() => listDocumentsPage({ status: null, type: 'delivery_note', q: 'dolce forniture', page: 1 }));
+    expect(linked.items).toMatchObject([{
+      id: doc.id, supplierName: 'Dolce Forniture Sintetiche S.r.l.', supplierNameRead: null,
+    }]);
     // Il viewer non può.
     const viewer = await addMember(w, 'viewer', { link: false });
     await expect(viewer.site(() => addPracticeSupplier({ receiptId, name: 'Altro', email: 'altro@example.test', phone: '', notes: '' }))).rejects.toBeTruthy();

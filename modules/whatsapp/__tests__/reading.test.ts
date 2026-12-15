@@ -185,3 +185,14 @@ it('il DDT citato nella fattura non ne determina il numero', () => {
   expect(read('Numero: FT-2026-0412').number).toBe('FT-2026-0412');
   expect(read('').number).toBeNull();
 });
+
+it('tiene separata la data del DDT da quella della fattura anche se il DDT compare prima o manca la data della fattura', () => {
+  const read = (label: string) => readDocument([
+    'FATTURA n. 112', 'Rif. DDT nr. 555 del 02/12/2026', label,
+    'Descrizione | UM | Quantità', 'Farina 00 | kg | 7',
+  ].join('\n'), [], CATALOG);
+  expect(read('Data: 10/12/2026')).toMatchObject({ number: '112', date: '2026-12-10' });
+  expect(read('Data documento: 10/12/2026').date).toBe('2026-12-10');
+  expect(read('').date).toBeNull();
+  expect(readDocument('FATTURA n. 112 del 10/12/2026 · DDT n. 555 del 02/12/2026', [], CATALOG).date).toBe('2026-12-10');
+});

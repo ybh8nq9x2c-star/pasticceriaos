@@ -5,7 +5,7 @@ DB Postgres gestito da Supabase: schema, **RLS**, **RPC transazionali**, viste, 
 ## Struttura
 
 ```
-migrations_v2/      ← ✅ migration ATTIVE. Ordine = prefisso numerico (001 → 057, in crescita).
+migrations_v2/      ← ✅ migration ATTIVE. Ordine in CHAIN. La 140 è edit_ingredient, le 141–143 riguardano le fatture e le 144–145 le consegne condivise.
 migrations/         ← ⚠️ legacy (001–003). Storico, NON la fonte attuale. Non estendere.
 functions/          ← Edge function Deno (expiry-alerts, cron). Esclusa dal tsconfig app.
 tests/              ← Test SQL (pgTAP-style) su RLS e RPC.

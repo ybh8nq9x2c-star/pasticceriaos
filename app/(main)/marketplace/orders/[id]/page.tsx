@@ -1,4 +1,8 @@
-import { getOrder, getLinkedPurchaseOrderId } from '@/modules/marketplace/service';
+import { getOrder } from '@/modules/marketplace/service';
+import { sharedReceiptOrder } from '@/modules/marketplace/receiving';
+import { listIngredients } from '@/modules/catalog/service';
+import { settleSources, sectionSource } from '@/lib/source-status';
+import { SourceStamp } from '@/components/ui/SourceStamp';
 import { OrderDetail } from '@/components/marketplace/OrderDetail';
 import { ReceiveIntoInventory } from '@/components/marketplace/ReceiveIntoInventory';
 import { OrderDocuments } from '@/components/marketplace/OrderDocuments';
@@ -16,23 +20,30 @@ export default async function CustomerOrderPage(props: {
   const { inviato, bozza } = await props.searchParams;
   // D12 (086): la conversione non è riuscita ad annullare la bozza d'origine.
   const draftLeftOpen = bozza && /^[0-9a-f-]{36}$/i.test(bozza) ? bozza : null;
-  const order = await getOrder(params.id);
-  const session = inviato ? await requireSession() : null;
-  const orgId = session?.organizationId ?? null;
-
-  // CTA ricezione: solo quando il fornitore ha consegnato. Se già registrato,
-  // mostra il link al purchase_order locale (idempotenza visibile in UI).
-  const [linkedPoId, documents] = await Promise.all([
-    order.status === 'delivered' ? getLinkedPurchaseOrderId(order.id) : Promise.resolve(null),
-    listMarketplaceOrderDocuments(order.id),
-  ]);
+  const [order, session] = await Promise.all([getOrder(params.id), requireSession()]);
+  const orgId = session.organizationId;
+  const canWrite = session.role !== 'viewer';
+  const receivable = order.status !== 'draft' && order.status !== 'cancelled';
+  const receipt = receivable ? sharedReceiptOrder(order.id) : Promise.resolve(null);
+  async function loadIngredients() {
+    const current = await receipt;
+    if (!current || current.purchaseOrderId || !canWrite) return [];
+    return (await listIngredients()).filter(i => !i.isPreparation)
+      .map(({ id, name, sku, unit, supplierName }) => ({ id, name, sku, unit, supplierName }));
+  }
+  const { values, reads } = await settleSources({
+    documents: listMarketplaceOrderDocuments(order.id),
+    receipt,
+    ingredients: loadIngredients(),
+  }, { documents: 'documenti del fornitore', receipt: 'ricevimenti', ingredients: 'ingredienti' });
+  const documents = values.documents ?? [];
 
   return (
     <>
     {orgId && inviato && (
       <div className="px-4 pt-4 sm:px-6 lg:px-8">
         <ClearDeviceDraft
-          storageKey={draftStorageKey('cart', orgId, session!.userId, inviato)}
+          storageKey={draftStorageKey('cart', orgId, session.userId, inviato)}
           note="Ordine inviato: la bozza del carrello su questo dispositivo è stata chiusa."
         />
       </div>
@@ -49,12 +60,21 @@ export default async function CustomerOrderPage(props: {
     <OrderDetail
       order={order}
       side="customer"
+      showActions={canWrite && (!receivable || (reads.receipt.ok && values.receipt?.purchaseStatus !== 'partial'
+        && values.receipt?.purchaseStatus !== 'received'))}
       footer={
-        documents.length > 0 || order.status === 'delivered' ? (
+        !reads.documents.ok || documents.length > 0 || receivable ? (
           <div className="space-y-4">
             <OrderDocuments documents={documents} />
-            {order.status === 'delivered' && (
-              <ReceiveIntoInventory orderId={order.id} linkedPurchaseOrderId={linkedPoId} hasOriginal={documents.some((d) => d.hasFile)} />
+            {!reads.documents.ok && <SourceStamp source={sectionSource([reads.documents])} retryHref={`/marketplace/orders/${order.id}`} />}
+            {receivable && (
+              <section id="ricevimento" className="scroll-mt-20 space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
+                <h2 className="font-semibold">Ricevimento merce</h2>
+                <SourceStamp source={sectionSource(reads.receipt.ok ? [reads.receipt, reads.ingredients] : [reads.receipt])}
+                  retryHref={`/marketplace/orders/${order.id}#ricevimento`} />
+                {values.receipt && <ReceiveIntoInventory order={values.receipt} ingredients={values.ingredients ?? []}
+                  canWrite={canWrite && reads.ingredients.ok} hasOriginal={documents.some(d => d.hasFile)} />}
+              </section>
             )}
           </div>
         ) : undefined

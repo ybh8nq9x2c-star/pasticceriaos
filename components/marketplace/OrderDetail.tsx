@@ -3,15 +3,18 @@ import { StatusActions } from './StatusActions';
 import { ORDER_STATUS_LABELS, type MarketplaceOrderDetail, type AccountType } from '@/modules/marketplace/types';
 import { formatCurrency } from '@/lib/utils';
 import { formatUnitPrice } from '@/lib/price-format';
+import { formatQuantityFull } from '@/lib/units';
 
 export function OrderDetail({
   order,
   side,
   footer,
+  showActions = true,
 }: {
   order: MarketplaceOrderDetail;
   side: AccountType;
   footer?: React.ReactNode;
+  showActions?: boolean;
 }) {
   const counterpartyLabel = side === 'supplier' ? 'Cliente' : 'Fornitore';
   return (
@@ -25,6 +28,10 @@ export function OrderDetail({
         <div className="shrink-0"><StatusBadge status={order.status} /></div>
       </div>
 
+      {side === 'customer' && order.status !== 'draft' && order.status !== 'cancelled' && (
+        <a href="#ricevimento" className="link inline-flex min-h-11 items-center text-sm font-semibold">Vai al ricevimento</a>
+      )}
+
       {/* Mobile: line items as cards */}
       <div className="md:hidden space-y-2">
         {order.lines.map((l) => (
@@ -33,7 +40,7 @@ export function OrderDetail({
               <span className="font-medium leading-tight">{l.name}{l.sku ? <span className="text-ink-muted"> · {l.sku}</span> : null}</span>
               <span className="shrink-0 font-mono font-semibold">{l.unitPrice != null ? `${formatCurrency(l.quantity * l.unitPrice)} €` : '—'}</span>
             </div>
-            <div className="mt-1 text-xs text-ink-muted">{l.quantity} {l.unit}{l.unitPrice != null ? ` × ${formatUnitPrice(Number(l.unitPrice), l.unit, { derived: false })}` : ' · prezzo non indicato'}</div>
+            <div className="mt-1 text-xs text-ink-muted">{formatQuantityFull(l.quantity)} {l.unit}{l.unitPrice != null ? ` × ${formatUnitPrice(Number(l.unitPrice), l.unit, { derived: false })}` : ' · prezzo non indicato'}</div>
           </div>
         ))}
         <div className="flex justify-between px-1 pt-1 font-semibold">
@@ -56,7 +63,7 @@ export function OrderDetail({
             {order.lines.map((l) => (
               <tr key={l.id} className="border-t border-divider">
                 <td className="px-4 py-3">{l.name}{l.sku ? <span className="text-ink-muted"> · {l.sku}</span> : null}</td>
-                <td className="px-4 py-3 text-right">{l.quantity} {l.unit}</td>
+                <td className="px-4 py-3 text-right">{formatQuantityFull(l.quantity)} {l.unit}</td>
                 <td className="px-4 py-3 text-right">{l.unitPrice != null ? formatUnitPrice(Number(l.unitPrice), l.unit, { derived: false }) : 'non indicato'}</td>
                 <td className="px-4 py-3 text-right">{l.unitPrice != null ? `${formatCurrency(l.quantity * l.unitPrice)} €` : '—'}</td>
               </tr>
@@ -79,10 +86,10 @@ export function OrderDetail({
 
       {footer}
 
-      <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
+      {showActions && <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
         <h2 className="font-semibold mb-3">Azioni</h2>
         <StatusActions orderId={order.id} status={order.status} side={side} />
-      </div>
+      </div>}
 
       <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-5">
         <h2 className="font-semibold mb-3">Storico stato</h2>

@@ -1,7 +1,7 @@
 // Archivio fatture via Telegram. Foto, trascrizione e catalogo sintetici.
 // Il canale, le conferme e la rilettura dal database locale sono quelli dell'app.
 import { expect, it } from 'vitest';
-import { getDocument, packHistory } from '@/modules/documents/service';
+import { getDocument, listDocumentsPage, packHistory } from '@/modules/documents/service';
 import { parseReadingDetail } from '@/modules/documents/reading-detail';
 import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
@@ -62,7 +62,11 @@ it('fattura di 21 righe, cinque formati insieme e due confezioni da 1,6 kg. Memo
   for (let index = 0; index < 4; index++) {
     out = await tg.tap(callback(out, b => b.callback_data.endsWith(':rows:' + index)));
     pages.push(tgText(out));
+    expect(out.flatMap(m => m.buttons).map(b => b.text)).toContain('Torna al riepilogo');
   }
+  const back = await tg.tap(callback(out, b => b.text === 'Torna al riepilogo'));
+  expect(tgVerb(back, 'confirm')).toBe(confirm);
+  expect(tgText(back)).toContain('3,2 kg');
   expect(pages[0]).toContain('CREMA DOLCE KG.3');
   expect(pages[0]).toContain('T001');
   expect(pages[0]).toContain('Prezzo 30,00000');
@@ -75,7 +79,7 @@ it('fattura di 21 righe, cinque formati insieme e due confezioni da 1,6 kg. Memo
   expect(await count(w, 'commercial_documents')).toBe(0);
   expect(await effects()).toEqual(before);
 
-  const saved = await tg.tap(confirm);
+  const saved = await tg.tap(tgVerb(back, 'confirm'));
   expect(tgText(saved)).toMatch(/archiviat/iu);
   await tg.tap(confirm);
   expect(await count(w, 'commercial_documents')).toBe(1);
@@ -107,6 +111,9 @@ it('fattura di 21 righe, cinque formati insieme e due confezioni da 1,6 kg. Memo
   const site = await w.site(() => getDocument(doc!.id));
   expect(site.readingDetail).toEqual(detail);
   expect(site.vatSummary).toHaveLength(0);
+  const search = () => listDocumentsPage({ status: 'archived', type: 'invoice', q: 'SIM-811', page: 1 });
+  const page = await w.site(search);
+  expect(page.items).toMatchObject([{ id: doc!.id, totalAmount: null, readingAmount: { source: 'estimated', value: 295.92 } }]);
   expect(await effects()).toEqual(before);
 
   const history = await w.site(() => packHistory(supplier, codes));
@@ -115,6 +122,7 @@ it('fattura di 21 righe, cinque formati insieme e due confezioni da 1,6 kg. Memo
   const other = await createWorld('fattura81b', { link: false, emptyCatalog: true });
   expect(await other.site(() => packHistory(supplier, codes))).toEqual([]);
   await expect(other.site(() => getDocument(doc!.id))).rejects.toThrow();
+  expect((await other.site(search)).items).toHaveLength(0);
 
   const next = await photo('SIM-812', 3);
   expect(tgText(next).match(/\(già confermato\)/gu)).toHaveLength(6);
@@ -153,7 +161,19 @@ it('risposte scritte durante le scelte, ripresa, correzione, revoca della memori
   const once = await tg.tap(callback(list, b => b.text === 'Solo questa volta'));
   await tg.tap(tgVerb(preview, 'confirm'));
   expect(await count(w, 'commercial_documents')).toBe(0);
-  await tg.tap(tgVerb(once, 'fix'));
+  const edit = await tg.tap(tgVerb(once, 'fix'));
+  expect(edit.flatMap(m => m.buttons).map(b => b.text)).toContain('Torna al riepilogo');
+  for (const msg of ['CONFERMA INSERIMENTO A MAGAZINO', 'SALVA IN MAGAZINO IL DOCUMENTO', 'INSERISCI LA FATTURA DI MOLINO VERDI NEL CARICO DI MAGAZZINO']) {
+    const reply = await tg.say(msg);
+    expect(tgText(reply)).toContain('Magazzino › Ricevimenti');
+    expect(reply.flatMap(m => m.buttons).map(b => b.text)).toEqual(['Torna al riepilogo']);
+  }
+  const back = await tg.tap(callback(edit, b => b.text === 'Torna al riepilogo'));
+  expect(tgVerb(back, 'confirm')).not.toBe(tgVerb(once, 'confirm'));
+  expect(tgText(back)).toContain('3,2 kg');
+  expect(await count(w, 'commercial_documents')).toBe(0);
+  expect(await count(w, 'purchase_receipts')).toBe(0);
+  await tg.tap(tgVerb(back, 'fix'));
   const fixed = await tg.say('riga 6, 3,6 kg');
   expect(tgText(fixed)).toContain('3,6 kg');
   expect(tgText(fixed)).not.toContain('riproporrò');

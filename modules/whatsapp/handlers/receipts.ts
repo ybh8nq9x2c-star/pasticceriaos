@@ -20,6 +20,8 @@ import * as ordering from '@/modules/ordering/service';
 import { answerQty, formatDate, formatQty, ofDate } from '../language';
 import { sourceCoverage, supplierQuestionText } from '../reading';
 import { siteLink } from '../site-link';
+import { listSharedReceiptOrders } from '@/modules/marketplace/receiving';
+import { arrivalChoice, checkSharedOrder, routeArrival, sharedSummary } from './shared-arrival';
 import { chooseOrder } from './choose-order';
 import { planPractice, practiceLineSchema, receiptFacts } from './receiving';
 import { channelLabel, WRITERS, READERS, blocked, type ActionContext, type PreviewResult, type ReadAction, type WriteAction } from '../contract';
@@ -42,9 +44,14 @@ export const query: ReadAction<Record<string, never>> = {
   service: 'goodsReceipts.listReceivableOrders + listReceipts',
   schema: z.object({}).strict(),
   async answer(_payload, ctx) {
-    const [orders, open] = await Promise.all([receipts.listReceivableOrders(), receipts.listReceipts({ status: [...OPEN_RECEIPT] })]);
-    if (orders.length === 0 && open.length === 0) return ['Nessun ordine in attesa di merce e nessun ricevimento aperto.'];
+    const [all, shared, open] = await Promise.all([
+      receipts.listReceivableOrders(), listSharedReceiptOrders(), receipts.listReceipts({ status: [...OPEN_RECEIPT] }),
+    ]);
+    const prepared = new Set(shared.map(o => o.purchaseOrderId));
+    const orders = all.filter(o => !prepared.has(o.id));
+    if (orders.length === 0 && !shared.length && open.length === 0) return ['Nessun ordine in attesa di merce e nessun ricevimento aperto.'];
     return [
+      ...(shared.length ? ['Ordini condivisi che aspettano merce', ...shared.slice(0, 6).map(o => sharedSummary(o, ctx.today))] : []),
       ...(orders.length > 0 ? ['Ordini che aspettano merce:', ...orders.slice(0, 10).map((o) => `• ${o.supplierName} ${ofDate(o.orderDate, ctx.today)} · ${o.linesCount} rig${o.linesCount === 1 ? 'a' : 'he'}${o.status === 'partial' ? ' · arrivato in parte' : ''}`)] : []),
       ...(open.length > 0 ? ['Ricevimenti aperti:', ...open.slice(0, 10).map((r) => `• ${r.supplierName ?? 'senza fornitore'} · ${r.receivedCount} di ${r.linesCount} righe compilate`)] : []),
     ];
@@ -53,6 +60,7 @@ export const query: ReadAction<Record<string, never>> = {
 
 // ── Arrivo di una quantità su un ordine ──────────────────────────────────────
 const recordSchema = z.object({
+  arrivalChoice,
   orderId: uuid.nullable(), supplierId: uuid.nullable(), ingredientProductId: uuid.nullable(),
   receivedQty: z.number().positive().max(1_000_000), unit: unit.nullable(), saidExpected: z.number().positive().nullable(),
   saidExpectedUnit: unit.optional(), split: z.literal(true).optional(),
@@ -66,16 +74,15 @@ interface RecordResolved {
   lotNumber: string | null; expiryDate: string | null;
 }
 
-interface Candidate { orderId: string; supplierId: string; supplierName: string; orderDate: string; ingredientProductId: string; ordered: number; received: number; unit: UnitOfMeasure }
+interface Candidate { orderId: string; sharedId: string | null; supplierId: string; supplierName: string; orderDate: string; ingredientProductId: string; ordered: number; received: number; unit: UnitOfMeasure }
 
 async function candidates(): Promise<Candidate[]> {
   const [lines, orders] = await Promise.all([ordering.listOpenOrderLines(), ordering.listOrders()]);
   const byId = new Map(orders.map((o) => [o.id, o]));
   return lines.flatMap((l) => {
     const order = byId.get(l.orderId);
-    // Gli ordini specchio del marketplace si ricevono dal loro percorso, non da qui.
-    if (!order || order.marketplaceOrderId) return [];
-    return [{ orderId: l.orderId, supplierId: order.supplierId, supplierName: order.supplierName, orderDate: order.orderDate, ingredientProductId: l.ingredientProductId, ordered: l.quantityOrdered, received: l.quantityReceived ?? 0, unit: l.unit }];
+    if (!order) return [];
+    return [{ orderId: l.orderId, sharedId: order.marketplaceOrderId, supplierId: order.supplierId, supplierName: order.supplierName, orderDate: order.orderDate, ingredientProductId: l.ingredientProductId, ordered: l.quantityOrdered, received: l.quantityReceived ?? 0, unit: l.unit }];
   }).filter((c) => c.ordered - c.received > 0.00005);
 }
 
@@ -90,6 +97,17 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       (!payload.orderId || c.orderId === payload.orderId) &&
       (!payload.supplierId || c.supplierId === payload.supplierId) &&
       (!payload.ingredientProductId || c.ingredientProductId === payload.ingredientProductId));
+    if (!payload.orderId) {
+      const route = await routeArrival({
+        actionId: 'receipts.record', payload, supplierId: payload.supplierId, today: ctx.today,
+        productIds: payload.ingredientProductId ? new Set([payload.ingredientProductId]) : undefined,
+        external: pool.filter(c => !c.sharedId).map(c => `${c.supplierName} · ${formatQuantityFull(c.ordered - c.received)} ${c.unit}`),
+        hasStandard: pool.some(c => !c.sharedId), separate: !!payload.ingredientProductId && !payload.split,
+      });
+      if (route.decision) return route.decision;
+      if (route.orderId) pool = pool.filter(c => c.orderId === route.orderId);
+      else if (payload.arrivalChoice === 'standard') pool = pool.filter(c => !c.sharedId);
+    }
     const expectedFor = (line: Candidate) => payload.saidExpected === null ? null :
       convertQty(payload.saidExpected, payload.saidExpectedUnit ?? payload.unit ?? line.unit, line.unit);
     // «Ne aspettavo 10»: si confrontano i residui nella stessa unità.
@@ -102,6 +120,7 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
     }
     const name = (id: string) => ctx.catalog.ingredients.find((i) => i.id === id)?.name ?? 'prodotto';
     if (pool.length === 0) {
+      if (payload.orderId || payload.arrivalChoice !== undefined) return blocked('L’ordine scelto non aspetta più questa merce. Controlla il ricevimento prima di aggiungere un altro carico.');
       if (payload.split) return blocked('Non trovo un ordine aperto per la quota indicata sull’ordine. Puoi confermare a parte la quota senza ordine.');
       if (payload.ingredientProductId) {
         return {
@@ -126,6 +145,8 @@ export const record: WriteAction<RecordPayload, RecordResolved> = {
       };
     }
     const line = pool[0];
+    const review = await checkSharedOrder(line.sharedId, line.orderId, { actionId: 'receipts.record', payload: { ...payload, orderId: line.orderId } });
+    if (review) return review;
     const product = ctx.catalog.ingredients.find((i) => i.id === line.ingredientProductId);
     const delivered = convertQty(payload.receivedQty, (payload.unit ?? product?.unit ?? line.unit) as UnitOfMeasure, line.unit);
     if (delivered === null) return blocked(`L'ordine è in ${line.unit}: riscrivimi la quantità arrivata in ${line.unit}.`);
@@ -297,17 +318,32 @@ export const recordWithoutOrder: WriteAction<RecordPayload, LooseResolved> = {
 };
 
 // ── Ordine arrivato per intero / apertura del ricevimento ───────────────────
-const refSchema = z.object({ supplierId: uuid.nullable(), orderId: uuid.nullable() }).strict();
+const refSchema = z.object({ arrivalChoice, supplierId: uuid.nullable(), orderId: uuid.nullable() }).strict();
 type RefPayload = z.infer<typeof refSchema>;
 
-async function pickReceivable(payload: RefPayload, today: string, verb: string) {
-  const pool = (await receipts.listReceivableOrders()).filter((o) => (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId));
-  if (pool.length === 0) return { none: true as const };
+async function pickReceivable(payload: RefPayload, today: string, verb: string, actionId: string) {
+  let pool = (await receipts.listReceivableOrders()).filter((o) => (!payload.supplierId || o.supplierId === payload.supplierId) && (!payload.orderId || o.id === payload.orderId));
+  const photo = actionId === 'receipts.open_from_document';
+  if (!payload.orderId) {
+    const route = await routeArrival({
+      external: pool.filter(o => !o.marketplaceOrderId).map(o => `${o.supplierName} ${ofDate(o.orderDate, today)}`),
+      actionId, payload, supplierId: payload.supplierId, today, hasStandard: pool.some(o => !o.marketplaceOrderId), separate: photo,
+    });
+    if (route.decision) return { issue: route.decision };
+    if (route.orderId) pool = pool.filter(o => o.id === route.orderId);
+    else if (payload.arrivalChoice === 'standard') pool = pool.filter(o => !o.marketplaceOrderId);
+    else if (payload.arrivalChoice === 'separate' && photo) return { none: true as const };
+  }
+  if (pool.length === 0) {
+    if (payload.orderId || payload.arrivalChoice !== undefined) return { issue: blocked('L’ordine scelto non è più aperto. Controlla la consegna in Ricevimenti.') };
+    return { none: true as const };
+  }
   if (pool.length > 1) {
-    return { choose: await chooseOrder(pool, `Quale ordine devo ${verb}?`, today, (o) => ({ supplierId: o.supplierId, orderId: o.id })) };
+    return { issue: await chooseOrder(pool, `Quale ordine devo ${verb}?`, today, (o) => ({ ...payload, supplierId: o.supplierId, orderId: o.id })) };
   }
   const order = await ordering.getOrder(pool[0].id);
-  if (order.marketplaceOrderId) return { none: true as const };
+  const review = await checkSharedOrder(order.marketplaceOrderId, order.id, { actionId, payload: { ...payload, orderId: order.id } });
+  if (review) return { issue: review };
   return { order };
 }
 
@@ -317,8 +353,8 @@ export const receiveAll: WriteAction<RefPayload, { orderId: string; supplierName
   service: 'goodsReceipts.receiveOrderInFull',
   schema: refSchema,
   async preview(payload, ctx) {
-    const found = await pickReceivable(payload, ctx.today, 'segnare come arrivato');
-    if ('choose' in found && found.choose) return found.choose;
+    const found = await pickReceivable(payload, ctx.today, 'segnare come arrivato', 'receipts.receive_all');
+    if (found.issue) return found.issue;
     if ('none' in found) return { kind: 'done', message: 'Non ci sono ordini che aspettano merce: se era già stato ricevuto, il carico è già a magazzino.' };
     const order = found.order!;
     const expected = order.lineItems.map((li) => ({ ingredientProductId: li.ingredientProductId, name: li.ingredientName, residual: Math.round((li.quantity - li.quantityReceived) * 10000) / 10000, unit: li.unitSnapshot })).filter((l) => l.residual > 0);
@@ -356,8 +392,8 @@ export const open: WriteAction<RefPayload, { orderId: string; supplierName: stri
   service: 'goodsReceipts.createReceipt(ordine)',
   schema: refSchema,
   async preview(payload, ctx) {
-    const found = await pickReceivable(payload, ctx.today, 'aprire in ricevimento');
-    if ('choose' in found && found.choose) return found.choose;
+    const found = await pickReceivable(payload, ctx.today, 'aprire in ricevimento', 'receipts.open');
+    if (found.issue) return found.issue;
     if ('none' in found) return blocked('Non trovo un ordine inviato che aspetti merce.');
     const order = found.order!;
     const existing = await openReceiptFor(order.id);
@@ -378,6 +414,7 @@ export const open: WriteAction<RefPayload, { orderId: string; supplierName: stri
 // ── Ricevimento aperto da una foto del DDT ───────────────────────────────────
 const lotSchema = z.object({ ingredientProductId: uuid.nullable(), name: z.string().max(200), lotNumber: z.string().max(100).nullable(), unreadable: z.boolean() }).strict();
 const fromDocSchema = z.object({
+  arrivalChoice,
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(), orderId: uuid.nullable(), lots: z.array(lotSchema).max(80),
   // Numero e data letti sul DDT: l'identità con cui lo si riconosce se torna in un altro file (091).
   number: z.string().max(100).nullable().optional(), date: isoDate.nullable().optional(),
@@ -446,10 +483,8 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
         options: [{ label: 'Senza numero', value: 'senza numero' }],
       };
     }
-    const found = await pickReceivable({ supplierId: supplier.id, orderId: payload.orderId }, ctx.today, 'aprire in ricevimento');
-    if ('choose' in found && found.choose) {
-      return { ...found.choose, options: found.choose.options.map((o) => ({ label: o.label, payload: { ...payload, orderId: o.payload.orderId } })) };
-    }
+    const found = await pickReceivable(payload, ctx.today, 'aprire in ricevimento', 'receipts.open_from_document');
+    if (found.issue) return found.issue;
     const order = 'order' in found ? found.order! : null;
     const existing = order ? await openReceiptFor(order.id) : null;
     if (existing?.sourceDocument) {
@@ -517,7 +552,7 @@ export const openFromDocument: WriteAction<FromDocPayload, FromDocResolved> = {
     return {
       kind: 'ready', title: `Aprire il ricevimento da DDT${payload.number ? ` n. ${payload.number}` : ''} · ${supplier.name}`, confirmLabel: 'Apri ricevimento',
       lines: [
-        order ? `Ordine ${ofDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
+        order ? `Ordine ${ofDate(order.orderDate, ctx.today)}: ${order.lineItems.map((li) => `${li.ingredientName} ${qty(Math.max(li.quantity - li.quantityReceived, 0), li.unitSnapshot)}`).join(', ')}` : payload.arrivalChoice === 'separate' ? `Apro un ricevimento senza ordine per ${supplier.name}.` : `Nessun ordine aperto con ${supplier.name}: apro un ricevimento senza ordine.`,
         `Allego la foto del DDT${lots.length > 0 ? ` e annoto ${lots.length} lott${lots.length === 1 ? 'o' : 'i'} sulle righe` : ''}.`,
         'Nessun carico a magazzino: la foto del DDT non è merce arrivata. Le quantità me le dici tu.',
       ],

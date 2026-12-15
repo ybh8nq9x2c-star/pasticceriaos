@@ -2,7 +2,7 @@
 // lib/database.generated.ts — USCITA DEL GENERATORE: non modificare a mano.
 // Comando: bash scripts/db/gen-types.sh (supabase gen types, schema public,
 // database locale con la catena supabase/migrations_v2/CHAIN).
-// Ultima migration della catena al momento della generazione: 140_edit_ingredient.sql
+// Ultima migration della catena al momento della generazione: 145_shared_receipt_review.sql
 // =============================================================================
 
 export type Json = string | number | boolean | null | { [key: string]: Json | undefined } | Json[]
@@ -1081,14 +1081,14 @@ isOneToOne: false
                   ]
                 },"order_line_items": {
                   Row: {
-                    "id": string,"ingredient_product_id": string,"notes": string | null,"purchase_order_id": string,"quantity_ordered": number,"quantity_received": number | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot": number | null
+                    "id": string,"ingredient_product_id": string,"marketplace_order_line_id": string | null,"notes": string | null,"purchase_order_id": string,"quantity_ordered": number,"quantity_received": number | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot": number | null
                   }
                   ComputedFields: never
                   Insert: {
-                    "id"?: string,"ingredient_product_id": string,"notes"?: string | null,"purchase_order_id": string,"quantity_ordered": number,"quantity_received"?: number | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot"?: number | null
+                    "id"?: string,"ingredient_product_id": string,"marketplace_order_line_id"?: string | null,"notes"?: string | null,"purchase_order_id": string,"quantity_ordered": number,"quantity_received"?: number | null,"unit": Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot"?: number | null
                   }
                   Update: {
-                    "id"?: string,"ingredient_product_id"?: string,"notes"?: string | null,"purchase_order_id"?: string,"quantity_ordered"?: number,"quantity_received"?: number | null,"unit"?: Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot"?: number | null
+                    "id"?: string,"ingredient_product_id"?: string,"marketplace_order_line_id"?: string | null,"notes"?: string | null,"purchase_order_id"?: string,"quantity_ordered"?: number,"quantity_received"?: number | null,"unit"?: Database["public"]['Enums']["unit_of_measure"],"unit_price_snapshot"?: number | null
                   }
                   Relationships: [
                     {
@@ -1109,6 +1109,12 @@ isOneToOne: false
 isOneToOne: false
       referencedRelation: "v_preparation_inputs"
       referencedColumns: ["input_id"]
+    },{
+      foreignKeyName: "order_line_items_marketplace_order_line_id_fkey"
+      columns: ["marketplace_order_line_id"]
+isOneToOne: true
+      referencedRelation: "marketplace_order_lines"
+      referencedColumns: ["id"]
     },{
       foreignKeyName: "order_line_items_purchase_order_id_fkey"
       columns: ["purchase_order_id"]
@@ -2062,6 +2068,76 @@ isOneToOne: false
                   }
                   Relationships: [
                     
+                  ]
+                },"shared_item_links": {
+                  Row: {
+                    "catalog_item_id": string,"ingredient_product_id": string,"organization_id": string,"supplier_id": string,"updated_at": string,"verified_by": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "catalog_item_id": string,"ingredient_product_id": string,"organization_id": string,"supplier_id": string,"updated_at"?: string,"verified_by": string
+                  }
+                  Update: {
+                    "catalog_item_id"?: string,"ingredient_product_id"?: string,"organization_id"?: string,"supplier_id"?: string,"updated_at"?: string,"verified_by"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shared_item_links_catalog_item_id_fkey"
+      columns: ["catalog_item_id"]
+isOneToOne: false
+      referencedRelation: "supplier_catalog_items"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shared_item_links_organization_id_ingredient_product_id_fkey"
+      columns: ["organization_id","ingredient_product_id"]
+isOneToOne: false
+      referencedRelation: "ingredient_products"
+      referencedColumns: ["organization_id","id"]
+    },{
+      foreignKeyName: "shared_item_links_organization_id_supplier_id_fkey"
+      columns: ["organization_id","supplier_id"]
+isOneToOne: false
+      referencedRelation: "suppliers"
+      referencedColumns: ["organization_id","id"]
+    }
+                  ]
+                },"shared_receipt_decisions": {
+                  Row: {
+                    "checked_at": string,"checked_by": string,"marketplace_order_id": string,"organization_id": string,"receipt_id": string,"receipt_version": string
+                  }
+                  ComputedFields: never
+                  Insert: {
+                    "checked_at"?: string,"checked_by": string,"marketplace_order_id": string,"organization_id": string,"receipt_id": string,"receipt_version": string
+                  }
+                  Update: {
+                    "checked_at"?: string,"checked_by"?: string,"marketplace_order_id"?: string,"organization_id"?: string,"receipt_id"?: string,"receipt_version"?: string
+                  }
+                  Relationships: [
+                    {
+      foreignKeyName: "shared_receipt_decisions_marketplace_order_id_fkey"
+      columns: ["marketplace_order_id"]
+isOneToOne: false
+      referencedRelation: "marketplace_orders"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shared_receipt_decisions_marketplace_order_id_fkey"
+      columns: ["marketplace_order_id"]
+isOneToOne: false
+      referencedRelation: "v_marketplace_order_facts"
+      referencedColumns: ["order_id"]
+    },{
+      foreignKeyName: "shared_receipt_decisions_organization_id_fkey"
+      columns: ["organization_id"]
+isOneToOne: false
+      referencedRelation: "organizations"
+      referencedColumns: ["id"]
+    },{
+      foreignKeyName: "shared_receipt_decisions_receipt_id_fkey"
+      columns: ["receipt_id"]
+isOneToOne: false
+      referencedRelation: "purchase_receipts"
+      referencedColumns: ["id"]
+    }
                   ]
                 },"supplier_catalog_items": {
                   Row: {
@@ -3054,6 +3130,9 @@ isOneToOne: false
 "configure_preparation":
 { Args: { "p_days": number,"p_recipe": string,"p_unit": Database["public"]['Enums']["unit_of_measure"],"p_yield": number }; Returns: string
                            },
+"confirm_invoice_vat":
+{ Args: { "p_document_id": string,"p_expected": Json,"p_rows": Json }; Returns: boolean
+                           },
 "connect_supplier_by_key_hash":
 { Args: { "p_key_hash": string }; Returns: string
                            },
@@ -3149,6 +3228,9 @@ isOneToOne: false
               "org_anomalies": number,"ran_at": string
             }[]
                            },
+"link_shared_receipt":
+{ Args: { "p_order_id": string,"p_receipt_id": string }; Returns: string
+                           },
 "make_preparation":
 { Args: { "p_actual": number,"p_doses": number,"p_expected": string,"p_key": string,"p_recipe": string }; Returns: Json
                            },
@@ -3184,6 +3266,12 @@ isOneToOne: false
                            },
 "post_receipt_lines":
 { Args: { "p_line_ids": (string)[],"p_receipt_id": string }; Returns: Database["public"]['Enums']["receipt_status"]
+                           },
+"prepare_shared_arrival":
+{ Args: { "p_links": Json,"p_order_id": string,"p_receipt_id"?: string }; Returns: string
+                           },
+"prepare_shared_receipt":
+{ Args: { "p_links": Json,"p_order_id": string }; Returns: string
                            },
 "production_recipe_version":
 { Args: { "org": string,"recipe": string }; Returns: Json
@@ -3228,6 +3316,9 @@ isOneToOne: false
                            },
 "receive_in_full":
 { Args: { "p_order_id"?: string,"p_receipt_id"?: string,"p_review"?: string }; Returns: Database["public"]['Enums']["receipt_status"]
+                           },
+"receive_invoice_items":
+{ Args: { "p_command": Json,"p_request_key": string }; Returns: Json
                            },
 "receive_marketplace_order":
 { Args: { "p_order_id": string }; Returns: string
@@ -3309,6 +3400,9 @@ isOneToOne: false
 "reverse_sale_system":
 { Args: { "p_org": string,"p_sale_id": string }; Returns: string
                            },
+"review_shared_arrival":
+{ Args: { "p_links": Json,"p_order_id": string,"p_receipt_id"?: string,"p_review": Json }; Returns: string
+                           },
 "rotate_pos_webhook_secret":
 { Args: { "p_config_id": string }; Returns: number
                            },
@@ -3384,6 +3478,11 @@ isOneToOne: false
                            },
 "set_supplier_item_link":
 { Args: { "p_ingredient_product_id": string,"p_item_code": string,"p_item_description": string,"p_item_key": string,"p_supplier_id": string }; Returns: undefined
+                           },
+"shared_receipt_candidates":
+{ Args: { "p_order_id": string }; Returns: {
+              "doc_number": string,"posted_items": Json,"receipt_day": string,"receipt_id": string,"receipt_version": string
+            }[]
                            },
 "supplier_item_link_upsert":
 { Args: { "p_code": string,"p_description": string,"p_key": string,"p_org": string,"p_product": string,"p_supplier": string }; Returns: undefined

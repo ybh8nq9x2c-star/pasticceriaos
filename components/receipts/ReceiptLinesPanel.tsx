@@ -70,6 +70,7 @@ export function ReceiptLinesPanel({
   editable,
   orderLines = {},
   originalHref = null,
+  invoice = false,
 }: {
   receiptId: string;
   mode: ReceiptMode;
@@ -79,15 +80,16 @@ export function ReceiptLinesPanel({
   orderLines?: ReceiptDetail['orderLines'];
   /** 4C — la foto del DDT archiviata (pagina del documento, link firmato lato server): accanto alle differenze. */
   originalHref?: string | null;
+  invoice?: boolean;
 }) {
   const productUnits = useMemo(() => new Map(catalog.map((p) => [p.id, p.unit] as const)), [catalog]);
   // 4C — pratica di un DDT letto: prima le differenze, poi le righe «come sul DDT»; il resto (righe non
   // da DDT o già toccate) con la revisione di sempre. Stessa definizione della chat e del servizio.
   const residuals = useMemo(() => orderResiduals(lines, orderLines), [lines, orderLines]);
   const { practice, review } = useMemo(() => {
-    const practice = partitionPractice(lines, orderLines, productUnits);
+    const practice = invoice ? null : partitionPractice(lines, orderLines, productUnits);
     return { practice, review: partitionForReview(practice ? practice.others : lines, productUnits, residuals) };
-  }, [lines, orderLines, productUnits, residuals]);
+  }, [lines, orderLines, productUnits, residuals, invoice]);
   const newLots = useMemo(() => newLotLineIds(lines), [lines]);
   const [highlight, setHighlight] = useState<string | null>(null);
   const firstDifference = useRef(practice?.differences[0]?.line.id ?? null);
@@ -115,6 +117,7 @@ export function ReceiptLinesPanel({
 
   const renderRow = (line: ReceiptLineView, issues: LineIssue[], check: PracticeCheck | null = null) => (
     <LineRow
+      invoice={invoice}
       key={`${line.id}:${line.qtyPosted}`}
       line={line}
       issues={issues}
@@ -214,6 +217,7 @@ export function ReceiptLinesPanel({
 type SaveState = 'idle' | 'saving' | 'saved' | 'failed';
 
 function LineRow({
+  invoice,
   line,
   issues,
   isNewLot,
@@ -227,6 +231,7 @@ function LineRow({
   editable,
 }: {
   line: ReceiptLineView;
+  invoice: boolean;
   issues: LineIssue[];
   isNewLot: boolean;
   residual: LineResidual | null;
@@ -346,9 +351,9 @@ function LineRow({
 
   const showProductPicker = editable && (!line.productId || changeProductOpen) && line.qtyPosted === 0;
   // 094: ciò che la riga dice del documento da cui viene (stessi fatti del riepilogo in chat).
-  const doc = documentLineFacts(line);
+  const doc = documentLineFacts(line, invoice);
   // 4C: ordinato · sul DDT · arrivato, sulla stessa riga (righe nate da un DDT letto).
-  const compare = line.documentKey ? compareText(line, orderLine) : null;
+  const compare = line.documentKey ? compareText(line, orderLine, invoice) : null;
   const whys = check?.kind === 'difference' ? check.why.filter((w) => w !== (line.openReason ?? '').trim()) : [];
 
   return (
@@ -369,7 +374,7 @@ function LineRow({
           </p>
           <p className="text-xs text-ink-muted truncate">
             {[
-              line.productName && line.productName !== line.rawProductName ? `DDT: ${line.rawProductName}` : null,
+              line.productName && line.productName !== line.rawProductName ? `${invoice ? 'In fattura' : 'DDT:'} ${line.rawProductName}` : null,
               line.sku ? `SKU ${line.sku}` : null,
               line.barcode ? `cod. ${line.barcode}` : null,
               line.lotNumber ? `lotto ${line.lotNumber}` : null,
@@ -880,7 +885,7 @@ function AddLineForm({
 }
 
 // 4C — «Ordinato 2 kg · sul DDT 2,5 kg · arrivato: da verificare», nell'unità della riga.
-function compareText(line: ReceiptLineView, orderLine: { ordered: number; received: number; unit: UnitOfMeasure } | null): string {
+function compareText(line: ReceiptLineView, orderLine: { ordered: number; received: number; unit: UnitOfMeasure } | null, invoice: boolean): string {
   const unit = UNIT_SHORT[line.unit];
   const q = (n: number) => `${formatQuantityFull(n)} ${unit}`;
   const ordered = orderLine ? convertQty(orderLine.ordered, orderLine.unit, line.unit) : null;
@@ -888,7 +893,9 @@ function compareText(line: ReceiptLineView, orderLine: { ordered: number; receiv
   const row = line.documentPosition ? ` r.${line.documentPosition}` : '';
   // 100: una parte derivata non ha una quantità propria sul DDT: viene dalla sua riga (lotto o parte fuori ordine).
   // «sul DDT non si legge» resta solo per una quantità davvero illeggibile.
-  const onDdt = line.partOf
+  const onDocument = invoice
+    ? line.qtyDocumented === null ? 'quantità in fattura da verificare' : `in fattura ${formatQuantityFull(line.qtyDocumented)} ${line.documentUnit ?? ''}`.trim()
+    : line.partOf
     ? (line.offOrder ? `${q(line.qtyReceived)} fuori ordine, dalla riga del DDT${row}` : `${line.lotNumber ? `lotto ${line.lotNumber}` : 'altro lotto'}, dalla riga del DDT${row}`)
     : line.qtyDocumented === null
     ? 'sul DDT non si legge'
@@ -897,6 +904,6 @@ function compareText(line: ReceiptLineView, orderLine: { ordered: number; receiv
   const arrived = line.qtyPosted > 0
     ? `arrivato ${q(line.qtyPosted)} a magazzino${draft > 0 ? ` + ${q(draft)} in bozza` : ''}`
     : line.receivedBasis !== null || line.qtyReceived > 0 ? `arrivato ${q(line.qtyReceived)} in bozza` : `arrivato: ${FACT_LABELS.to_verify.toLowerCase()}`;
-  if (line.partOf && line.offOrder) return [onDdt, arrived].join(' · ');
-  return [orderLine ? (ordered !== null ? `Ordinato ${q(ordered)}` : `Ordinato ${formatQuantityFull(orderLine.ordered)} ${UNIT_SHORT[orderLine.unit]}`) : 'Fuori ordine', onDdt, arrived].join(' · ');
+  if (line.partOf && line.offOrder) return [onDocument, arrived].join(' · ');
+  return [orderLine ? (ordered !== null ? `Ordinato ${q(ordered)}` : `Ordinato ${formatQuantityFull(orderLine.ordered)} ${UNIT_SHORT[orderLine.unit]}`) : 'Fuori ordine', onDocument, arrived].join(' · ');
 }

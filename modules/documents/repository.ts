@@ -4,8 +4,10 @@
 // =============================================================================
 
 import { parseReadingDetail, recordedLine, type ReadingDetail, type RecordedLine } from './reading-detail';
+import { displayAmount, type DisplayAmount } from './amounts';
 import type { Database as Generated } from '@/lib/database.generated';
 import { parseStoredVatCheck } from '@/modules/fiscal/document-vat';
+import { usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
@@ -15,6 +17,23 @@ import type { CommercialDocument, DocumentComparison, DocumentListItem } from '.
 
 const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
+
+/** Lettura paginata delle sole righe degli ordini candidati del fornitore. */
+export async function orderProducts(orgId: string, supplierId: string, orderIds: readonly string[]) {
+  const db = await createClient();
+  type Row = { id: string; purchase_order_id: string; ingredient_product_id: string; ingredient_products: { name: string } | null };
+  const batches = await Promise.all(chunked(orderIds).map(ids => readAllPages<Row>((from, to) =>
+    db.from('order_line_items')
+      .select('id,purchase_order_id,ingredient_product_id,ingredient_products(name),purchase_orders!inner(organization_id,supplier_id)')
+      .eq('purchase_orders.organization_id', orgId).eq('purchase_orders.supplier_id', supplierId)
+      .in('purchase_order_id', ids).order('id').range(from, to).returns<Row[]>()
+  )));
+  return batches.flatMap(batch => {
+    if (batch.error) throw mapSupabaseError(batch.error);
+    return (batch.data ?? []).map(l => ({ id: l.id, orderId: l.purchase_order_id,
+      ingredientProductId: l.ingredient_product_id, name: l.ingredient_products?.name ?? null }));
+  });
+}
 
 export interface InsertDocumentRow {
   organizationId: string;
@@ -208,6 +227,8 @@ export async function listOtherDocumented(
     .from('document_line_items')
     .select('order_line_item_id, quantity, unit')
     .in('document_id', ids)
+    .not('quantity', 'is', null)
+    .not('unit', 'is', null)
     .not('order_line_item_id', 'is', null);
   if (linesErr) throw mapSupabaseError(linesErr);
   return (lines ?? []).map((l) => ({ orderLineItemId: l.order_line_item_id as string, quantity: num(l.quantity), unit: l.unit }));
@@ -258,7 +279,7 @@ const LIST_COLUMNS = 'id, document_type, document_status, document_number, docum
 type DocumentListRow = {
   id: string; document_type: DocumentType; document_status: DocumentStatus; document_number: string | null;
   document_date: string; total_amount: number | string | null; purchase_order_id: string | null;
-  supplier_id: string | null; comparison: unknown; reading_coverage: string | null;
+  supplier_id: string | null; supplier_name_read?: string | null; comparison: unknown; reading_coverage: string | null;
 };
 /** Elenchi `in.(…)` a blocchi e letture a pagine sotto il max_rows: lib/supabase/paging.ts. */
 
@@ -312,6 +333,8 @@ export interface DocumentPageFilter {
    * corto, l'elenco dei NON corrispondenti (`negate`: not.in). Così l'URL resta sotto il limite.
    */
   suppliers: { ids: string[]; negate: boolean } | null;
+  /** Id dei DDT senza anagrafica, risolti dal nome del mittente letto sul foglio. */
+  unlinkedDocuments: { ids: string[]; negate: boolean } | null;
   /** Tipi che corrispondono alla ricerca. */
   types: DocumentType[];
   page: number;
@@ -319,7 +342,7 @@ export interface DocumentPageFilter {
 }
 
 export interface DocumentPage {
-  items: DocumentListItem[];
+  items: (DocumentListItem & { supplierNameRead: string | null; readingAmount?: DisplayAmount | null })[];
   /** Totale dei documenti che rispettano i filtri (non della pagina). */
   total: number;
   /** Pagina mostrata (l'ultima, se quella chiesta era oltre la fine). */
@@ -335,17 +358,25 @@ export interface DocumentPage {
  */
 const quoted = (q: string) => `"${q.replace(/["\\]/g, (c) => `\\${c}`)}"`;
 
+/** Il complemento degli id vale soltanto tra i DDT senza anagrafica con un nome letto. */
+function unlinkedNameCondition(filter: DocumentPageFilter['unlinkedDocuments']) {
+  if (!filter || (!filter.negate && !filter.ids.length)) return null;
+  const clauses = ['document_type.eq.delivery_note', 'supplier_id.is.null', 'supplier_read->>name.not.is.null'];
+  if (filter.ids.length) clauses.push(`id.${filter.negate ? 'not.in' : 'in'}.(${filter.ids.join(',')})`);
+  return `and(${clauses.join(',')})`;
+}
+
 /**
  * Una pagina dell'elenco documenti: filtri, ordinamento stabile e conteggi nel DB. Le righe e le
  * anomalie si leggono solo per i documenti della pagina. I conteggi sono `count=exact` in HEAD:
  * nessuna riga scaricata per contare.
  */
 export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): Promise<DocumentPage> {
-  const supabase = await createClient();
+  const supabase = await createClient<Generated>();
   const head = () => supabase.from('commercial_documents').select('id', { count: 'exact', head: true }).eq('organization_id', orgId);
 
   const filtered = () => {
-    let list = supabase.from('commercial_documents').select(LIST_COLUMNS, { count: 'exact' }).eq('organization_id', orgId);
+    let list = supabase.from('commercial_documents').select(`${LIST_COLUMNS}, supplier_name_read:supplier_read->>name`, { count: 'exact' }).eq('organization_id', orgId);
     list = f.status ? list.eq('document_status', f.status) : list.neq('document_status', 'archived');
     if (f.type) list = list.eq('document_type', f.type);
     if (f.numberLike !== null) {
@@ -355,6 +386,7 @@ export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): P
         f.suppliers && (f.suppliers.negate || f.suppliers.ids.length)
           ? (f.suppliers.ids.length ? `supplier_id.${f.suppliers.negate ? 'not.in' : 'in'}.(${f.suppliers.ids.join(',')})` : 'supplier_id.not.is.null')
           : null,
+        unlinkedNameCondition(f.unlinkedDocuments),
         f.types.length ? `document_type.in.(${f.types.join(',')})` : null,
       ].filter((x): x is string => x !== null);
       // Nessuna alternativa possibile: la ricerca non trova nulla (mai «tutto»).
@@ -382,12 +414,58 @@ export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): P
     page = await filtered().range(...rangeOf(pageNumber));
   }
   if (page.error) throw mapSupabaseError(page.error);
+  const docs = page.data ?? [];
+  const [items, amounts] = await Promise.all([
+    enrichDocuments(orgId, docs),
+    invoiceAmountsOnPage(orgId, docs.filter(d => d.document_type === 'invoice' && d.total_amount === null).map(d => d.id)),
+  ]);
   return {
-    items: await enrichDocuments(orgId, (page.data ?? []) as DocumentListRow[]),
+    items: items.map(item => ({ ...item, readingAmount: amounts.get(item.id) ?? null })),
     total: page.count ?? 0,
     page: pageNumber,
     counts: { all: all.count ?? 0, active: active.count ?? 0, received: received.count ?? 0, anomaly: anomaly.count ?? 0 },
   };
+}
+
+/** Solo fatture fotografate della pagina visibile senza totale dichiarato. Una sola
+ * lettura per pagina, nessun dettaglio scaricato per i conteggi o la coda attività. */
+async function invoiceAmountsOnPage(orgId: string, ids: string[]) {
+  const result = new Map<string, DisplayAmount>();
+  if (!ids.length) return result;
+  const supabase = await createClient<Generated>();
+  const { data, error } = await supabase.from('commercial_documents')
+    .select('id, reading_detail, reading_coverage, document_vat_summary(taxable_amount, tax_amount), document_line_items(description, quantity, unit, source, line_total, vat_rate)')
+    .eq('organization_id', orgId).in('id', ids).eq('document_type', 'invoice')
+    .is('total_amount', null).is('einvoice', null).not('reading_detail', 'is', null);
+  if (error) throw mapSupabaseError(error);
+  for (const row of data ?? []) {
+    const amount = displayAmount({
+      documentType: 'invoice', fromEInvoice: false, totalAmount: null,
+      readingCoverage: row.reading_coverage === 'complete' ? 'complete' : null,
+      readingDetail: parseReadingDetail(row.reading_detail),
+      vatSummary: row.document_vat_summary.map(s => ({ taxable: num(s.taxable_amount), tax: num(s.tax_amount) })),
+      lines: row.document_line_items.map(l => ({
+        description: l.description, quantity: numOrNull(l.quantity), unit: l.unit, source: l.source,
+        lineTotal: numOrNull(l.line_total), vatRate: numOrNull(l.vat_rate),
+      })),
+    });
+    if (amount) result.set(row.id, amount);
+  }
+  return result;
+}
+
+/** Solo i nomi sul foglio, mai i recapiti. Si escludono i DDT già collegati a un fornitore. */
+export async function listUnlinkedDdtNames(orgId: string, status: DocumentStatus | null) {
+  const supabase = await createClient<Generated>();
+  const result = await readAllPages<{ id: string; name: string | null }>((from, to) => {
+    const docs = supabase.from('commercial_documents').select('id, name:supplier_read->>name')
+      .eq('organization_id', orgId).eq('document_type', 'delivery_note')
+      .is('supplier_id', null).not('supplier_read->>name', 'is', null);
+    return (status ? docs.eq('document_status', status) : docs.neq('document_status', 'archived'))
+      .order('id').range(from, to);
+  });
+  if (result.error) throw mapSupabaseError(result.error);
+  return result.data.map(({ id, name }) => ({ id, name: usableSupplierName(name) ?? '' }));
 }
 
 /** Fornitori della pasticceria (id e nome), a pagine: la ricerca per nome si risolve in id. */
@@ -399,7 +477,7 @@ export async function listSupplierNames(orgId: string): Promise<{ id: string; na
   return r.data;
 }
 
-async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<DocumentListItem[]> {
+async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<DocumentPage['items']> {
   if (docs.length === 0) return [];
   const supabase = await createClient();
 
@@ -440,6 +518,7 @@ async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<
     documentDate:    d.document_date,
     totalAmount:     numOrNull(d.total_amount),
     supplierName:    d.supplier_id ? supplierName.get(d.supplier_id) ?? null : null,
+    supplierNameRead: d.document_type === 'delivery_note' && !d.supplier_id ? usableSupplierName(d.supplier_name_read) : null,
     purchaseOrderId: d.purchase_order_id,
     openAnomalies:   openAnomalies.get(d.id) ?? 0,
     openAnomalyTypes: openByType.get(d.id) ?? {},
@@ -450,6 +529,7 @@ async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<
 
 export async function getDocumentById(id: string): Promise<CommercialDocument> {
   const supabase = await createClient();
+  type StoredLine = Generated['public']['Tables']['document_line_items']['Row'] & { source: DocumentLineSource };
 
   // Documento base + tre query correlate tipizzate (niente embed forzati).
   const { data, error } = await supabase
@@ -464,7 +544,7 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
     data.supplier_id
       ? supabase.from('suppliers').select('name').eq('id', data.supplier_id).maybeSingle()
       : Promise.resolve({ data: null, error: null }),
-    supabase.from('document_line_items').select('*').eq('document_id', id).order('created_at').order('id'),
+    supabase.from('document_line_items').select('*').eq('document_id', id).order('created_at').order('id').returns<StoredLine[]>(),
     supabase.from('document_anomalies').select('*').eq('document_id', id).order('created_at'),
     supabase.from('document_vat_summary' as never).select('vat_rate, vat_nature, taxable_amount, tax_amount, source').eq('document_id', id).order('vat_rate'),
   ]);
@@ -508,8 +588,10 @@ export async function getDocumentById(id: string): Promise<CommercialDocument> {
       orderLineItemId:     l.order_line_item_id,
       ingredientProductId: l.ingredient_product_id,
       description:         l.description,
-      quantity:            num(l.quantity),
+      quantity:            numOrNull(l.quantity),
       unit:                l.unit,
+      docQuantity:         numOrNull(l.doc_quantity),
+      docUnit:             l.doc_unit,
       unitPrice:           numOrNull(l.unit_price),
       lineTotal:           numOrNull(l.line_total),
       quantityVariance:    numOrNull(l.quantity_variance),
@@ -645,7 +727,7 @@ function toComparison(raw: unknown): DocumentComparison | null {
   if (typeof c.comparedAt !== 'string' || !Array.isArray(c.notes) || !Array.isArray(c.figures)) return null;
   return {
     comparedAt: c.comparedAt,
-    limit: c.limit === 'order_copy' || c.limit === 'partial_reading' || c.limit === 'received_differs' ? c.limit : null,
+    limit: c.limit === 'order_copy' || c.limit === 'partial_reading' || c.limit === 'received_differs' || c.limit === 'unmatched_lines' ? c.limit : null,
     notes: c.notes.filter((n): n is string => typeof n === 'string'),
     figures: c.figures,
   };

@@ -197,7 +197,8 @@ export function telegramHtml(body: string): string {
 
 /** La fattura ha anche un quarto pulsante per consultare le righe. */
 export function telegramButtons(message: Extract<OutMessage, { type: 'buttons' }>): TelegramButton[][] {
-  return message.buttons.slice(0, message.buttons[3]?.id.endsWith(':rows:0') ? 4 : 3).map((b) => [{ text: b.title.slice(0, 20), callback_data: b.id }]);
+  const documentNavigation = /:(?:rows:0|summary)$/u.test(message.buttons[3]?.id ?? '');
+  return message.buttons.slice(0, documentNavigation ? 4 : 3).map((b) => [{ text: b.title.slice(0, 20), callback_data: b.id }]);
 }
 
 const mimeFromBytes = (bytes: Buffer): string | null => {

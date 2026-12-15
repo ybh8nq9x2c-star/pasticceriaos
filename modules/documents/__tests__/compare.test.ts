@@ -21,6 +21,22 @@ const input = (p: Partial<CompareInput>): CompareInput => ({
 const types = (r: ReturnType<typeof compareDocument>) => r.anomalies.map((a) => a.anomalyType);
 
 describe('unità: le quantità si confrontano nell\'unità della riga d\'ordine', () => {
+  it('una confezione in attesa di conversione non diventa né 0 kg né una differenza sul totale', () => {
+    const r = compareDocument(input({ totalAmount: 8, lines: [
+      doc({ quantity: null, unit: null, docQuantity: 1, docUnit: 'CFZ', unitPrice: 8 }),
+    ] }));
+    expect(r.anomalies).toMatchObject([{ anomalyType: 'unit_mismatch', actualValue: '1 CFZ' }]);
+    expect(r.figures).toEqual([]);
+    expect(r.lines[0]).toMatchObject({ matched: false, quantityVariance: null });
+  });
+
+  it('una quantità illeggibile resta da verificare anche con unità nota', () => {
+    const r = compareDocument(input({ lines: [doc({ quantity: null, docQuantity: null })] }));
+    expect(r.anomalies).toMatchObject([{ actualValue: null }]);
+    expect(r.figures).toEqual([]);
+    expect(r.status).toBe('anomaly');
+  });
+
   it('5 g contro 5 kg NON sono uguali', () => {
     // Prima di R3 il confronto guardava i numeri nudi: 5 = 5, documento «verificato».
     // Ricevuti 5 kg, DDT da 5 g: il documentato (0,005 kg) non è il ricevuto.
@@ -221,5 +237,19 @@ describe('la fonte decide se «nessuna differenza» vuol dire «verificato»', (
     const r = compareDocument(input({ orderLines: [order({ received: 10 })], lines: [doc(), doc({ id: 'l2', ingredientProductId: null, description: 'Lievito madre', quantity: 1 })] }));
     expect(types(r)).toEqual(['extra_item']);
     expect(r.lines.map((l) => l.matched)).toEqual([true, false]);
+    expect(r.limit).toBe('unmatched_lines');
+  });
+
+  it('un nome identico non cambia un ingrediente scelto con id diverso', () => {
+    const r = compareDocument(input({ documentType: 'invoice', lines: [doc({ ingredientProductId: BUR })] }));
+    expect(r.limit).toBe('unmatched_lines');
+    expect(r.lines[0]).toMatchObject({ ingredientProductId: BUR, matched: false, orderLineItemId: null });
+    expect(types(r)).toContain('extra_item');
+  });
+
+  it('un documento senza righe resta da verificare', () => {
+    const r = compareDocument(input({ documentType: 'invoice', lines: [] }));
+    expect(r.limit).toBe('unmatched_lines');
+    expect(r.status).not.toBe('matched');
   });
 });

@@ -13,7 +13,7 @@ import Link from 'next/link';
 import { ChevronDown } from 'lucide-react';
 import { StatusBadge } from '@/components/ui/StatusBadge';
 import { SupplierChannelBadge } from '@/components/suppliers/SupplierChannelBadge';
-import { Button } from '@/components/ui/Button';
+import { Button, ButtonLink } from '@/components/ui/Button';
 import { orderChannel } from '@/lib/supplier-channel';
 import { orderStatusBadge } from '@/modules/ordering/status-display';
 import { useRowSelection } from '@/lib/hooks/useRowSelection';
@@ -135,7 +135,11 @@ export function OrdersMobileList({
                     {/* UNA azione per card, a contorno: in un elenco di card ripetute il pieno resta all'azione
                         della pagina («Nuovo ordine»), altrimenti sei blocchi pieni uguali non dicono più cosa conta. */}
                     <div className="px-4 pb-3.5 pt-1">
-                      {receivable ? (
+                      {receivable && o.marketplaceOrderId ? (
+                        <ButtonLink fullWidth size="lg" href={`/marketplace/orders/${o.marketplaceOrderId}#ricevimento`}>
+                          Controlla ricevimento
+                        </ButtonLink>
+                      ) : receivable ? (
                         <Button fullWidth size="lg" variant="secondary" onClick={() => setReceiveOrder(o)}>
                           {o.status === 'partial' ? 'Ricevi il resto' : 'Ricevuto'}
                         </Button>

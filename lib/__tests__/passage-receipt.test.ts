@@ -67,6 +67,20 @@ describe('receiptPassage', () => {
     expect(m.secondary[0].href).toBe('/orders/po1');
   });
 
+  it('una CFZ da convertire resta aperta dopo il carico delle altre righe, anche senza ordine', () => {
+    const m = receiptPassage({
+      ...base, status: 'partial', purchaseOrderId: null, orderResiduals: [],
+      lines: [
+        { ...base.lines[0], orderLineItemId: null },
+        { name: 'Uova', qtyExpected: null, qtyReceived: 0, qtyPosted: 0, unit: 'pz', orderLineItemId: null, openReason: 'confezione da convertire' },
+      ],
+    }, NOW)!;
+    expect(m.tone).toBe('warning');
+    expect(m.title).toContain('carico parziale');
+    expect(m.residual).toContain('1 riga del DDT da verificare · Uova');
+    expect(m.next?.href).toBe('#receipt-lines');
+  });
+
   it('evaso: niente in sospeso, ordine evaso', () => {
     const m = receiptPassage(
       { ...base, status: 'completed', orderResiduals: [{ name: 'Farina', stillToReceive: 0, unit: 'kg' }], lines: [base.lines[0]] },

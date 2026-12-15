@@ -31,10 +31,12 @@ import * as production from './handlers/production';
 import * as orders from './handlers/orders';
 import { orderFromPlan } from './handlers/plan-orders';
 import { placeShared } from './handlers/shared-orders';
+import { prepareShared } from './handlers/prepare-shared';
 import * as receipts from './handlers/receipts';
 import * as receiving from './handlers/receiving';
 import * as practice from './handlers/practice';
 import * as documents from './handlers/documents';
+import { confirmVat, invoiceSteps } from './handlers/invoice';
 import * as inventory from './handlers/inventory';
 import * as counter from './handlers/counter';
 import * as bookings from './handlers/bookings';
@@ -55,13 +57,14 @@ const LIST: Action[] = [
   orders.status, orders.draftCreate, orders.send, orders.cancel, placeShared,
   // «Mancano ingredienti per il piano»: un tocco ordina e invia, un fornitore per ordine.
   orderFromPlan,
-  receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
+  prepareShared, receipts.query, receipts.record, receipts.recordWithoutOrder, receipts.receiveAll, receipts.open, receipts.openFromDocument,
   // 094: DDT → catalogo → ricevimento. Prodotti nuovi solo per un fornitore GIÀ in anagrafica.
   receiving.receiveDocument, receiving.addFromDocument,
   // 100: pratica del DDT da UNA foto. Il fornitore nuovo si aggiunge dall'app (link con i dati letti); dalla chat
   // la pratica si collega solo a un fornitore GIÀ in anagrafica, come la scelta del fornitore di un DDT.
   practice.openPractice, practice.practice,
   documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
+  invoiceSteps, confirmVat,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,
   bookings.query, bookings.create, bookings.setStatus, bookings.reschedule,

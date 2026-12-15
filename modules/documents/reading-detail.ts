@@ -31,7 +31,25 @@ export const recordedLine = z.object({
 export const readingDetail = z.object({
   version: z.literal(1), lines: z.array(recordedLine).min(1).max(120),
   estimateAllowed: z.boolean(),
+  deliveryNoteNumber: z.string().min(1).max(100).optional(),
 });
+/** Riferimento esplicito, non la sola parola DDT nell’intestazione di un modulo. */
+export function referencedDeliveryNote(text: string): string | undefined {
+  for (const match of text.matchAll(/\b(?:d\.?\s*d\.?\s*t\.?|documento\s+di\s+trasporto)(?![a-z])/giu)) {
+    // Le colonne OCR possono invertire data e numero o separarli con una barra verticale.
+    const start = match.index + match[0].length;
+    const field = text.slice(start, start + 180)
+      .replace(/^[\s|:#-]+/u, '')
+      .replace(/^(?:del\s+)?\d{1,2}[./-]\d{1,2}[./-]\d{2,4}[\s|,:#-]+/iu, '')
+      // «nr.», «num.», «n.°» anche senza spazio. Una N iniziale del
+      // codice, come in N-112, resta parte del numero di riferimento.
+      .replace(/^(?:numero|num|nro?|n)(?=[.°º\s|:#])\.?\s*[°º]?[\s|:#-]*/iu, '');
+    const number = /^[a-z0-9][a-z0-9./_-]{0,99}(?![a-z0-9./_-])/iu.exec(field)?.[0];
+    if (number && /\d/.test(number)) return number.replace(/\.+$/, '');
+  }
+  return undefined;
+}
+
 export type ReadingDetail = z.infer<typeof readingDetail>;
 export type RecordedLine = z.infer<typeof recordedLine>;
 export function parseReadingDetail(data: unknown): ReadingDetail | null {

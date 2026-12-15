@@ -7,7 +7,10 @@
 import { businessDayOf } from '@/lib/business-calendar';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
+import { formatQuantityFull } from '@/lib/units';
 import { formatCurrency } from '@/lib/utils';
+import { listSharedReceiptOrders } from '@/modules/marketplace/receiving';
+import { sharedSummary } from './shared-arrival';
 import * as marketplace from '@/modules/marketplace/service';
 import * as ordering from '@/modules/ordering/service';
 import { DISPATCH_COPY, type DispatchState } from '@/modules/ordering/status-display';
@@ -38,27 +41,29 @@ const describe = (o: PurchaseOrderListItem, today: string) =>
 export const status: ReadAction<{ supplierId: string | null }> = {
   id: 'orders.status', kind: 'read', domain: 'ordini', roles: READERS,
   effects: 'Nessuno: elenca gli ordini ai fornitori ancora aperti con lo stato di invio, compresi quelli inviati su BakeryOs ai fornitori collegati.',
-  service: 'ordering.listOrders / marketplace.listOrders',
+  service: 'ordering.listOrders / marketplace.listSharedReceiptOrders',
   schema: z.object({ supplierId: uuid.nullable() }).strict(),
   async answer({ supplierId }, ctx) {
-    const linked = connectedSupplier(ctx, supplierId);
-    const [standard, shared] = await Promise.all([
-      ordering.listOrders(),
-      // Con un fornitore non collegato non ci sono ordini condivisi da cercare.
-      supplierId && !linked ? Promise.resolve([]) : openSharedOrders(linked?.supplierOrgId ?? null),
-    ]);
-    // Lo specchio di un ordine condiviso (nasce al carico) non si elenca due volte.
+    const [standard, available] = await Promise.all([ordering.listOrders(), listSharedReceiptOrders()]);
+    const shared = available.filter(o => !supplierId || o.supplierId === supplierId);
+    // L’ordine locale preparato per ricevere la merce compare una volta sola.
     const sharedIds = new Set(shared.map((o) => o.id));
     const open = standard.filter((o) => OPEN.has(o.status) && (!supplierId || o.supplierId === supplierId) && !(o.marketplaceOrderId && sharedIds.has(o.marketplaceOrderId)));
     const count = open.length + shared.length;
     if (count === 0) return [supplierId ? 'Nessun ordine aperto con questo fornitore.' : 'Nessun ordine aperto con i fornitori.'];
+    const details = await Promise.all(open.slice(0, 12).map(async o => {
+      const sent = dispatchLine(o);
+      const summary = `• ${describe(o, ctx.today)}${o.expectedDate ? ` · consegna prevista ${formatDate(o.expectedDate, ctx.today)}` : ''}${sent ? ` · ${sent.toLowerCase()}` : ''}`;
+      if (o.status !== 'partial') return summary;
+      const order = await ordering.getOrder(o.id);
+      const remaining = order.lineItems.filter(l => l.quantity - l.quantityReceived > 0.0001)
+        .map(l => `${l.ingredientName} ${formatQuantityFull(Math.round((l.quantity - l.quantityReceived) * 10000) / 10000)} ${l.unitSnapshot}`);
+      return summary + (remaining.length ? '\nRestano da ricevere ' + remaining.join(', ') + '.' : '');
+    }));
     return [
       `Ordini aperti (${count}):`,
-      ...shared.slice(0, 6).map((o) => `• ${describeShared(o, ctx.today)}${o.status === 'delivered' ? ' — da caricare a magazzino' : ''}`),
-      ...open.slice(0, 12).map((o) => {
-        const sent = dispatchLine(o);
-        return `• ${describe(o, ctx.today)}${o.expectedDate ? ` · consegna prevista ${formatDate(o.expectedDate, ctx.today)}` : ''}${sent ? ` — ${sent.toLowerCase()}` : ''}`;
-      }),
+      ...shared.slice(0, 6).map((o) => `• ${sharedSummary(o, ctx.today)}`),
+      ...details,
     ];
   },
 };

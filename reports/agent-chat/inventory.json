@@ -1609,6 +1609,26 @@
    "note": "Dà la spesa totale e dichiara che non è divisa per fornitore."
   },
   {
+   "id": "O13",
+   "area": "Magazzino › Documenti",
+   "said": "apri fattura FT-082",
+   "roles": ["owner", "baker", "viewer"],
+   "status": "chat",
+   "expect": ["read:documents.invoice_steps"],
+   "before": [],
+   "note": "La scheda propone verifiche separate per IVA, ingredienti e ricevimento ai soli profili abilitati."
+  },
+  {
+   "id": "O14",
+   "area": "Magazzino › Documenti",
+   "said": "verifica IVA fattura FT-082",
+   "roles": ["owner", "baker"],
+   "status": "chat",
+   "expect": ["propose:documents.confirm_vat"],
+   "before": [],
+   "note": "La stima si registra soltanto al tocco sul riepilogo. La copertura parziale, l’XML e un riepilogo esistente impediscono la scrittura."
+  },
+  {
    "id": "B01",
    "area": "Banco",
    "said": "cosa è rimasto al banco?",

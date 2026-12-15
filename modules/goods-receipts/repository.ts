@@ -230,16 +230,23 @@ export async function listReceipts(
   orgId: string,
   filter: ListReceiptsFilter = {},
 ): Promise<ReceiptListItem[]> {
-  const supabase = await createClient<Database>();
+  const supabase = await createClient<GeneratedDatabase>();
   let q = supabase
     .from('purchase_receipts')
-    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, created_by, created_at, updated_at, completed_at, last_line_id, last_line_at')
+    .select('id, mode, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, created_by, created_at, updated_at, completed_at, last_line_id, last_line_at, invoice:commercial_documents!purchase_receipts_source_document_id_fkey(document_number)')
     .eq('organization_id', orgId)
+    .eq('invoice.document_type', 'invoice')
     .order('created_at', { ascending: false })
     .limit(200);
   if (filter.status && filter.status.length > 0) q = q.in('status', filter.status);
   if (filter.supplierId) q = q.eq('supplier_id', filter.supplierId);
-  if (filter.search) q = q.ilike('ddt_number', `%${filter.search}%`);
+  if (filter.search) {
+    // Il numero della fattura appartiene al documento, non alla colonna DDT.
+    // Il filtro su invoice è un left join. I DDT possono corrispondere da soli.
+    const needle = filter.search.trim().slice(0, 60);
+    const quoted = needle.replace(/["\\]/g, c => `\\${c}`);
+    q = q.ilike('invoice.document_number', `%${needle}%`).or(`ddt_number.ilike."*${quoted}*",invoice.not.is.null`);
+  }
   if (filter.purchaseOrderId) q = q.eq('purchase_order_id', filter.purchaseOrderId);
 
   const { data: receipts, error } = await q;
@@ -274,6 +281,7 @@ export async function listReceipts(
     status: r.status,
     supplierName: r.supplier_id ? supplierName.get(r.supplier_id) ?? null : null,
     ddtNumber: r.ddt_number,
+    invoiceNumber: r.invoice?.document_number ?? null,
     ddtDate: r.ddt_date,
     purchaseOrderId: r.purchase_order_id,
     linesCount: counts.get(r.id)?.total ?? 0,
@@ -310,7 +318,7 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
     receipt.source_document_id
       ? supabase
           .from('commercial_documents')
-          .select('id, document_number, storage_path, created_at')
+          .select('id, document_type, document_number, storage_path, created_at')
           .eq('id', receipt.source_document_id)
           .maybeSingle()
       : Promise.resolve({ data: null, error: null }),
@@ -378,6 +386,7 @@ export async function getReceiptDetail(id: string): Promise<ReceiptDetail> {
     sourceDocument: docRes.data
       ? {
           id: docRes.data.id,
+          documentType: docRes.data.document_type,
           documentNumber: docRes.data.document_number,
           storagePath: docRes.data.storage_path,
           createdAt: docRes.data.created_at,
@@ -470,6 +479,15 @@ export async function receiveDeliveryNote(command: Json, requestKey: string | nu
   const { data, error } = review
     ? await supabase.rpc('receive_distinct_delivery_note', { ...args, p_review: review })
     : await supabase.rpc('receive_delivery_note', args);
+  if (error) throw mapSupabaseError(error);
+  return data;
+}
+
+export async function receiveInvoiceItems(command: Json, requestKey: string): Promise<Json> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await supabase.rpc('receive_invoice_items', {
+    p_command: command, p_request_key: requestKey,
+  });
   if (error) throw mapSupabaseError(error);
   return data;
 }

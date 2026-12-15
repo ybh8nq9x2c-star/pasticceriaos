@@ -30,11 +30,11 @@ export const BASIS_LABELS: Record<NonNullable<ReceiptLineView['receivedBasis']>,
   stated: 'quantità dichiarata da chi ha ricevuto',
 };
 
-export function documentLineFacts(line: Line): DocumentLineFacts {
+export function documentLineFacts(line: Line, invoice = false): DocumentLineFacts {
   const received = Math.max(line.qtyReceived, line.qtyPosted) > 0;
   return {
-    documented: line.qtyDocumented !== null ? `Sul DDT: ${number(line.qtyDocumented)}${line.documentUnit ? ` ${line.documentUnit}` : ''}` : null,
-    basis: received && line.receivedBasis ? BASIS_LABELS[line.receivedBasis] : null,
+    documented: line.qtyDocumented !== null ? `${invoice ? 'In fattura' : 'Sul DDT:'} ${number(line.qtyDocumented)}${line.documentUnit ? ` ${line.documentUnit}` : ''}` : null,
+    basis: received && line.receivedBasis ? invoice && line.receivedBasis === 'as_document' ? 'ricevuto come da fattura' : BASIS_LABELS[line.receivedBasis] : null,
     open: line.openReason?.trim() || null,
     unlinked: line.productId === null,
   };

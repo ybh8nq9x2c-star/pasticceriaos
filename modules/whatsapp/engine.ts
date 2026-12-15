@@ -23,6 +23,7 @@
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
 import { z, ZodError } from 'zod';
+import { referencedDeliveryNote } from '@/modules/documents/reading-detail';
 import { AppError, BusinessRuleError } from '@/lib/errors';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { extractPdfText } from '@/modules/goods-receipts/pdf-text';
@@ -35,7 +36,7 @@ import { stockRecovery } from './plan-guide';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
-import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
+import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, invoiceRequest, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
 import { analyticsAudience, analyticsAllowed } from './analytics-access';
 import { ANALYTICS_OWNER, ANALYTICS_READ_ONLY } from './guide';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
@@ -49,6 +50,7 @@ import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { addition, costFollowUp, describeScenario, naturalAnswer, restoreScenario, scenarioFrame, scenarioRequest, type Scenario } from './scenario';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
+import { PREPARE_SHARED } from './handlers/shared-arrival';
 import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
 import { matchSuppliers, ordinalOf } from '@/modules/goods-receipts/supplier-names';
 import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
@@ -793,7 +795,8 @@ async function contextFor(turn: Turn, requestKey: string, sourceEventId: string 
 }
 
 const RECIPE_FRAMES: ReadonlySet<string> = new Set(['plan', 'produced', 'preparation', 'commercial', 'booking', 'booking_ref', 'check', 'sale', 'counter_close', 'counter_waste']);
-const isArrival = (actionId: string | null | undefined) => actionId === RECEIVE_ACTION || actionId === PRACTICE_OPEN;
+const isDdtArrival = (draft: Draft | null | undefined) =>
+  !!draft && !draft.payload.invoiceId && draft.payload.arrivalChoice === undefined && (draft.actionId === RECEIVE_ACTION || draft.actionId === PRACTICE_OPEN);
 const expiry = (turn: Turn) => new Date(turn.now.getTime() + PROPOSAL_TTL_MS).toISOString();
 
 // ── Testo ────────────────────────────────────────────────────────────────────
@@ -918,6 +921,21 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
 
   const hint = channelReply(body);
   if (hint) { turn.out.push(text(hint)); return; }
+  // La richiesta di carico durante il controllo di una fattura non è una
+  // correzione di riga, una ricerca di documenti o una conferma del confronto.
+  const latest = open[0];
+  if (latest?.kind === 'write' && latest.action_id === 'documents.archive_source'
+      && draftOf(latest)?.payload.documentType === 'invoice'
+      && /^(?:salva|inserisci|carica|registra|conferma)\b/u.test(bare)
+      && /\bmagaz{1,2}ino\b/u.test(bare) && /\b(?:fattura|documento|inserimento|carico)\b/u.test(bare)
+      && !/\b(?:non|senza|ddt|bolla)\b/u.test(bare)) {
+    turn.out.push({
+      type: 'buttons',
+      body: 'Prima salva la fattura in Magazzino › Documenti. Poi scegli «Ricevi merce» sotto la ricevuta oppure apri Magazzino › Ricevimenti. Verifica le quantità prima di confermare il carico.\nNon ho registrato nulla con questo messaggio.',
+      buttons: [{ id: buttonId(latest.id, latest.revision, 'summary'), title: 'Torna al riepilogo' }],
+    });
+    return;
+  }
   const doc = documentInstruction(body);
   const forDocument = /\b(?:ddt|d d t|bolla|documento)\b/u.test(bare);
   const menus = open.filter(p => p.kind === 'choice' && p.action_id === 'documents.archive_source' &&
@@ -967,7 +985,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
   }
   const context = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
   const stock = protectedStockRequest(body, context);
-  const specific = stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
+  const specific = invoiceRequest(body) ?? stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
   if (specific) {
     // Conserva i divieti e i comandi citati anche su un percorso specializzato.
     const unsafe = specific.some(o => o.type === 'write' || o.type === 'choice' || o.type === 'ask');
@@ -1027,7 +1045,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
   if (doc === 'arrival' && DOCUMENT_ARRIVAL.test(bare) && await arrivalFromDocument(turn, open, asked ?? null, labels, body)) return;
   // Menu di un DDT aperto: poche parole che nominano UNA sua opzione («apri il ricevimento», «aggiungi i
   // prodotti al catalogo») scelgono quella, prima che l'interprete le legga come una richiesta sugli ordini.
-  const named = asked && !newTopic(body) && !/[«»“”"]|\b(?:se|forse|scritto|dice|non|senza)\b/u.test(fold(body)) && doc !== 'none' && doc !== 'conflict' && labels.some((o) => isArrival(o.draft?.actionId)) ? typedOption(body, labels) : -1;
+  const named = asked && !newTopic(body) && !/[«»“”"]|\b(?:se|forse|scritto|dice|non|senza)\b/u.test(fold(body)) && doc !== 'none' && doc !== 'conflict' && labels.some((o) => isDdtArrival(o.draft)) ? typedOption(body, labels) : -1;
   if (asked && named >= 0) { await takeChoice(turn, asked, labels[named]); return; }
 
   if (looksLikeRecipe(body) && body.split('\n').length >= 3) { await onRecipes(turn, body, null); return; }
@@ -1463,7 +1481,7 @@ async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: st
   if (!amend) return false;
   if (amend.kind === 'ambiguous') {
     turn.out.push(text(
-      'Più righe del DDT corrispondono a quello che hai scritto:',
+      draft.payload.invoiceId ? 'Più righe della fattura corrispondono a quello che hai scritto.' : 'Più righe del DDT corrispondono a quello che hai scritto:',
       ...amend.rows.slice(0, 6).map((i) => `${i + 1}. ${rows[i].description}`),
       `Dimmi quale con il numero della riga, ad esempio «riga ${amend.rows[0] + 1}: 8 kg». Non ho cambiato nulla.`,
     ));
@@ -1528,10 +1546,10 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
 
 /** «È arrivato tutto come da DDT» senza foto in questo messaggio. true = servito. */
 async function arrivalFromDocument(turn: Turn, open: repo.ProposalRow[], choice: repo.ProposalRow | null, options: readonly StoredOption[], body: string): Promise<boolean> {
-  const offered = options.find((o) => isArrival(o.draft?.actionId));
+  const offered = options.find((o) => isDdtArrival(o.draft));
   if (choice && offered) { await takeChoice(turn, choice, offered); return true; }
   // Una bozza di merce arrivata è già aperta: si ripresenta quella (stato riletto), non ne nasce una seconda.
-  const current = open.find((p) => isArrival(draftOf(p)?.actionId));
+  const current = open.find((p) => isDdtArrival(draftOf(p)));
   if (current) {
     const stored = current.payload as unknown as StoredPayload;
     const draft = draftOf(current)!;
@@ -1578,7 +1596,7 @@ async function takeChoice(turn: Turn, proposal: repo.ProposalRow, option: Stored
   } else if (option.draft && ACTIONS.get(option.draft.actionId)?.kind === 'read') {
     await presentAll(turn, [{ type: 'read', draft: option.draft }], proposal.source_event_id);
   } else if (option.draft) {
-    const immutable = ['bookings.payment', 'quotes.decide', 'bookings.plan'].includes(option.draft.actionId);
+    const immutable = ['bookings.payment', 'quotes.decide', 'bookings.plan', 'documents.confirm_vat'].includes(option.draft.actionId);
     await propose(turn, option.draft, immutable ? { kind: 'direct' } : stored.frame, stored.notes ?? [], proposal.source_event_id, null);
   }
 }
@@ -1943,7 +1961,7 @@ async function showPrepared(
     case 'continue':
       await retire();
       turn.out.push(text(...(preface ? [preface] : []), result.preface));
-      await propose(turn, result.next, null, notes, sourceEventId, null);
+      await propose(turn, result.next, draft.actionId === PREPARE_SHARED ? frame : null, notes, sourceEventId, null);
       return;
     case 'blocked':
     case 'done':
@@ -2423,6 +2441,24 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
     return;
   }
   switch (parsed.verb) {
+    case 'summary': {
+      if (proposal.kind !== 'write' || stored.draft?.actionId !== 'documents.archive_source'
+          || (pending && pending.field !== 'amend') || !stored.title || !stored.lines || !stored.confirmLabel) {
+        turn.out.push(text('Usa il riepilogo più recente del documento.')); return;
+      }
+      if (pending) {
+        // «Correggi» ha invalidato i vecchi pulsanti. Riprepara la bozza senza applicarla.
+        await propose(turn, stored.draft, stored.frame, stored.notes, proposal.source_event_id, proposal);
+      } else {
+        // Sfogliare i prodotti non cambia né la revisione né la preferenza sui formati.
+        turn.out.push(proposalMessage({
+          proposalId: proposal.id, revision: proposal.revision, title: stored.title, lines: stored.lines,
+          notes: stored.notes, confirmLabel: stored.confirmLabel, canFix: stored.frame?.kind !== 'direct',
+          channel: turn.deps.channel ?? 'whatsapp', actionId: stored.draft.actionId, hasSource: !!proposal.source_event_id,
+        }));
+      }
+      return;
+    }
     case 'rows':
     case 'remember': {
       if (proposal.kind !== 'write' || pending || stored.draft?.actionId !== 'documents.archive_source') {
@@ -2446,11 +2482,12 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       turn.out.push({
         type: 'buttons',
         body: [`Prodotti · pagina ${page + 1} di ${pages}`, ...documentPage(lines, page),
-          'Per archiviare torna al riepilogo. Puoi correggere una riga o annullare prima della conferma.'].join('\n'),
+          'Il documento è ancora in bozza. Dal riepilogo puoi confermare o annullare.'].join('\n'),
         buttons: [
           ...(page + 1 < pages ? [{ id: id('rows:' + (page + 1)), title: 'Altri prodotti' }] : []),
           { id: id('fix'), title: 'Correggi' },
           ...(eligible.length ? [{ id: id('remember'), title: remember ? 'Solo questa volta' : 'Ricorda formati' }] : []),
+          { id: id('summary'), title: 'Torna al riepilogo' },
         ],
       });
       return;
@@ -2514,7 +2551,15 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
         return;
       }
       if (stored.draft?.actionId === 'documents.archive_source') {
-        turn.out.push(text('Indica la riga e il totale, ad esempio «riga 3, 8 kg». Puoi anche correggere la data o scegliere un fornitore già presente.'));
+        turn.out.push({
+          type: 'buttons',
+          body: 'Indica la riga e il totale, ad esempio «riga 3, 8 kg». Puoi anche correggere la data o scegliere un fornitore già presente.',
+          buttons: [{ id: buttonId(proposal.id, bumped.revision, 'summary'), title: 'Torna al riepilogo' }],
+        });
+        return;
+      }
+      if (stored.draft?.payload.invoiceId && isReceivingAction(stored.draft.actionId)) {
+        turn.out.push(text('Dimmi cosa cambiare, una riga alla volta. Ad esempio «la riga 2 è Farina 00» oppure «la riga 2 è un prodotto nuovo». La fattura salvata conserva i dati originali.'));
         return;
       }
       turn.out.push(text(stored.frame
@@ -2613,7 +2658,10 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
       if (settled.receipt.next && ACTIONS.get(settled.receipt.next.actionId)?.kind === 'read') {
         const next = { type: 'read' as const, draft: settled.receipt.next };
         if (next.draft.actionId === 'production.allergens') await presentAll(turn, [next], proposal.source_event_id);
-        else await present(turn, next, proposal.source_event_id);
+        else await present(turn, next, next.draft.actionId === 'documents.invoice_steps' ? null : proposal.source_event_id);
+      } else if (settled.receipt.next && proposal.action_id === PREPARE_SHARED) {
+        const original = proposal.payload as unknown as StoredPayload;
+        await propose(turn, settled.receipt.next, original.frame, original.notes ?? [], proposal.source_event_id, null);
       } else if (settled.receipt.next?.actionId === PRACTICE || settled.receipt.next?.actionId === PLAN_ORDER) {
         await propose(turn, settled.receipt.next, null, [], proposal.source_event_id, null);
       }
@@ -2810,7 +2858,10 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
     // con le sue quantità, dopo UNA conferma. Senza righe lette resta solo l'apertura.
     if (isDdt && (/\bapri\w*\b/u.test(bare) || (reading.lines.length === 0 && /\b(?:ricev\w*|arriv\w*|caric\w*)\b/u.test(bare)))) return propose(turn, receipt, null, notes, eventId, null);
     if (isDdt && /\b(?:ricev\w*|arriv\w*|caric\w*|consegnat\w*)\b/u.test(bare)) return propose(turn, arrival, null, notes, eventId, null);
-    if (!isDdt && /\b(?:ricev\w*|arriv\w*|caric\w*)\b/u.test(bare)) notes.push('Una fattura non carica merce: l\'arrivo si registra dal DDT o dal ricevimento.');
+    if (!isDdt && /\b(?:ricev\w*|arriv\w*|caric\w*)\b/u.test(bare)) notes.push(
+      referencedDeliveryNote(body)
+        ? 'La fattura richiama un DDT. Per evitare un doppio carico, verifica la consegna in Ricevimenti.'
+        : 'Dopo il salvataggio scegli «Ricevi merce» e verifica il carico prima di confermarlo.');
     // Senza didascalia la stessa foto può voler dire cose diverse: un solo messaggio dice che cosa è
     // stato riconosciuto (dai campi estratti, non da un pezzo di trascrizione) e fa scegliere l'operazione.
     const summary = documentSummary(reading, docSupplier);
@@ -2843,8 +2894,8 @@ async function onMedia(turn: Turn, caption: string | null, transcript: StoredTra
       : [{ label: 'Merce arrivata', draft: arrival }, { label: 'Archivia DDT', draft: archive }, { label: 'Confronta ordine', draft: compare },
         { label: 'Apri ricevimento', draft: receipt }, { label: 'Aggiungi prodotti', draft: toCatalog }];
     const question = [...summary, isDdt
-      ? 'Cosa vuoi fare? Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».'
-      : 'Cosa vuoi fare?'].join('\n');
+      ? 'Cosa vuoi fare? «Merce arrivata» salva il DDT senza caricare le scorte. Puoi anche scrivermi «apri ricevimento» o «aggiungi i prodotti».'
+      : 'Cosa vuoi fare? In entrambi i casi salvi la fattura in Magazzino › Documenti. Le scorte restano invariate.'].join('\n');
     const proposal = await insertProposal(turn, {
       organizationId: turn.link.organization_id, linkId: turn.link.id, userId: turn.link.user_id, kind: 'choice', actionId: 'documents.archive_source',
       payload: { draft: null, frame: null, notes } satisfies StoredPayload, summary: question,

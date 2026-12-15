@@ -13,6 +13,7 @@
 // prodotto al volo riusa il catalog service (nessun gate aggiuntivo oggi).
 // =============================================================================
 
+import { readAllPages } from '@/lib/supabase/paging';
 import { businessToday } from '@/lib/business-calendar';
 import { requireOrgId, requireSession, requireUserId as identityUserId } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
@@ -1189,6 +1190,7 @@ export async function cancelReceipt(id: string): Promise<void> {
 
 export interface ReceivableOrder {
   id: string;
+  marketplaceOrderId?: string | null;
   supplierId: string | null;
   supplierName: string;
   orderDate: string;
@@ -1199,43 +1201,16 @@ export interface ReceivableOrder {
 /** Ordini collegabili a un ricevimento (inviati/confermati, non ricevuti). */
 export async function listReceivableOrders(): Promise<ReceivableOrder[]> {
   const orgId = await requireOrgId();
-  const supabase = await createClient<Database>();
-  const { data, error } = await supabase
-    .from('purchase_orders')
-    .select('id, supplier_id, order_date, status, suppliers(name)')
-    .eq('organization_id', orgId)
-    .in('status', ['sent', 'confirmed', 'partial'])
-    .order('order_date', { ascending: false })
-    .limit(50)
-    .returns<{
-      id: string;
-      supplier_id: string | null;
-      order_date: string;
-      status: string;
-      suppliers: { name: string } | null;
-    }[]>();
-  if (error) throw mapSupabaseError(error);
-
-  const ids = (data ?? []).map((o) => o.id);
-  const counts = new Map<string, number>();
-  if (ids.length > 0) {
-    const { data: lines, error: linesErr } = await supabase
-      .from('order_line_items')
-      .select('purchase_order_id')
-      .in('purchase_order_id', ids);
-    if (linesErr) throw mapSupabaseError(linesErr);
-    for (const l of lines ?? []) {
-      counts.set(l.purchase_order_id, (counts.get(l.purchase_order_id) ?? 0) + 1);
-    }
-  }
-
-  return (data ?? []).map((o) => ({
-    id: o.id,
-    supplierId: o.supplier_id,
-    supplierName: o.suppliers?.name ?? '—',
-    orderDate: o.order_date,
-    status: o.status,
-    linesCount: counts.get(o.id) ?? 0,
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((from, to) => db.from('purchase_orders')
+    .select('id, supplier_id, marketplace_order_id, order_date, status, suppliers(name), order_line_items(count)')
+    .eq('organization_id', orgId).in('status', ['sent', 'confirmed', 'partial'])
+    .order('order_date', { ascending: false }).order('id').range(from, to));
+  if (error) throw new BusinessRuleError(error.message);
+  return data.map(o => ({
+    id: o.id, supplierId: o.supplier_id, marketplaceOrderId: o.marketplace_order_id,
+    supplierName: o.suppliers?.name ?? '—', orderDate: o.order_date, status: o.status,
+    linesCount: o.order_line_items[0]?.count ?? 0,
   }));
 }
 
@@ -1255,10 +1230,17 @@ export async function listSupplierOptions(): Promise<SupplierOption[]> {
     .eq('is_active', true)
     .order('name');
   if (error) throw mapSupabaseError(error);
+  const active = new Set<string>();
+  if (data?.some(s => s.supplier_org_id)) {
+    const linked = await (await createClient<GeneratedDatabase>()).from('supplier_customer_connections')
+      .select('supplier_org_id').eq('customer_org_id', orgId).eq('status', 'active');
+    if (linked.error) throw mapSupabaseError(linked.error);
+    for (const c of linked.data) active.add(c.supplier_org_id);
+  }
   return (data ?? []).map((s) => ({
     id: s.id,
     name: s.name,
-    type: s.supplier_org_id ? 'bakeryos_connected' : 'external_supplier',
+    type: s.supplier_org_id && active.has(s.supplier_org_id) ? 'bakeryos_connected' : 'external_supplier',
   }));
 }
 

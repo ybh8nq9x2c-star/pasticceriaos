@@ -27,6 +27,7 @@ import type { PurchaseOrder } from '@/modules/ordering/types';
 import { documentSupplier, matchSuppliers, spokenSupplier, supplierKey, supplierWarning, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
+import { arrivalChoice, checkSharedOrder, orderForDdt } from './shared-arrival';
 import { practiceLink, siteLink } from '../site-link';
 import { WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
 
@@ -59,6 +60,7 @@ const sheetLineSchema = z.object({
   vatRate: z.number().positive().max(100).nullable().optional(),
 }).strict();
 const openSchema = z.object({
+  arrivalChoice, orderId: uuid.optional(),
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
   supplierRead: z.object({ name: z.string().max(200).nullable(), vat: z.string().max(20).nullable(), email: z.string().max(200).nullable(), phone: z.string().max(50).nullable() }).strict().nullable(),
   number: z.string().max(100).nullable(), date: isoDate.nullable(), deliveryDate: isoDate.nullable(), numberOpen: z.boolean().optional(),
@@ -99,17 +101,22 @@ export function practiceOpenPayload(reading: {
   };
 }
 
-/** Il DDT porta dati che solo la pratica tiene (prezzi, lotti, scadenze, confezioni, fornitore da aggiungere). */
+function ddtLink(documentId?: string | null) {
+  const url = documentId && siteLink(`/documents/${documentId}`);
+  return url ? `Apri DDT · ${url}` : null;
+}
+
 /** La pratica è chiusa: l'esito, senza pulsanti di conferma (mai un secondo carico). */
 async function alreadyReceived(receiptId: string, name: string, how: string, documentId?: string | null): Promise<PreviewResult<OpenResolved>> {
   const p = await loadPractice(receiptId, documentId);
   const link = practiceLink(p.id, p.documentId);
+  const document = ddtLink(p.documentId);
   return {
     kind: 'done',
     message: [
       `${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è già stato ricevuto (${how}): non carico nulla una seconda volta.`,
       ...p.lines.filter((l) => loadedOf(l) > EPS).slice(0, 15).map((l) => `• ${l.productName ?? l.description}: ${qty(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0), l.unit)}`),
-      'Residuo da ricevere: nessuno.', ...(link ? [link] : []),
+      'Residuo da ricevere: nessuno.', ...(document ? [document] : []), ...(link ? [link] : []),
     ].join('\n'),
   };
 }
@@ -121,14 +128,6 @@ interface OpenResolved {
   orderNote?: string | null;
   document: Parameters<typeof archivePracticeDocument>[0];
   command: receiving.DeliveryNoteCommand;
-}
-
-async function receivableOrder(supplierId: string, productIds: ReadonlySet<string>): Promise<PurchaseOrder | null> {
-  if (productIds.size === 0) return null;
-  const receivable = (await receipts.listReceivableOrders()).filter((o) => o.supplierId === supplierId).slice(0, 12);
-  const detailed = (await Promise.all(receivable.map((o) => ordering.getOrder(o.id)))).filter((o) => !o.marketplaceOrderId);
-  const sharing = detailed.filter((o) => o.lineItems.some((li) => productIds.has(li.ingredientProductId)));
-  return sharing.length === 1 ? sharing[0] : null;
 }
 
 function documentLines(p: PracticeOpenPayload): PracticeDocumentLine[] {
@@ -168,7 +167,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
     if (practiceClosed(await loadPractice(existing.id, sameFile))) return alreadyReceived(existing.id, name, 'con questa stessa foto', sameFile);
     return {
       kind: 'continue',
-      preface: `Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`,
+      preface: [`Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`, ddtLink(sameFile)].filter(Boolean).join('\n'),
       next: { actionId: PRACTICE, payload: { receiptId: existing.id, documentId: sameFile } },
     };
   }
@@ -188,7 +187,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       if (all) {
         return {
           kind: 'continue',
-          preface: `Il ${name} di ${supplier.name} del ${dmy(payload.date)} ha già una pratica (da un'altra foto, con le stesse righe): la riprendo, non ne apro una seconda.`,
+          preface: [`Il ${name} di ${supplier.name} del ${dmy(payload.date)} ha già una pratica (da un'altra foto, con le stesse righe): la riprendo, non ne apro una seconda.`, ddtLink(current.documentId)].filter(Boolean).join('\n'),
           next: { actionId: PRACTICE, payload: { receiptId: current.id, documentId: current.documentId } },
         };
       }
@@ -211,7 +210,10 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       const proposal = proposeLink({ code: l.code, description: l.description, unit: l.unit }, supplier.id, state.products, state.links);
       if (proposal.kind === 'existing' && (l.unit === null || convertQty(1, l.unit, proposal.product.unit) !== null)) products[i] = proposal.product;
     });
-    order = await receivableOrder(supplier.id, new Set(products.flatMap((p) => (p ? [p.id] : []))));
+    const found = await orderForDdt(PRACTICE_OPEN, payload, supplier.id,
+      new Set(products.flatMap(p => p ? [p.id] : [])), products.some(p => !p), ctx.today);
+    if (found.decision) return found.decision;
+    order = found.order;
   }
   // L'ordine ha già un ricevimento aperto (un altro DDT): è LA sessione dell'ordine (061, una sola). La pratica di
   // questo DDT scrive lì, con le sue righe legate al suo documento; residuo ed eccedenza si calcolano sull'ordine.
@@ -278,11 +280,15 @@ async function applyOpen(resolved: OpenResolved, ctx: ActionContext) {
   const archived = await archivePracticeDocument(resolved.document, file);
   const { outcome } = await receiving.receiveDeliveryNote({ ...resolved.command, documentId: archived.documentId }, ctx.requestKey);
   const link = outcome.receiptId ? practiceLink(outcome.receiptId, archived.documentId) : null;
+  const document = ddtLink(archived.documentId);
+  const folder = archived.documentStatus === 'archived' ? 'Archiviati' : 'Attivi';
   return {
     lines: [
       `Pratica aperta: DDT${resolved.command.number ? ` ${resolved.command.number}` : ''} del ${dmy(resolved.command.date)} · ${resolved.command.lines.length} ${resolved.command.lines.length === 1 ? 'riga' : 'righe'}${resolved.supplierName ? ` · ${resolved.supplierName}` : ''}.`,
-      archived.fileStored ? 'Foto archiviata con le righe e i prezzi letti (prezzi solo documentali: il catalogo non cambia).' : 'Attenzione: il documento è in archivio ma il file non risulta salvato.',
-      `Nessun carico a magazzino per ora. ${link ? `Nell'app: ${link}` : 'Nell\'app la trovi in Magazzino › Ricevimenti.'}`,
+      `DDT salvato in Magazzino › Documenti › ${folder}. ${archived.fileStored ? 'File allegato. I prezzi del catalogo restano invariati.' : 'Attenzione, manca il file originale.'}`,
+      ...(document ? [document] : []),
+      'Nessun carico a magazzino per ora. Le scorte cambiano quando confermi il carico nel riepilogo finale.',
+      link ? `Apri ricevimento · ${link}` : 'Trovi la pratica in Magazzino › Ricevimenti.',
       ...(resolved.orderNote ? [resolved.orderNote] : []),
     ],
     next: outcome.receiptId ? { actionId: PRACTICE, payload: { receiptId: outcome.receiptId, documentId: archived.documentId } } : undefined,
@@ -767,6 +773,10 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   const state = await receiving.loadReceivingState({ supplierId: p.supplierId!, number: null, date: null });
   const taken = new Set(state.takenNames);
   const order = p.orderId ? await ordering.getOrder(p.orderId) : null;
+  if (order) {
+    const review = await checkSharedOrder(order.marketplaceOrderId, order.id);
+    if (review) return review;
+  }
   const ready: string[] = [];
   const conversions: string[] = [];
   const open: string[] = [];
@@ -1071,6 +1081,7 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
           ...(priceOutcome ? [priceOutcome] : []),
           ...resolved.priceLines,
           ...(resolved.amountsLine ? [resolved.amountsLine] : []),
+          ...[ddtLink(resolved.documentId)].filter((line): line is string => !!line),
           `Pratica ${status}.${link ? ` ${link}` : ''}`,
         ],
       };

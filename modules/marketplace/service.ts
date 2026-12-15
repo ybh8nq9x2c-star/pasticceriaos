@@ -7,6 +7,7 @@
 import 'server-only';
 import { AppError, AuthError, BusinessRuleError, NotFoundError } from '@/lib/errors';
 import { samePrice } from '@/lib/price-input';
+import { chunked, readAllPages } from '@/lib/supabase/paging';
 import { checkRepeatError } from '@/modules/goods-receipts/receipt-errors';
 import { CatalogPriceConflictError, OrderPricesChangedError, OrderStatusMovedError } from './errors';
 import { formatUnitPrice } from '@/lib/price-format';
@@ -558,33 +559,38 @@ export interface DeliveredNotReceived {
 }
 
 /**
- * Ordini marketplace CONSEGNATI dal fornitore ma MAI registrati a magazzino
- * (nessun purchase_order specchio). È merce fisicamente in casa che lo stock
- * non conosce: la dashboard e il rito serale devono urlarlo finché non è
- * registrata. Sola lettura, lato cliente.
+ * Le consegne dichiarate dal fornitore restano in evidenza finché c'è
+ * merce da ricevere. Anche lo storico oltre la prima pagina conta.
  */
 export async function listDeliveredNotReceived(): Promise<DeliveredNotReceived[]> {
   const { orgId } = await requireCustomerSession();
   const db = await createMarketplaceClient();
 
-  const { data: orders, error } = await db
+  const { data: orders, error } = await readAllPages((from, to) => db
     .from('marketplace_orders')
     .select('id, supplier_org_id, delivered_at')
     .eq('customer_org_id', orgId)
     .eq('status', 'delivered')
-    .order('delivered_at', { ascending: true })
-    .returns<{ id: string; supplier_org_id: string; delivered_at: string | null }[]>();
+    .order('delivered_at', { ascending: true }).order('id').range(from, to)
+    .returns<{ id: string; supplier_org_id: string; delivered_at: string | null }[]>());
   if (error) throw new AppError(error.message);
-  if (!orders || orders.length === 0) return [];
+  if (!orders.length) return [];
 
-  // Escludi quelli già registrati (specchio purchase_orders.marketplace_order_id).
-  const ids = orders.map((o) => o.id);
-  const [{ data: mirrors }, { data: orgs }] = await Promise.all([
-    db.from('purchase_orders').select('marketplace_order_id').in('marketplace_order_id', ids),
-    db.from('organizations').select('id, name').in('id', orders.map((o) => o.supplier_org_id)),
+  const received = new Set<string>();
+  const orgName = new Map<string, string>();
+  await Promise.all([
+    ...chunked(orders.map(o => o.id)).map(async ids => {
+      const mirrors = await db.from('purchase_orders').select('marketplace_order_id').eq('organization_id', orgId)
+        .in('status', ['received','cancelled']).in('marketplace_order_id', ids);
+      if (mirrors.error) throw new AppError(mirrors.error.message);
+      for (const row of mirrors.data) if (row.marketplace_order_id) received.add(row.marketplace_order_id);
+    }),
+    ...chunked([...new Set(orders.map(o => o.supplier_org_id))]).map(async ids => {
+      const suppliers = await db.from('organizations').select('id, name').in('id', ids);
+      if (suppliers.error) throw new AppError(suppliers.error.message);
+      for (const row of suppliers.data) orgName.set(row.id, row.name);
+    }),
   ]);
-  const received = new Set((mirrors ?? []).map((m) => m.marketplace_order_id));
-  const orgName = new Map((orgs ?? []).map((o) => [o.id, o.name]));
 
   return orders
     .filter((o) => !received.has(o.id))

@@ -82,7 +82,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   const isPartial = status === 'partial';
   const hasGoods = isPartial || status === 'received';
   const canReceive = status === 'sent' || status === 'confirmed' || isPartial;
-  const canCancel = isDraft || status === 'sent' || status === 'confirmed';
+  const canCancel = !order.marketplaceOrderId && (isDraft || status === 'sent' || status === 'confirmed');
   const canAttachDocument = hasGoods || status === 'confirmed';
   const checksChannel = isDraft && !order.marketplaceOrderId;
   const retryHref = `/orders/${order.id}`;
@@ -106,7 +106,7 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
     ? `/marketplace/orders/new?connection=${supplier.connectionId}&fromDraft=${order.id}`
     : null;
   const badge = orderStatusBadge(status, order.dispatchOutcome);
-  const notice = dispatchNotice(status, order.dispatchOutcome);
+  const notice = order.marketplaceOrderId ? null : dispatchNotice(status, order.dispatchOutcome);
 
   async function handleAdvance(formData: FormData): Promise<void> {
     'use server';
@@ -124,7 +124,11 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
   }
 
   const receiveLabel = isPartial ? 'Ricevi il resto' : 'Ricevi merce';
-  const receiptForm = (
+  const receiptForm = order.marketplaceOrderId ? (
+    <Link href={`/marketplace/orders/${order.marketplaceOrderId}#ricevimento`} className={primaryAction}>
+      Controlla ricevimento
+    </Link>
+  ) : (
     <form action={handleOpenReceipt}>
       <SubmitButton pendingLabel="Apro il ricevimento…"
         className={notice === 'failed' ? secondaryAction : primaryAction}>
@@ -265,7 +269,9 @@ export default async function OrderDetailPage({ params }: { params: Promise<{ id
               {!reads.receipts.ok ? (
                 <p className="mt-2 text-sm text-warning-strong">Dato non disponibile</p>
               ) : orderReceipts.length === 0 ? (
-                <p className="mt-2 text-sm text-ink-muted">Nessun ricevimento: la merce non è ancora stata registrata.</p>
+                <p className="mt-2 text-sm text-ink-muted">{hasGoods
+                  ? 'Consulta le quantità ricevute nelle righe dell’ordine.'
+                  : 'Non risultano ricevimenti per questo ordine.'}</p>
               ) : (
                 <ul className="mt-1 divide-y divide-divider">
                   {orderReceipts.map((r) => (

@@ -55,7 +55,7 @@ async function setPrice(page: Page, itemId: string, value: string) {
 
 async function placeOrder(page: Page, quantities: Record<string, string>): Promise<string> {
   await page.goto(`/marketplace/orders/new?connection=${w.A.connectionId}`);
-  for (const [itemId, qty] of Object.entries(quantities)) await page.locator(`#qty-${itemId}`).fill(qty);
+  for (const [itemId, qty] of Object.entries(quantities)) await page.locator(`#qty-${itemId}:visible`).fill(qty);
   await page.getByRole('button', { name: 'Invia ordine' }).click();
   await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]{36}/u, { timeout: 45_000 });
   return page.url().match(/orders\/([0-9a-f-]{36})/u)![1];
@@ -507,6 +507,13 @@ test('H1 · un ordine attraversa le code fino al ricevimento: conteggi, cronolog
   const page = sup.page;
   const orderId = await placeOrder(cust.page, { [w.items.burro]: '3' });
   state.lifecycle = orderId;
+  // La fixture inserisce la connessione direttamente. Riproduci la scheda fornitore
+  // creata da connect_supplier e l'ingrediente già presente in pasticceria.
+  db(`insert into public.suppliers (organization_id, supplier_org_id, name, email)
+        values ('${w.A.orgId}', '${w.S.orgId}', '${w.S.name}', '${w.S.orgId}@example.test') on conflict do nothing;
+      insert into public.ingredient_products (organization_id, supplier_id, name, unit)
+        select '${w.A.orgId}', id, 'Burro Rilascio', 'kg' from public.suppliers
+        where organization_id = '${w.A.orgId}' and supplier_org_id = '${w.S.orgId}';`);
   const movementsBefore = movementsOf(w.A.orgId);
 
   const steps: [string, string, string][] = [
@@ -543,7 +550,14 @@ test('H1 · un ordine attraversa le code fino al ricevimento: conteggi, cronolog
 
   await cust.page.goto(`/marketplace/orders/${orderId}`);
   await expect(cust.page.getByTestId('order-documents')).toContainText(`150/${w.tag}`);
-  await cust.page.getByRole('button', { name: 'Registra carico a magazzino' }).click();
+  await cust.page.getByRole('button', { name: 'Apri il ricevimento' }).click();
+  await cust.page.waitForURL(/\/receipts\/[0-9a-f-]{36}/u);
+  await cust.page.getByRole('button', { name: 'Segna tutto arrivato' }).click();
+  await expect(cust.page.locator('#conferma')).toContainText('tutto come atteso');
+  expect(movementsOf(w.A.orgId)).toBe(movementsBefore);
+  await cust.page.getByRole('button', { name: 'Conferma e aggiorna magazzino' }).click();
+  await expect(cust.page.locator('[data-testid="passage-receipt"][data-kind="receipt"]')).toBeVisible({ timeout: 45_000 });
+  await cust.page.goto(`/marketplace/orders/${orderId}`);
   await expect(cust.page.getByText('Carico registrato a magazzino')).toBeVisible({ timeout: 45_000 });
   expect(movementsOf(w.A.orgId)).toBeGreaterThan(movementsBefore);
   const [po, linked] = db(`select p.id, d.purchase_order_id from public.purchase_orders p

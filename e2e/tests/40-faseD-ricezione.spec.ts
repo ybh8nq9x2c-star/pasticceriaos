@@ -17,9 +17,15 @@ test('D17-19 · ordine consegnato visibile + registra carico a magazzino', async
   await page.goto(mktOrderUrl);
   await expect(page.getByText('Consegna segnata dal fornitore').first()).toBeVisible();
   await expect(page.getByText('Storico stato')).toBeVisible();
-  await page.getByRole('button', { name: /Registra carico a magazzino/ }).click();
+  await page.getByRole('button', { name: 'Apri il ricevimento' }).click();
+  await page.waitForURL(/\/receipts\/[0-9a-f-]{36}/u);
+  await page.getByRole('button', { name: 'Segna tutto arrivato' }).click();
+  await expect(page.locator('#conferma')).toContainText('tutto come atteso');
+  await page.getByRole('button', { name: 'Conferma e aggiorna magazzino' }).click();
+  await expect(page.locator('[data-testid="passage-receipt"][data-kind="receipt"]')).toBeVisible({ timeout: 45_000 });
+  await page.goto(mktOrderUrl);
   await expect(page.getByText('Carico registrato a magazzino')).toBeVisible({ timeout: 45_000 });
-  const link = page.getByRole('link', { name: /Vedi ricezione/ });
+  const link = page.getByRole('link', { name: 'Vedi ordine e ricevimenti' });
   const href = await link.getAttribute('href');
   saveState({ poUrl: href });
   await snap(page, 'D-carico-registrato');

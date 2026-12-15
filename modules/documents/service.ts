@@ -21,13 +21,13 @@ import {
 import * as repo from './repository';
 export { packHistory } from './repository';
 import { refreshVatCheck } from './vat';
-import { normalizeName } from './matching';
+import { commonItem, matchedCount, normalizeName } from './matching';
 import { compareDocument, type VerificationLimit } from './compare';
 import { createDocumentSchema, supplierUploadSchema, resolveAnomalySchema } from './schemas';
 import { DOCUMENT_TYPE_LABELS, type CommercialDocument, type DocumentListItem } from './types';
 import type { DocumentStatus, DocumentType, UnitOfMeasure } from '@/lib/database.types';
 import { sha256OfFile } from '@/lib/file-hash';
-import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
+import { IN_LIST_MAX, normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import { unitConversionFactor } from '@/lib/units';
 
 
@@ -74,14 +74,22 @@ export async function listDocumentsPage(raw: {
   const input = documentPageSchema.parse(raw);
   const { q, page } = input;
   const needle = normalize(q);
-  const suppliers = q ? await repo.listSupplierNames(orgId) : [];
+  const searchReadNames = !!needle && (!input.type || input.type === 'delivery_note');
+  const [suppliers, unlinked] = await Promise.all([
+    q ? repo.listSupplierNames(orgId) : [],
+    searchReadNames ? repo.listUnlinkedDdtNames(orgId, input.status) : [],
+  ]);
   const supplierFilter = q ? supplierSearchFilter(suppliers, needle) : null;
-  const supplierSearchTooBroad = q !== '' && supplierFilter === null;
+  // I due elenchi di id viaggiano nella stessa richiesta. Il testo letto dalla foto non entra nel filtro.
+  const remaining = IN_LIST_MAX - (supplierFilter?.ids.length ?? 0);
+  const unlinkedFilter = searchReadNames ? supplierSearchFilter(unlinked, needle, remaining) : null;
+  const supplierSearchTooBroad = (q !== '' && supplierFilter === null) || (searchReadNames && unlinkedFilter === null);
   const result = await repo.listDocumentsPage(orgId, {
     status: input.status,
     type: input.type,
     numberLike: q ? q : null,
     suppliers: supplierFilter,
+    unlinkedDocuments: unlinkedFilter,
     types: q ? (Object.keys(DOCUMENT_TYPE_LABELS) as DocumentType[]).filter((t) => normalize(DOCUMENT_TYPE_LABELS[t]).includes(needle)) : [],
     page,
     pageSize: PAGE_SIZE,
@@ -132,6 +140,12 @@ export async function findDocumentTwins(raw: {
   });
 }
 
+export async function orderProducts(supplierId: string, ids: readonly string[]) {
+  return repo.orderProducts(await requireOrgId(), supplierId, ids);
+}
+
+const unrelatedOrder = 'Nessun prodotto del documento corrisponde all’ordine. Verifica gli ingredienti o salva senza ordine.';
+
 async function compareSafely(documentId: string): Promise<AcquireOutcome['comparison']> {
   try {
     return await matchDocumentToOrder(documentId);
@@ -170,6 +184,11 @@ export async function acquireDocument(raw: unknown, file?: File | null, detail?:
     vatRate:             l.vatRate ?? null,
   }));
 
+  // Verifica anche le richieste dal sito e le conferme già in attesa, prima di scrivere la testata.
+  if (orderId && input.documentType === 'invoice') {
+    const ordered = await repo.orderProducts(orgId, input.supplierId, [orderId]);
+    if (!lines.some(line => ordered.some(o => commonItem(line, o)))) throw new BusinessRuleError(unrelatedOrder);
+  }
   const twins = await repo.findTwins(orgId, {
     sha, supplierId: input.supplierId, documentType: input.documentType, number: input.documentNumber || null, date: input.documentDate,
   });
@@ -359,6 +378,11 @@ export async function matchDocumentToOrder(documentId: string, purchaseOrderId?:
     throw new BusinessRuleError('L\'ordine selezionato non ha righe.');
   }
 
+  if (doc.documentType === 'invoice' && doc.supplierId) {
+    const ordered = await repo.orderProducts(orgId, doc.supplierId, [targetOrderId]);
+    if (!doc.lines.some(line => ordered.some(o => commonItem(line, o)))) throw new BusinessRuleError(unrelatedOrder);
+  }
+
   const unitOf = new Map(orderLines.map((o) => [o.id, o.unit]));
   const [others, receipts] = await Promise.all([
     repo.listOtherDocumented(orgId, targetOrderId, doc.documentType, documentId),
@@ -373,7 +397,8 @@ export async function matchDocumentToOrder(documentId: string, purchaseOrderId?:
     totalAmount: doc.totalAmount,
     lines: doc.lines.map((l) => ({
       id: l.id, orderLineItemId: l.orderLineItemId, ingredientProductId: l.ingredientProductId, description: l.description,
-      quantity: l.quantity, unit: l.unit, unitPrice: l.unitPrice, source: l.source,
+      quantity: l.quantity, unit: l.unit, docQuantity: l.docQuantity, docUnit: l.docUnit,
+      unitPrice: l.unitPrice, source: l.source,
     })),
     orderLines: orderLines.map((o) => ({
       id: o.id, ingredientProductId: o.ingredient_product_id, name: o.ingredient_products?.name ?? null,
@@ -492,10 +517,10 @@ export async function getInvoicePriceProposal(documentId: string): Promise<Invoi
     documentStatus: doc.documentStatus,
     documentDate: doc.documentDate,
     headDates,
-    lines: doc.lines.map((l) => ({
+    lines: doc.lines.flatMap((l) => l.unit === null ? [] : [{
       id: l.id, ingredientProductId: l.ingredientProductId, description: l.description,
       unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unit: l.unit,
-    })),
+    }]),
     ingredients: new Map([...heads].map(([id, h]) => [id, {
       name: h.name, unit: h.unit as UnitOfMeasure, unitPrice: h.unitPrice,
     }])),
@@ -568,7 +593,13 @@ export async function resolveAnomaly(raw: unknown): Promise<void> {
   const open = await repo.countOpenAnomalies(documentId);
   if (open === 0) {
     const doc = await repo.getDocumentById(documentId);
-    if (doc.comparison?.limit) await repo.patchDocument(documentId, { status: 'received', matchedAt: null });
+    // Chiudere una segnalazione non crea alcun collegamento. Vale anche per i confronti storici.
+    const allMatched = doc.lines.length > 0 && matchedCount(doc.lines) === doc.lines.length;
+    if (!allMatched || doc.comparison?.limit) await repo.patchDocument(documentId, {
+      status: 'received', matchedAt: null,
+      ...(!allMatched && doc.comparison && !doc.comparison.limit
+        ? { comparison: { ...doc.comparison, limit: 'unmatched_lines' as const } } : {}),
+    });
     else await repo.patchDocument(documentId, { status: 'matched', matchedAt: new Date().toISOString() });
   }
 }

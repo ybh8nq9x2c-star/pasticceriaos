@@ -55,18 +55,17 @@ export type PracticeDocumentLine = z.infer<typeof lineSchema>;
  * Archivia il DDT della pratica: lo stesso file (impronta) è sempre lo stesso documento, anche senza
  * fornitore. Ritorna il documento e se il file è salvato. Righe scritte una volta sola.
  */
-export async function archivePracticeDocument(raw: unknown, file: File): Promise<{ documentId: string; fileStored: boolean; reused: boolean }> {
+export async function archivePracticeDocument(raw: unknown, file: File) {
   const orgId = await requireOrgId();
   const input = practiceDocumentSchema.parse(raw);
   const supabase = await createClient<GeneratedDatabase>();
   const sha = await sha256OfFile(file);
-  const { data: same, error: sameErr } = await supabase.from('commercial_documents')
-    .select('id, storage_path').eq('organization_id', orgId).eq('content_sha256', sha).limit(1);
+  const byFile = () => supabase.from('commercial_documents')
+    .select('id, storage_path, document_status').eq('organization_id', orgId).eq('content_sha256', sha).maybeSingle();
+  const { data: same, error: sameErr } = await byFile();
   if (sameErr) throw mapSupabaseError(sameErr);
-  let documentId = same?.[0]?.id ?? null;
-  let stored = !!same?.[0]?.storage_path;
-  const reused = documentId !== null;
-  if (!documentId) {
+  let doc = same;
+  if (!doc) {
     const storagePath = await uploadCommercialDocument(file, orgId, 'delivery_note');
     const { data, error } = await supabase.from('commercial_documents').insert({
       organization_id: orgId, supplier_id: input.supplierId, document_type: 'delivery_note',
@@ -76,22 +75,23 @@ export async function archivePracticeDocument(raw: unknown, file: File): Promise
       uploaded_by_org_id: orgId, storage_path: storagePath, content_sha256: sha, reading_coverage: input.coverage,
       purchase_order_id: input.orderId ?? null,
       notes: 'Pratica del DDT aperta da una foto in chat.',
-    }).select('id').single();
+    }).select('id, storage_path, document_status').single();
     if (error) {
       // Due aperture simultanee dello stesso file: l'indice unico ne lascia passare una.
-      const { data: again } = await supabase.from('commercial_documents').select('id, storage_path').eq('organization_id', orgId).eq('content_sha256', sha).limit(1);
-      if (!again?.[0]) throw mapSupabaseError(error);
-      documentId = again[0].id; stored = !!again[0].storage_path;
+      const { data: again } = await byFile();
+      if (!again) throw mapSupabaseError(error);
+      doc = again;
     } else {
-      documentId = data.id; stored = true;
+      doc = data;
     }
   }
+  const documentId = doc.id;
   const { count, error: countErr } = await supabase.from('document_line_items').select('id', { count: 'exact', head: true }).eq('document_id', documentId);
   if (countErr) throw mapSupabaseError(countErr);
   if ((count ?? 0) === 0) {
     const at = lineTimestamps(input.lines.length);
     const { error } = await supabase.from('document_line_items').insert(input.lines.map((l, i) => ({
-      document_id: documentId!, created_at: at[i], position: l.position, code: l.code, description: l.description,
+      document_id: documentId, created_at: at[i], position: l.position, code: l.code, description: l.description,
       lots_read: l.lotsRead, expiry_read: l.expiryRead, expiry_unreadable: l.expiryUnreadable,
       quantity: l.quantity, unit: l.unit, doc_quantity: l.docQuantity, doc_unit: l.docUnit,
       list_price: l.listPrice, price_unit: l.priceUnit, discount: l.discount, line_total: l.lineNet,
@@ -100,7 +100,7 @@ export async function archivePracticeDocument(raw: unknown, file: File): Promise
     })));
     if (error && error.code !== '23505') throw mapSupabaseError(error);
   }
-  return { documentId: documentId!, fileStored: stored, reused };
+  return { documentId, fileStored: !!doc.storage_path, documentStatus: doc.document_status, reused: !!same };
 }
 
 /**

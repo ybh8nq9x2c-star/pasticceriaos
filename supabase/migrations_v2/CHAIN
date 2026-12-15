@@ -167,3 +167,8 @@
 138_recipe_pieces_per_batch.sql
 139_document_reading_detail.sql
 140_edit_ingredient.sql
+141_invoice_vat_confirmation.sql
+142_receive_invoice_items.sql
+143_invoice_comparison_status.sql
+144_shared_receiving.sql
+145_shared_receipt_review.sql

@@ -4,6 +4,20 @@ import { answerQty } from '../language';
 import { CTX } from './fixtures';
 
 const run = (text: string) => interpret(text, CTX);
+
+describe('fattura già salvata', () => {
+  it.each(['Verifica IVA fattura 7568', 'Controlla l’IVA della fattura n. 7568', 'Conferma la stima IVA della fattura 7568'])('%s prepara la verifica', text => {
+    expect(run(text)).toMatchObject([{ type: 'write', draft: { actionId: 'documents.confirm_vat', payload: { number: '7568' } } }]);
+  });
+  it('conserva il numero esatto e accetta il riferimento della scheda', () => {
+    expect(run('Apri fattura FT-007/26')).toMatchObject([{ type: 'read', draft: { actionId: 'documents.invoice_steps', payload: { number: 'FT-007/26' } } }]);
+    const id = '00000000-0000-4000-8000-000000000022';
+    expect(run('Verifica IVA fattura #' + id)).toMatchObject([{ type: 'write', draft: { actionId: 'documents.confirm_vat', payload: { documentId: id } } }]);
+  });
+  it.each(['non confermare IVA fattura 7568', '«Verifica IVA fattura 7568»', 'Verifica IVA fattura 7568 o 7569', 'confermo'])('nessuna conferma da «%s»', text => {
+    expect(run(text).some(o => o.type === 'write' && o.draft.actionId === 'documents.confirm_vat')).toBe(false);
+  });
+});
 const writes = (out: Outcome[]) => out.filter((o): o is Extract<Outcome, { type: 'write' }> => o.type === 'write');
 const kinds = (out: Outcome[]) => out.map((o) => (o.type === 'ignored' ? `ignored:${o.reason}` : o.type === 'forbidden' ? `forbidden:${o.rule}` : o.type));
 

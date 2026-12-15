@@ -8,7 +8,7 @@
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
-import { ReceiptRepeatError } from '@/modules/goods-receipts/receipt-errors';
+import type { SharedReceiptOrder } from './receiving';
 import { formField, type ActionState } from '@/lib/utils';
 import { formatUnitPrice } from '@/lib/price-format';
 import * as service from './service';
@@ -181,26 +181,58 @@ export async function placeOrderAction(_prev: ActionState, formData: FormData): 
   redirect(`/marketplace/orders/${orderId}${qs ? `?${qs}` : ''}`);
 }
 
-/** Customer registers a delivered marketplace order into inventory (idempotent). */
-export async function receiveMarketplaceOrderAction(
-  _prev: ActionState,
+export type SharedReceiptState =
+  | { status: 'idle' }
+  | { status: 'review'; order: SharedReceiptOrder; links: Record<string, string> }
+  | { status: 'linked'; receiptId: string }
+  | { status: 'error'; error: string };
+
+/** Prepara o riprende la bozza. Un carico già registrato si collega senza aprire un altro ricevimento. */
+export async function prepareSharedReceiptAction(
+  _prev: SharedReceiptState,
   formData: FormData,
-): Promise<ActionState> {
-  const orderId = formData.get('orderId') as string;
+): Promise<SharedReceiptState> {
+  const orderId = formField(formData, 'orderId') ?? '';
+  const intent = formField(formData, 'intent');
+  const fields = (prefix: string): Record<string, string> => Object.fromEntries(
+    [...formData.entries()].flatMap(([key, value]) =>
+      key.startsWith(prefix) && typeof value === 'string' ? [[key.slice(prefix.length), value] as const] : []),
+  );
+  const links = fields('product:');
+  let receiptId: string;
   try {
-    await service.receiveMarketplaceOrderIntoInventory(orderId, formField(formData, 'repeatReview') || undefined);
-  } catch (err) {
-    if (err instanceof ReceiptRepeatError) {
-      return { status: 'error', error: err.message, fieldErrors: { repeatReview: [err.review] } };
+    const { prepareSharedReceipt, sharedReceiptOrder } = await import('./receiving');
+    if (intent === 'review') {
+      return { status: 'review', order: await sharedReceiptOrder(orderId, links), links };
     }
+    const choice = formField(formData, 'choice');
+    const linkReceiptId = intent === 'choose' && choice !== 'distinct' ? choice : undefined;
+    if (intent !== 'open' && (intent !== 'choose' || !choice)) {
+      return { status: 'error', error: 'Scegli come gestire il carico già registrato.' };
+    }
+    const versions = fields('version:');
+    const purchaseOrderId = await prepareSharedReceipt(orderId, links, {
+      linkReceiptId,
+      distinctReceiptIds: intent === 'choose' && choice === 'distinct' ? Object.keys(versions) : undefined,
+      versions,
+    });
+    revalidatePath(`/marketplace/orders/${orderId}`);
+    revalidatePath('/marketplace/orders');
+    revalidatePath(`/orders/${purchaseOrderId}`);
+    revalidatePath('/orders');
+    revalidatePath('/dashboard');
+    revalidatePath('/receipts/new');
+    revalidatePath('/receipts');
+    if (linkReceiptId) {
+      revalidatePath(`/receipts/${linkReceiptId}`);
+      return { status: 'linked', receiptId: linkReceiptId };
+    }
+    const { createReceipt } = await import('@/modules/goods-receipts/service');
+    receiptId = await createReceipt({ mode: 'bakery', purchaseOrderId });
+  } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
-  revalidatePath(`/marketplace/orders/${orderId}`);
-  revalidatePath('/inventory');
-  revalidatePath('/inventory/movements');
-  revalidatePath('/orders');
-  revalidatePath('/dashboard');
-  return { status: 'success', message: 'Carico registrato a magazzino.' };
+  redirect(`/receipts/${receiptId}`);
 }
 
 /** Either side advances the order; the trigger + service enforce who may do what. */

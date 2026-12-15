@@ -32,15 +32,17 @@
 
 import { unitConversionFactor } from '@/lib/units';
 import type { AnomalyType, DocumentLineSource, DocumentType, ReadingCoverage, UnitOfMeasure } from '@/lib/database.types';
-import { normalizeName } from './matching';
+import { commonItem } from './matching';
 
 export interface CompareDocLine {
   id: string;
   orderLineItemId: string | null;
   ingredientProductId: string | null;
   description: string;
-  quantity: number;
-  unit: UnitOfMeasure;
+  quantity: number | null;
+  unit: UnitOfMeasure | null;
+  docQuantity?: number | null;
+  docUnit?: string | null;
   unitPrice: number | null;
   source: DocumentLineSource;
 }
@@ -73,7 +75,7 @@ export interface CompareInput {
   receivedOnOwnReceipt: ReadonlyMap<string, number> | null;
 }
 
-export type VerificationLimit = 'order_copy' | 'partial_reading' | 'received_differs';
+export type VerificationLimit = 'order_copy' | 'partial_reading' | 'received_differs' | 'unmatched_lines';
 
 export interface CompareAnomaly {
   anomalyType: AnomalyType;
@@ -149,15 +151,27 @@ export function compareDocument(input: CompareInput): CompareResult {
   const isInvoice = input.documentType === 'invoice';
 
   for (const line of input.lines) {
-    const name = normalizeName(line.description);
+    const matches = (o: CompareOrderLine) => commonItem(line, o);
     const target =
-      (line.orderLineItemId && input.orderLines.find((o) => o.id === line.orderLineItemId)) ||
-      (line.ingredientProductId && (
-        input.orderLines.find((o) => o.ingredientProductId === line.ingredientProductId && !used.has(o.id)) ??
-        input.orderLines.find((o) => o.ingredientProductId === line.ingredientProductId))) ||
-      (name !== '' && input.orderLines.find((o) => normalizeName(o.name) === name && !used.has(o.id))) ||
+      (line.orderLineItemId && input.orderLines.find(o => o.id === line.orderLineItemId && matches(o))) ||
+      input.orderLines.find(o => !used.has(o.id) && matches(o)) ||
+      (line.ingredientProductId && input.orderLines.find(matches)) ||
       null;
 
+    // Una confezione non convertita e una quantità illeggibile non valgono zero.
+    // La riga resta visibile senza entrare nella somma o generare una seconda mancanza.
+    if (line.quantity === null || line.unit === null) {
+      if (target) used.add(target.id);
+      const printed = line.docQuantity ?? line.quantity;
+      anomalies.push({
+        anomalyType: target ? 'unit_mismatch' : 'extra_item',
+        description: `${line.description} · ${printed === null ? 'Quantità da verificare' : 'Unità da verificare prima del confronto'}.`,
+        expectedValue: target ? q(target.ordered, target.unit) : null,
+        actualValue: printed === null ? null : q(printed, line.docUnit ?? line.unit ?? '').trim(),
+      });
+      lines.push({ lineId: line.id, orderLineItemId: target?.id ?? null, ingredientProductId: target?.ingredientProductId ?? line.ingredientProductId, quantityVariance: null, priceVariance: null, matched: false });
+      continue;
+    }
     if (!target) {
       anomalies.push({
         anomalyType: 'extra_item',
@@ -290,8 +304,10 @@ export function compareDocument(input: CompareInput): CompareResult {
   }
 
   // Coerenza interna: totale dichiarato contro somma delle righe (solo se tutte hanno un prezzo e la lettura è completa).
-  if (input.totalAmount !== null && input.coverage !== 'partial' && input.lines.length > 0 && input.lines.every((l) => l.unitPrice !== null)) {
-    const linesTotal = input.lines.reduce((s, l) => s + l.quantity * (l.unitPrice as number), 0);
+  if (input.totalAmount !== null && input.coverage !== 'partial' && input.lines.length > 0
+      && input.lines.every((l): l is CompareDocLine & { quantity: number; unitPrice: number } =>
+        l.quantity !== null && l.unit !== null && l.unitPrice !== null)) {
+    const linesTotal = input.lines.reduce((s, l) => s + l.quantity * l.unitPrice, 0);
     if (Math.abs(linesTotal - input.totalAmount) > 0.01) {
       anomalies.push({
         anomalyType: 'total_mismatch',
@@ -312,6 +328,8 @@ export function compareDocument(input: CompareInput): CompareResult {
   } else if (copied) {
     limit = 'order_copy';
     notes.push(`Le righe di questo ${kind} sono copiate dall'ordine: il confronto non verifica nulla finché non vengono controllate sul documento.`);
+  } else if (matched.length !== lines.length || !matched.length) {
+    limit = 'unmatched_lines';
   } else if (receivedDiffers.length > 0) {
     limit = 'received_differs';
   }
@@ -324,5 +342,6 @@ export function compareDocument(input: CompareInput): CompareResult {
 export const VERIFICATION_LIMIT_LABEL: Record<VerificationLimit, string> = {
   order_copy: 'Righe copiate dall\'ordine: da controllare sul documento',
   partial_reading: 'Lettura parziale: documento non verificabile per intero',
+  unmatched_lines: 'Abbinamento delle righe da completare',
   received_differs: 'I DDT di questo ordine non coincidono con il ricevuto a magazzino',
 };

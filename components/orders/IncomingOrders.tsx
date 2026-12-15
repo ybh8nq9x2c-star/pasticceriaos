@@ -28,6 +28,13 @@ function ReceiveArrival({ order, className, onReceived, showSupplier }: ReceiveP
   const label = showSupplier
     ? `${partial ? 'Ricevi il resto' : 'Ricevi'} da ${order.supplierName}`
     : partial ? 'Ricevi il resto' : 'Ricevuto';
+  if (order.marketplaceOrderId) {
+    return (
+      <Link href={`/marketplace/orders/${order.marketplaceOrderId}#ricevimento`} className={className}>
+        Controlla ricevimento{showSupplier ? ` da ${order.supplierName}` : ''}
+      </Link>
+    );
+  }
   return (
     <>
       <button type="button" className={className} aria-haspopup="dialog" aria-expanded={open}
@@ -74,7 +81,7 @@ export function IncomingOrders({ orders, receipts }: {
             <span>{order.expectedDate ? 'Arrivo previsto' : 'Ordine del'} {(order.expectedDate ?? order.orderDate).split('-').reverse().join('/')}</span>
             <span className="block break-words text-ink-muted">{order.contents}</span>
           </Link>
-          {receipts[order.id] ?
+          {receipts[order.id] && !order.marketplaceOrderId ?
             <Link className="inline-flex min-h-11 items-center py-2 font-semibold text-primary link" href={`/receipts/${receipts[order.id]}`}>Riprendi ricezione</Link> :
             <ReceiveArrival order={order} onReceived={setMessage} className={index === 0
               ? 'min-h-11 rounded-lg bg-primary px-3 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover'

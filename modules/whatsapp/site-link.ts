@@ -15,7 +15,7 @@ export function practiceLink(receiptId: string, documentId?: string | null) {
 /** Lo stesso vincolo vale per il testo inviato in chat e per i comandi sul sito. */
 export function needsOriginalFile(actionId: string, hasSource: boolean) {
   return hasSource && [
-    'documents.archive_source', 'receipts.practice_open', 'receipts.receive_document', 'receipts.open_from_document',
+    'documents.archive_source', 'receipts.prepare_shared', 'receipts.practice_open', 'receipts.receive_document', 'receipts.open_from_document',
   ].includes(actionId);
 }
 
@@ -26,6 +26,7 @@ const destinations = [
   [new RegExp(`^/sales/new\\?ordine=${uuid}$`, 'u'), 'Verifica la vendita del ritiro'],
   [new RegExp(`^/customers/${uuid}$`, 'u'), 'Apri la prenotazione'],
   [new RegExp(`^/customers/quotes/${uuid}$`, 'u'), 'Apri il preventivo'],
+  [new RegExp(`^/marketplace/orders/${uuid}$`, 'u'), 'Apri l’ordine condiviso'],
   [new RegExp(`^/documents/${uuid}$`, 'u'), 'Apri il documento'],
   [new RegExp(`^/production/${uuid}$`, 'u'), 'Apri il piano di produzione'],
   [new RegExp(`^/receipts/${uuid}(?:#pratica|\\?ddt=${uuid}#pratica-in-chat)?$`, 'u'), 'Apri il ricevimento'],

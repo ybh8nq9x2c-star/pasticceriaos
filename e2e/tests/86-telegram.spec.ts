@@ -120,7 +120,8 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
   const buttons = (messages: Sent[]) => messages.flatMap((m) => m.reply_markup?.inline_keyboard ?? []).flat();
   const confirmOf = (messages: Sent[]) => buttons(messages).find((b) => b.callback_data.endsWith(':confirm'));
 
-  const burroRow = (page: Page) => page.getByTestId('inventory-row').filter({ hasText: 'Burro' });
+  // Durante lo streaming la stessa riga può trovarsi anche nel segmento ancora nascosto.
+  const burroRow = (page: Page) => page.getByTestId('inventory-row').filter({ visible: true, hasText: 'Burro' });
   /** La riga del magazzino: nome, quantità e unità, senza altre cifre in mezzo («Burro 8 kg», non 18 né 80). */
   // Nome, poi il fornitore se l'anagrafica lo ha (sempre visibile da ac44250: testo senza cifre), poi
   // ESATTAMENTE la quantità: «Burro · Bianchi Latticini · 8 kg» sì, «… 18 kg» no.
@@ -190,9 +191,10 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(burroRow(page)).toContainText('Atteso 2 kg');
     await snap(page, 'T3-magazzino-8kg');
     await openOrder(page);
-    await expect(page.getByTestId('order-residual-summary')).toContainText('Mancano');
-    await expect(page.getByTestId('order-residual-summary')).toContainText('2 kg');
-    await expect(page.getByTestId('order-residual-summary')).toContainText('1 riga');
+    const residual = page.getByTestId('order-residual-summary').filter({ visible: true });
+    await expect(residual).toContainText('Mancano');
+    await expect(residual).toContainText('2 kg');
+    await expect(residual).toContainText('1 riga');
     await snap(page, 'T3-ordine-residuo-2kg');
 
     // Secondo tap sullo stesso pulsante: la ricevuta originale, nessun secondo carico.
@@ -202,7 +204,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(burroRow(page)).toContainText(STOCK(8));
     await expect(burroRow(page)).toContainText('Atteso 2 kg');
     await openOrder(page);
-    await expect(page.getByTestId('order-residual-summary')).toContainText('2 kg');
+    await expect(residual).toContainText('2 kg');
     expect(mimo.calls).toBe(0);
   });
 
@@ -407,7 +409,15 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
   test('T9 · DDT → «merce arrivata», apertura e conferma del carico, il sito mostra documento, provenienza e riga rimasta aperta', async ({ page, request }) => {
     test.setTimeout(120_000);
     const TG_ORG = process.env.E2E_TELEGRAM_ORG_ID ?? '';
-    if (homeFixturesAvailable && TG_ORG) freshChatWindow(TG_ORG);
+    if (homeFixturesAvailable && TG_ORG) {
+      freshChatWindow(TG_ORG);
+      // Se il test gira da solo, manca il conteggio iniziale di Farina 00 eseguito in T8.
+      db(`insert into inventory_movements (organization_id, ingredient_product_id, movement_type, quantity_delta, unit, notes, performed_by)
+          select p.organization_id, p.id, 'manual_adjustment', 30, 'kg', 'T9 · conteggio di prova', m.user_id
+          from ingredient_products p join org_members m on m.organization_id = p.organization_id and m.role = 'owner'
+          where p.organization_id = '${TG_ORG}' and lower(p.name) = 'farina 00'
+            and not exists (select 1 from inventory_movements where ingredient_product_id = p.id) limit 1`);
+    }
     const readings = mimo.calls;
     const fileId = `arrivo${Date.now()}`;
     files.set(fileId, png((Date.now() + 7) % 16_000_000));
@@ -428,25 +438,48 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
       status: 'leggibile',
     };
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
-    const croissant = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: 'Farina per croissant 10kg' });
+    const croissant = (p: Page) => p.getByTestId('inventory-row').filter({ visible: true, hasText: 'Farina per croissant 10kg' });
     await page.goto('/inventory?vista=tutti');
     await expect(page.getByTestId('inventory-row').first()).toBeVisible();
     await expect(croissant(page)).toHaveCount(0);
-    const farina00 = (p: Page) => p.getByTestId('inventory-row').filter({ hasText: 'Farina 00' });
+    const farina00 = (p: Page) => p.getByTestId('inventory-row').filter({ visible: true, hasText: 'Farina 00' });
     const farinaBefore = (await farina00(page).first().innerText()).replace(/\s+/g, ' ');
 
     const from = sent.length;
-    const photo = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, caption: 'merce arrivata', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: files.get(fileId)!.length }] } };
+    const docs = await page.context().newPage();
+    await docs.setViewportSize({ width: 390, height: 844 });
+    await docs.goto('/documents?q=7790');
+    const main = docs.getByRole('main');
+    await expect(main.getByTestId('documents-empty')).toBeVisible();
+    await docs.evaluate(() => window.dispatchEvent(new Event('blur')));
+    const photo = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, photo: [{ file_id: fileId, width: 960, height: 1280, file_size: files.get(fileId)!.length }] } };
     expect((await post(request, photo)).status()).toBe(200);
     await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
     expect(mimo.calls).toBe(readings + 1);
 
-    // Con la didascalia si propone l’apertura. Due scelte necessarie, nessun
+    // Un tocco su «Merce arrivata» salva il file prima della conferma delle quantità.
+    const opening = buttons(sent.slice(from)).find(b => b.text === 'Merce arrivata');
+    expect(opening).toBeTruthy();
+    let step = await tap(request, opening!.callback_data);
+    expect(textOf(step)).toContain('Magazzino › Documenti › Attivi');
+    const documentPath = /\/documents\/[0-9a-f-]{36}/u.exec(textOf(step))?.[0];
+    expect(documentPath).toBeTruthy();
+    await docs.evaluate(() => window.dispatchEvent(new Event('focus')));
+    const card = main.getByTestId('document-card');
+    await expect(card).toHaveAttribute('href', documentPath!);
+    await snap(docs, 'T9-documenti-prima-del-carico');
+    await docs.goto('/documents?stato=archived&q=7790');
+    await docs.getByRole('link', { name: 'Cerca nei DDT attivi' }).click();
+    await expect(card).toHaveAttribute('href', documentPath!);
+    await card.click();
+    await expect(main.getByAltText('Documento allegato')).toBeVisible();
+    await expect(main.getByTestId('doc-link-receipt')).toBeVisible();
+    await expect(main.getByTestId('doc-line-quantity')).toHaveText([/40\s*kg/, /1\s*CFZ\s*Da verificare/]);
+    await snap(docs, 'T9-ddt-prima-del-carico');
+    await docs.close();
+    // Due scelte necessarie, nessun
     // «Registra carico» finché restano: la farina somiglia a «Farina 00» (non la collego da solo) e la riga in
     // CFZ non ha una quantità che posso caricare. Ogni risposta si salva nella pratica con «Salva».
-    const opening = confirmOf(sent.slice(from));
-    expect(opening?.text).toBe('Apri pratica');
-    let step = await tap(request, opening!.callback_data);
     const chosen: string[] = [];
     const asked: string[] = [];
     for (let i = 0; i < 8 && confirmOf(step)?.text !== 'Registra carico'; i++) {
@@ -472,8 +505,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(confirmOf(step)?.text).toBe('Registra carico');
     note(`T9: riepilogo = ${summary.split('\n').slice(0, 6).join(' | ')}`);
 
-    // Prima del tap nel sito non c'è nulla: né il prodotto né il carico.
+    // Il DDT è già visibile. Il nuovo prodotto non ha ancora una giacenza.
     await page.reload();
+    await expect(farina00(page)).toHaveCount(1);
     await expect(croissant(page)).toHaveCount(0);
 
     const confirm = confirmOf(step)!.callback_data;
@@ -484,17 +518,17 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
 
     // Sul sito: il prodotto nuovo con 40 kg; «Farina 00» non ha ricevuto nulla da questo documento.
     await page.reload();
+    await expect(croissant(page)).toHaveCount(1);
     await expect(croissant(page)).toContainText(/40\s*kg/);
-    // toContainText vale anche per il segmento ancora nascosto (<div hidden> in streaming dietro lo
-    // scheletro di (main)/loading.tsx): innerText si legge solo a contenuto mostrato.
-    await expect(farina00(page).first()).toBeVisible();
-    expect((await farina00(page).first().innerText()).replace(/\s+/g, ' ')).toBe(farinaBefore);
+    await expect(farina00(page)).toHaveCount(1);
+    expect((await farina00(page).innerText()).replace(/\s+/g, ' ')).toBe(farinaBefore);
     await snap(page, 'T9-magazzino-prodotto-nuovo-40kg');
 
     // Lo stesso lavoro nella pagina del ricevimento: documento, provenienza e riga rimasta aperta.
     await page.goto('/receipts?tab=open');
     await page.locator('a[href^="/receipts/"]', { hasText: 'DDT 7790' }).first().click();
     await page.waitForURL(/\/receipts\/[0-9a-f-]{36}/);
+    await expect(page.getByText('1 riga del DDT da verificare', { exact: false })).toBeVisible();
     // Una riga aperta contiene anche il menu dei prodotti: le righe si riconoscono da ciò che riporta il documento.
     const row = (documented: string) => page.locator('li[id^="receipt-line-"]').filter({ has: page.getByTestId('receipt-line-document').filter({ hasText: documented }) });
     const flour = row('Sul DDT: 40 kg');
@@ -621,8 +655,9 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(p2.getByTestId('practice-line')).toContainText('Ricevute: 5 kg');
     await expect(p2.getByTestId('practice-line')).toContainText('caricate 5 kg');
     await expect(p2.getByTestId('practice-line-pending')).toHaveCount(0);
-    await expect(page.getByTestId('receipt-document')).toBeVisible();
-    await expect(page.getByTestId('receipt-other-document')).toBeVisible();
+    await expect(p1.getByTestId('receipt-document')).toBeVisible();
+    await expect(p2.getByTestId('receipt-other-document')).toBeVisible();
+    await expect(page.getByRole('link', { name: 'Apri documento →' })).toHaveCount(2);
     await p2.scrollIntoViewIfNeeded();
     await snap(page, 'T10-ricevimento-due-pratiche');
 
@@ -639,12 +674,22 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
       const src = await img.getAttribute('src');
       const file = await request.get(src!);
       expect(file.ok()).toBe(true);
+      await snap(page, number === n1 ? 'T10-documento-1' : 'T10-documento-2');
+      // Anche il secondo DDT deve riaprire lo stesso ricevimento con la sua pratica in testa.
+      const documentId = new URL(page.url()).pathname.split('/').pop()!;
+      const back = page.getByTestId('doc-link-receipt').getByRole('link');
+      const href = `/receipts/${receiptId}?ddt=${documentId}&da=documenti#pratica-documento`;
+      await expect(back).toHaveAttribute('href', href);
+      await back.click();
+      await expect(page).toHaveURL(new URL(href, page.url()).href);
+      await expect(panels).toHaveCount(2);
+      await expect(panels.first().locator('#pratica-documento')).toContainText(`Pratica del DDT ${number}`);
+      await expect(panels.first()).not.toContainText('DDT aperto dalla chat');
+      await expect(panels.first().getByRole('link', { name: 'Apri documento →' })).toHaveAttribute('href', `/documents/${documentId}`);
       return Buffer.from(await file.body());
     };
     const first = await openDocument(page.getByTestId('receipt-document'), n1, '28 novembre 2026', ['FARINA 00', 'ZUCCHERO']);
-    await snap(page, 'T10-documento-1');
     const second = await openDocument(page.getByTestId('receipt-other-document').filter({ hasText: `n. ${n2}` }), n2, '27 novembre 2026', ['ZUCCHERO']);
-    await snap(page, 'T10-documento-2');
     expect(first.equals(photos[n1])).toBe(true);
     expect(second.equals(photos[n2])).toBe(true);
   });
@@ -906,5 +951,82 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await expect(page.getByText(NAME).locator('visible=true').first()).toBeVisible();
     await snap(page, 'T12-telefono-pratica-collegata');
     await ctx.close();
+  });
+
+  test('T13 · fattura da Telegram, IVA e catalogo separati, carico unico e ritorno al documento', async ({ page, request }) => {
+    test.setTimeout(120_000);
+    const org = process.env.E2E_TELEGRAM_ORG_ID ?? '';
+    test.skip(!homeFixturesAvailable || !org, 'Servono i dati locali del canale');
+    freshChatWindow(org);
+    const num = 'SIM-' + Date.now().toString().slice(-8);
+    const fileId = 'ft' + num;
+    files.set(fileId, png((Date.now() + 21) % 16_000_000));
+    const moves = () => db(`select count(*) from inventory_movements where organization_id='${org}'`);
+    const before = moves();
+    mimo.next = { text: [
+      'MOLINO VERDI',
+      'FATTURA n. ' + num + ' del 01/12/2026', '',
+      'Codice merce | Descrizione merce o servizio | Colli | U.M. | Quantità | Scadenza | Prezzo | Sconti | Importo | C.I.',
+      'X' + num + ' | MISCELA SPECIALE ' + num + ' | 1 | KG | 2,00 | 01/09/2028 | 10,00000 | -10,00 | 18,00 | 10',
+      'Y' + num + ' | GRANO DOLCE ' + num + ' | 1 | KG | 1,00 | 01/08/2028 | 1,00000 | | 1,00 | 4',
+      'Z' + num + ' | CREMA AL CACAO ' + num + ' | 1 | KG | 1,00 | 02/08/2028 | 2,00000 | | 2,00 | 22',
+    ].join('\n'), issues: [], status: 'leggibile' };
+    const from = sent.length;
+    expect((await post(request, { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' },
+      caption: 'archivia la fattura', photo: [{ file_id: fileId, width: 960, height: 1280, file_size: files.get(fileId)!.length }] } })).status()).toBe(200);
+    await expect.poll(() => confirmOf(sent.slice(from))?.text, { timeout: 30_000 }).toBe('Archivia fattura');
+    const archived = await tap(request, confirmOf(sent.slice(from))!.callback_data);
+    const id = db(`select id from commercial_documents where organization_id='${org}' and document_number='${num}'`);
+    expect(id).toMatch(/^[a-f0-9-]{36}$/);
+    const menu = (messages: Sent[], text: string) => {
+      const button = buttons(messages).find(b => b.text === text);
+      expect(button, textOf(messages)).toBeTruthy();
+      return tap(request, button!.callback_data);
+    };
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto('/documents?stato=archived&q=' + num);
+    const row = page.getByTestId('document-row').filter({
+      has: page.locator('a[href="/documents/' + id + '"]'), visible: true,
+    });
+    await expect(row).toHaveCount(1);
+    await expect(row).toContainText(num);
+    await expect(row.getByTestId('doc-amount')).toHaveAttribute('data-source', 'estimated');
+    await expect(row).toContainText('23,28');
+    await page.setViewportSize({ width: 390, height: 844 });
+    await page.goto('/documents/' + id);
+    const read = page.getByTestId('doc-read-price').filter({ visible: true }).first();
+    await expect(read).toContainText('18,00');
+    await expect(read).toContainText('10,00');
+    await expect(page.getByTestId('doc-vat').filter({ visible: true })).toContainText('23,28');
+    await snap(page, 'T13-fattura-stima');
+    await page.getByTestId('agent-entry').filter({ visible: true }).click();
+    await page.getByRole('button', { name: 'Apri le operazioni sulla fattura' }).click();
+    await expect(page.getByTestId('agent-panel').filter({ visible: true })).toContainText('Verifica IVA');
+    const vat = await menu(archived, 'Verifica IVA');
+    const vatOk = await tap(request, confirmOf(vat)!.callback_data);
+    expect(textOf(vatOk)).toContain('Riepilogo IVA salvato');
+    let catalog = await menu(vatOk, 'Collega ingredienti');
+    // Alla ripetizione le prove precedenti possono lasciare prodotti simili nel catalogo.
+    for (let i = 0; i < 3; i++) {
+      const create = buttons(catalog).find(b => ['Sono prodotti nuovi', 'Prodotto nuovo'].includes(b.text));
+      if (!create) break;
+      catalog = await tap(request, create.callback_data);
+    }
+    const linked = await menu(catalog, 'Salva collegamenti');
+    expect(moves()).toBe(before);
+    const receive = await menu(linked, 'Ricevi merce');
+    const confirm = confirmOf(receive)!.callback_data;
+    await tap(request, confirm);
+    await tap(request, confirm);
+    expect(Number(moves())).toBe(Number(before) + 3);
+    const reopened = await say(request, 'Apri fattura ' + num);
+    expect(textOf(reopened)).toContain('già un ricevimento');
+    expect(buttons(reopened).map(b => b.text)).not.toContain('Ricevi merce');
+    await page.goto('/documents/' + id);
+    await page.getByRole('link', { name: /Apri ricevimento/ }).click();
+    await expect(page.getByRole('link', { name: 'Apri fattura ' + num + ' →' })).toBeVisible();
+    await snap(page, 'T13-ricevimento-fattura');
+    await page.goto('/documents?stato=archived&q=' + num);
+    await expect(page.getByTestId('doc-amount').filter({ visible: true })).toHaveAttribute('data-source', 'summary');
   });
 });

@@ -606,13 +606,19 @@ export function readDocument(text: string, issues: readonly TranscriptIssue[], c
   const loose = parseDdtText(header.filter((l) => !HAS_HOLE.test(l)).join('\n')).header;
   const invoice = /\bfattura\b/iu.test(rawLines.slice(0, 12).join('\n'));
   // Su una fattura il DDT citato identifica la consegna, non la fattura.
-  const invoiceHeader = invoice ? header.map(line => line.split(/\b(?:rif\.?\s*)?(?:d\.?\s*d\.?\s*t\.?|documento di trasporto)\b/iu)[0]) : [];
+  const ownHeader = invoice ? header.map(line => line.split(/\b(?:rif\.?\s*)?(?:d\.?\s*d\.?\s*t\.?|documento\s+di\s+trasporto)(?![a-z])/iu)[0]) : header;
+  const ownFields = invoice ? readDdtFields(ownHeader, table) : fields;
+  if (invoice) {
+    // Anche gli avvisi di taglio vanno riferiti ai campi della fattura.
+    structure.fields.at.documentNumber = ownFields.at.documentNumber;
+    structure.fields.at.documentDate = ownFields.at.documentDate;
+  }
   let number = invoice
-    ? readDdtFields(invoiceHeader, table).documentNumber ?? labeledNumber(invoiceHeader)
+    ? ownFields.documentNumber ?? labeledNumber(ownHeader)
     : fields.documentNumber ?? loose.ddtNumber ?? labeledNumber(header);
-  if (number && (invoice || !fields.documentNumber)) structure.numberLine = structure.lines.findIndex((l) => l.includes(number!));
-  const freeDate = fields.documentDate ? null : looseDate(header);
-  let date = fields.documentDate ?? freeDate?.iso ?? null;
+  if (number && !ownFields.documentNumber) structure.numberLine = ownHeader.findIndex((l) => l.includes(number!));
+  const freeDate = ownFields.documentDate ? null : looseDate(ownHeader);
+  let date = ownFields.documentDate ?? freeDate?.iso ?? null;
   if (freeDate) structure.dateLine = freeDate.line;
   structure.hasNumber = number !== null;
   structure.hasDate = date !== null;

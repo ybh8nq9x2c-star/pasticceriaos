@@ -31,6 +31,8 @@ const lotSchema = z.object({
 }).strict();
 
 export const deliveryNoteLineSchema = z.object({
+  /** Solo fatture salvate. Riferimento verificato nella stessa transazione del carico. */
+  invoiceLineId: uuid.optional(),
   /** Chiave della riga dentro il documento (`documentKeys`). */
   key: z.string().min(3).max(240),
   description: z.string().trim().min(1).max(300),
@@ -89,6 +91,7 @@ export const deliveryNoteCommandSchema = z.object({
   practice: z.boolean().optional(),
   draft: z.boolean().optional(),
   documentId: uuid.nullable().optional(),
+  invoiceId: uuid.optional(),
   number: z.string().trim().max(100).nullable(),
   date: z.string().regex(/^\d{4}-\d{2}-\d{2}$/u).nullable(),
   orderId: uuid.nullable(),
@@ -102,6 +105,15 @@ export const deliveryNoteCommandSchema = z.object({
   if (command.mode === 'receive' && !command.date) ctx.addIssue({ code: 'custom', message: 'Per registrare la merce serve la data del documento.' });
   if (command.mode === 'catalog' && command.lines.some((l) => l.link === 'open')) ctx.addIssue({ code: 'custom', message: 'Nel solo catalogo ogni riga ha un prodotto.' });
   if (new Set(command.lines.map((l) => l.key)).size !== command.lines.length) ctx.addIssue({ code: 'custom', message: 'Due righe del documento hanno la stessa chiave.' });
+  if (command.invoiceId) {
+    if (command.documentId || command.practice || command.draft || command.repeatReview || command.receiptId || !command.supplierId ||
+        command.lines.some(l => !l.invoiceLineId || !l.position || l.key !== 'invoice·' + l.invoiceLineId ||
+          (command.mode === 'receive' && (l.link !== 'existing' || !l.quantity)))) {
+      ctx.addIssue({ code: 'custom', message: 'Ricontrolla i collegamenti della fattura prima di registrare la merce.' });
+    }
+  } else if (command.lines.some(l => l.invoiceLineId)) {
+    ctx.addIssue({ code: 'custom', message: 'Manca il riferimento alla fattura.' });
+  }
 });
 
 export type DeliveryNoteLine = z.infer<typeof deliveryNoteLineSchema>;
@@ -117,7 +129,8 @@ export async function previewRepeat(command: DeliveryNoteCommand, deltas?: Reado
     quantity: l.quantity === null ? 0 : deltas?.get(l.key) ?? l.quantity - l.seenPosted,
   })).filter(l => l.quantity > 0);
   if (!lines.length || lines.some(l => !l.product_id)) return null;
-  const data = await repo.receiptRepeatPreview(command.supplierId, command.date, command.receiptId, command.number, lines);
+  // Un numero di fattura diverso dal numero del DDT non distingue due consegne.
+  const data = await repo.receiptRepeatPreview(command.supplierId, command.date, command.receiptId, command.invoiceId ? null : command.number, lines);
   return z.object({ review: z.string(), message: z.string() }).nullable().parse(data);
 }
 
@@ -190,6 +203,7 @@ const toRpc = (command: DeliveryNoteCommand): Json => ({
   mode: command.mode, supplier_id: command.supplierId, ddt_number: command.number, ddt_date: command.date,
   order_id: command.orderId, receipt_id: command.receiptId, incomplete: command.incomplete,
   lines: command.lines.map((l) => ({
+    ...(l.invoiceLineId ? { invoice_line_id: l.invoiceLineId } : {}),
     key: l.key, description: l.description, code: l.code, link: l.link, product_id: l.productId, new_name: l.newName, new_unit: l.newUnit,
     link_key: l.linkKey, line_id: l.lineId, order_line_id: l.orderLineId, seen_posted: l.seenPosted, quantity: l.quantity, unit: l.unit,
     expected: l.expected, doc_quantity: l.docQuantity, doc_unit: l.docUnit, basis: l.basis, open_reason: l.openReason,
@@ -204,6 +218,7 @@ const toRpc = (command: DeliveryNoteCommand): Json => ({
   })),
   ...(command.practice ? { practice: true } : {}), ...(command.draft ? { draft: true } : {}),
   ...(command.documentId ? { document_id: command.documentId } : {}),
+  ...(command.invoiceId ? { invoice_id: command.invoiceId } : {}),
 });
 
 const productSchema = z.object({ id: uuid, name: z.string(), unit });
@@ -228,7 +243,10 @@ const outcomeSchema = z.object({
 export async function receiveDeliveryNote(raw: unknown, requestKey: string | null): Promise<{ outcome: DeliveryNoteOutcome; receipt: ReceiptDetail | null }> {
   const orgId = await requireOrgId();
   const command = deliveryNoteCommandSchema.parse(raw);
-  const result = outcomeSchema.parse(await repo.receiveDeliveryNote(toRpc(command), requestKey, command.repeatReview));
+  if (command.invoiceId && !requestKey) throw new BusinessRuleError('Manca la chiave di conferma della fattura.');
+  const result = outcomeSchema.parse(command.invoiceId
+    ? await repo.receiveInvoiceItems(toRpc(command), requestKey!)
+    : await repo.receiveDeliveryNote(toRpc(command), requestKey, command.repeatReview));
   const outcome: DeliveryNoteOutcome = {
     mode: result.mode, receiptId: result.receipt_id ?? null, status: (result.status ?? null) as ReceiptStatus | null,
     created: result.created, reused: result.reused, linked: result.linked,
@@ -247,6 +265,9 @@ export async function receiveDeliveryNote(raw: unknown, requestKey: string | nul
   }
   if (outcome.mode === 'catalog' || !outcome.receiptId) return { outcome, receipt: null };
   const receipt = await repo.getReceiptDetail(outcome.receiptId);
+  if (command.invoiceId && receipt.sourceDocumentId !== command.invoiceId) {
+    throw new BusinessRuleError('Non trovo la fattura allegata al ricevimento. Verifica nella pagina Ricevimenti prima di riprovare.');
+  }
   if (receipt.organizationId !== orgId) throw new BusinessRuleError('Il ricevimento non risulta registrato: controlla dal sito prima di riprovare.');
   for (const posted of outcome.posted) {
     const line = receipt.lines.find((l) => l.id === posted.lineId);

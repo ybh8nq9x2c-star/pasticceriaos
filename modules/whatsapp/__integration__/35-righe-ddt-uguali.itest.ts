@@ -25,10 +25,10 @@ const SHEET = [
   { description: 'ZUCCHERO SEMOLATO - SACCO KG10', quantity: 10, unit: 'kg', unitPrice: 1.045, lineTotal: 10.45 },
   { description: 'BURRO PANETTO CONFEZIONE DA 1', quantity: 3, unit: 'kg', unitPrice: 8.82, lineTotal: 26.46 },
 ];
-type Shown = { id: string; description: string; quantity: number; unit: string; unitPrice: number | null; lineTotal: number | null; ingredientProductId: string | null };
+type Shown = { id: string; description: string; quantity: number | null; unit: string | null; unitPrice: number | null; lineTotal: number | null; ingredientProductId: string | null };
 /** Le righe come le mostra la pagina, nell'ordine della pagina. */
 const page = async (documentId: string): Promise<Shown[]> => (await w.site(() => getDocument(documentId))).lines.map((l) => ({
-  id: l.id, description: l.description, quantity: Number(l.quantity), unit: l.unit,
+  id: l.id, description: l.description, quantity: l.quantity, unit: l.unit,
   unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), lineTotal: l.lineTotal === null ? null : Number(l.lineTotal),
   ingredientProductId: l.ingredientProductId,
 }));

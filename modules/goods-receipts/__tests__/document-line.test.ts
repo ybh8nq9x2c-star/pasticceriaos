@@ -7,6 +7,11 @@ const line = (over: Partial<Parameters<typeof documentLineFacts>[0]> = {}) => ({
 });
 
 describe('fatti del documento su una riga di ricevimento', () => {
+  it('mantiene la provenienza dalla fattura e le confezioni originali dopo la conversione', () => {
+    const row = line({ qtyDocumented: 2, documentUnit: 'CFZ', qtyReceived: 3.2, qtyPosted: 3.2, receivedBasis: 'as_document' });
+    expect(documentLineFacts(row, true)).toEqual({ documented: 'In fattura 2 CFZ', basis: 'ricevuto come da fattura', open: null, unlinked: false });
+    expect(documentLineFacts({ ...row, receivedBasis: 'stated' }, true).basis).toBe('quantità dichiarata da chi ha ricevuto');
+  });
   it('quantità del documento nell\'unità scritta sul documento, distinta dal ricevuto', () => {
     expect(documentLineFacts(line({ qtyDocumented: 40, documentUnit: 'KG', qtyReceived: 40, qtyPosted: 40, receivedBasis: 'as_document' })))
       .toEqual({ documented: 'Sul DDT: 40 KG', basis: 'ricevuto come da DDT', open: null, unlinked: false });

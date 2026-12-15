@@ -34,7 +34,9 @@ import { FACT_LABELS } from '@/lib/fact-state';
 import { requireSession } from '@/modules/identity/service';
 import { buildResumeItems, receiptOwner, OWNER_LABEL, savedLabel } from '@/lib/resume-queue';
 import { SourceStamp } from '@/components/ui/SourceStamp';
-import { sectionSource } from '@/lib/source-status';
+import { sectionSource, settleSources } from '@/lib/source-status';
+import { listSharedReceiptOrders } from '@/modules/marketplace/receiving';
+import { SharedOrdersForReceipt } from '@/components/marketplace/SharedOrdersForReceipt';
 import { notFound, redirect } from 'next/navigation';
 import { NotFoundError } from '@/lib/errors';
 import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
@@ -124,8 +126,8 @@ export async function ReceiptsIndexView({
         </nav>
         <form method="get" className="flex flex-wrap min-w-0 max-w-full items-center gap-2 ml-auto">
           <input type="hidden" name="tab" value={tab.key} />
-          <input name="q" type="search" defaultValue={searchParams.q} aria-label="Numero DDT" placeholder="Numero DDT" maxLength={60}
-            className="min-h-[44px] w-36 rounded-md border border-border bg-surface-2 px-3 text-sm text-ink" />
+          <input name="q" type="search" defaultValue={searchParams.q} aria-label={mode === 'bakery' ? 'Numero DDT o fattura' : 'Numero DDT'} placeholder={mode === 'bakery' ? 'N. DDT o fattura' : 'Numero DDT'} maxLength={60}
+            className="min-h-[44px] w-44 max-w-full rounded-md border border-border bg-surface-2 px-3 text-sm text-ink" />
           <label htmlFor="receipt-supplier" className="sr-only">Filtra per fornitore</label>
           <select
             id="receipt-supplier"
@@ -176,7 +178,7 @@ export async function ReceiptsIndexView({
                   </p>
                   <p className="text-xs text-ink-muted [overflow-wrap:anywhere]">
                     {[
-                      r.ddtNumber ? `DDT ${r.ddtNumber}` : null,
+                      r.invoiceNumber ? `Fattura ${r.invoiceNumber}` : r.ddtNumber ? `DDT ${r.ddtNumber}` : null,
                       r.ddtDate ? formatDateShort(r.ddtDate) : formatDateShort(r.createdAt),
                       `${r.linesCount} righe`,
                       r.purchaseOrderId ? 'da ordine' : null,
@@ -216,15 +218,22 @@ export async function ReceiptNewView({
   preselectedOrderId?: string;
 }) {
   if ((await requireSession()).role === 'viewer') redirect(basePath(mode));
-  if (mode === 'bakery' && preselectedOrderId && /^[a-f0-9-]{36}$/i.test(preselectedOrderId)) {
-    const open = await service.listReceipts({ purchaseOrderId: preselectedOrderId, status: ['draft', 'expected', 'partial'] });
+  const deepLink = mode === 'bakery' && preselectedOrderId && /^[a-f0-9-]{36}$/i.test(preselectedOrderId);
+  const [suppliers, local, shared, open] = await Promise.all([
+    service.listSupplierOptions(),
+    service.listReceivableOrders(),
+    settleSources({ orders: mode === 'bakery' ? listSharedReceiptOrders() : Promise.resolve([]) },
+      { orders: 'ordini condivisi' }),
+    deepLink ? service.listReceipts({ purchaseOrderId: preselectedOrderId, status: ['draft', 'expected', 'partial'] }) : [],
+  ]);
+  if (deepLink) {
+    const sharedId = local.find(o => o.id === preselectedOrderId)?.marketplaceOrderId
+      ?? shared.values.orders?.find(o => o.id === preselectedOrderId || o.purchaseOrderId === preselectedOrderId)?.id;
+    if (sharedId) redirect(`/marketplace/orders/${sharedId}#ricevimento`);
     if (open.length === 1) redirect(`/receipts/${open[0].id}`);
     if (open.length > 1) redirect(`/orders/${preselectedOrderId}`);
   }
-  const [suppliers, orders] = await Promise.all([
-    service.listSupplierOptions(),
-    service.listReceivableOrders(),
-  ]);
+  const orders = mode === 'bakery' ? local.filter(o => !o.marketplaceOrderId) : local;
   const base = basePath(mode);
 
   // Deep-link da un ordine (es. "Ricevi merce" dal dettaglio PO): precompila il
@@ -253,11 +262,13 @@ export async function ReceiptNewView({
       )}
       {orderUnavailable && (
         <p role="status" className="mb-4 rounded-md bg-warning-light px-3 py-2 text-sm text-warning-strong">
-          L&apos;ordine indicato non è più ricevibile (già ricevuto o annullato).
-          Puoi creare un ricevimento libero qui sotto.
+          L’ordine indicato non compare tra quelli da ricevere. <Link className="link" href="/orders">Controlla gli ordini</Link> prima di registrare la merce.
         </p>
       )}
       <div className="space-y-4">
+        {mode === 'bakery' && !initialOrder && (
+          <SharedOrdersForReceipt orders={shared.values.orders ?? []} source={sectionSource([shared.reads.orders])} />
+        )}
         <CaptureEntries
           mode={mode}
           suppliers={suppliers}
@@ -281,6 +292,7 @@ export async function ReceiptDetailView({
   mode,
   id,
   fromDocument,
+  fromDocumentPage,
   acquired,
   linesRead,
   alreadyAcquired,
@@ -288,6 +300,7 @@ export async function ReceiptDetailView({
   mode: ReceiptMode;
   id: string;
   fromDocument?: string;
+  fromDocumentPage?: boolean;
   /** V2: arrivo dalla cattura (foto/PDF) → ricevuta di acquisizione. */
   acquired?: 'photo' | 'pdf';
   linesRead?: number;
@@ -314,21 +327,23 @@ export async function ReceiptDetailView({
   const editable = ['draft', 'expected', 'partial'].includes(receipt.status);
   const review = partitionForReview(receipt.lines, new Map(catalog.map((p) => [p.id, p.unit] as const)));
   const doc = receipt.sourceDocument;
+  const invoice = doc?.documentType === 'invoice';
   const archived = !!doc?.storagePath;
   // 100 — sessione di un ordine con più DDT: anche gli altri documenti, ognuno con la sua pratica e la sua foto.
-  const otherDocs = mode === 'bakery' && doc ? await otherReceiptDocuments(receipt.id).catch(() => []) : [];
+  const otherDocs = mode === 'bakery' && doc && !invoice ? await otherReceiptDocuments(receipt.id).catch(() => []) : [];
   // La query sceglie fra i documenti del ricevimento già letti con la sessione.
   // Non si passa mai un id preso dall'indirizzo a loadPractice o al comando di carico.
-  const practiceIds = mode === 'bakery' && doc ? [doc.id, ...otherDocs.map(d => d.id)] : [];
+  const practiceDocs = mode === 'bakery' && doc && !invoice
+    ? [{ id: doc.id, number: doc.documentNumber ?? receipt.ddtNumber, stored: archived }, ...otherDocs] : [];
   if (fromDocument !== undefined) {
-    const position = practiceIds.indexOf(fromDocument);
+    const position = practiceDocs.findIndex(d => d.id === fromDocument);
     if (position === -1) return (
       <div className="mx-auto max-w-3xl space-y-4 p-4 sm:p-6">
-        <p role="alert">Non riesco ad aprire il DDT indicato nel messaggio. Controlla il numero del documento prima di registrare il carico.</p>
+        <p role="alert">Non riesco ad aprire il DDT richiesto. Controlla il numero del documento prima di registrare il carico.</p>
         <Link href={`${base}/${receipt.id}`} className="inline-flex min-h-[44px] items-center font-semibold text-primary link">Controlla il ricevimento</Link>
       </div>
     );
-    practiceIds.unshift(...practiceIds.splice(position, 1));
+    practiceDocs.unshift(...practiceDocs.splice(position, 1));
   }
   // V5 — ricevuta di passaggio: cosa è entrato, cosa resta (residuo per riga
   // d'ordine con review.orderLineResidual), ordine avanzato, chi ha confermato.
@@ -342,6 +357,7 @@ export async function ReceiptDetailView({
       purchaseOrderId: receipt.purchaseOrderId,
       lines: receipt.lines.map((l) => ({
         name: l.productName ?? l.rawProductName,
+        openReason: l.openReason,
         qtyExpected: l.qtyExpected,
         qtyReceived: l.qtyReceived,
         qtyPosted: l.qtyPosted,
@@ -412,8 +428,9 @@ export async function ReceiptDetailView({
       <PageHeader
         title={receipt.supplier?.name ?? 'Ricevimento merce'}
         subtitle={[
-          receipt.ddtNumber ? `DDT ${receipt.ddtNumber}` : null,
-          receipt.ddtDate ? formatDateShort(receipt.ddtDate) : null,
+          invoice ? `Fattura ${doc.documentNumber ?? ''}` :
+            practiceDocs.length > 1 ? `${practiceDocs.length} DDT` : receipt.ddtNumber ? `DDT ${receipt.ddtNumber}` : null,
+          practiceDocs.length <= 1 && receipt.ddtDate ? formatDateShort(receipt.ddtDate) : null,
           receipt.supplier?.type === 'bakeryos_connected' ? 'Fornitore connesso BakeryOs' : null,
           editable ? `Bozza salvata · ${lastSaved}` : null,
         ]
@@ -426,7 +443,7 @@ export async function ReceiptDetailView({
             </Badge>
             {mode === 'bakery' && receipt.purchaseOrderId && (
               <AgentEntry
-                day={receipt.ddtDate ? `DDT del ${formatDateShort(receipt.ddtDate)}` : `aperto il ${formatDateShort(businessDayOf(receipt.createdAt))}`}
+                day={receipt.ddtDate ? `${invoice ? 'Fattura' : 'DDT'} del ${formatDateShort(receipt.ddtDate)}` : `aperto il ${formatDateShort(businessDayOf(receipt.createdAt))}`}
                 subject={`Ricevimento di ${receipt.supplier?.name ?? 'fornitore'}`}
                 questions={[{ label: 'Confronta con l’ordine', ask: { question: 'ricevimento.ordine', receiptId: receipt.id } }]}
               />
@@ -447,8 +464,15 @@ export async function ReceiptDetailView({
           )}
         </p>
         <p className="text-ink-muted">
-          {doc
-            ? `DDT${doc.documentNumber ? ` n. ${doc.documentNumber}` : receipt.ddtNumber ? ` n. ${receipt.ddtNumber}` : ''} · ${archived ? 'file archiviato ✓' : 'file non archiviato'}`
+          {invoice ? (
+            <span data-testid="receipt-document" className="inline-flex min-h-11 flex-wrap items-center gap-x-2">
+              <Link href={`/documents/${doc.id}`} className="inline-flex min-h-11 items-center font-semibold text-primary link [overflow-wrap:anywhere]">
+                Apri fattura {doc.documentNumber} →
+              </Link>
+              {archived ? 'File salvato' : 'File mancante'}
+            </span>
+          ) : practiceDocs.length > 1 ? 'Ogni DDT ha la propria pratica' : doc
+            ? `DDT${doc.documentNumber ? ` n. ${doc.documentNumber}` : receipt.ddtNumber ? ` n. ${receipt.ddtNumber}` : ''} · ${archived ? 'file salvato' : 'file mancante'}`
             : 'Nessun DDT allegato'}
           {editable && ' · il magazzino non cambia finché non registri il carico'}
         </p>
@@ -457,10 +481,25 @@ export async function ReceiptDetailView({
       {passage && <PassageReceipt model={passage} />}
 
       {/* 100 — pratica del DDT da una foto: le stesse righe e correzioni della chat. */}
-      {practiceIds.map(docId => (
-        <PracticePanel key={docId} receiptId={receipt.id} documentId={docId === doc?.id ? undefined : docId}
-          fromChat={docId === fromDocument} canWrite={session.role !== 'viewer'} />
-      ))}
+      {practiceDocs.map(({ id: docId, number, stored }) => {
+        const origin = docId !== fromDocument ? undefined : fromDocumentPage ? 'document' : 'chat';
+        const main = docId === doc?.id;
+        return (
+          <PracticePanel key={docId} receiptId={receipt.id} documentId={main ? undefined : docId}
+            origin={origin} canWrite={session.role !== 'viewer'}>
+            <p data-testid={main ? 'receipt-document' : 'receipt-other-document'} className="flex flex-wrap items-center gap-x-2 text-sm text-ink">
+              {stored
+                ? <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
+                : <FileWarning size={16} aria-hidden="true" className="text-danger" />}
+              <span className="text-ink-muted [overflow-wrap:anywhere]">DDT{number ? ` n. ${number}` : ''} · {stored ? 'file salvato' : 'file mancante'}</span>
+              {main && stored && <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>}
+              <Link href={`/documents/${docId}`} className="inline-flex min-h-11 items-center font-semibold text-primary link">
+                Apri documento →
+              </Link>
+            </p>
+          </PracticePanel>
+        );
+      })}
 
       {/* V2 — ricevuta di acquisizione: cosa è salvato, cosa c'è da verificare,
           e l'esito di archiviazione SEPARATO (il ricevimento esiste comunque). */}
@@ -527,12 +566,13 @@ export async function ReceiptDetailView({
       <ReceiptDraftProvider>
         <ReceiptLinesPanel
           receiptId={receipt.id}
+          invoice={invoice}
           mode={mode}
           lines={receipt.lines}
           catalog={catalog}
           editable={editable}
           orderLines={receipt.orderLines}
-          originalHref={mode === 'bakery' && doc && archived ? `/documents/${doc.id}` : null}
+          originalHref={mode === 'bakery' && doc && archived && practiceDocs.length === 1 ? `/documents/${doc.id}` : null}
         />
 
         <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />
@@ -543,47 +583,35 @@ export async function ReceiptDetailView({
       {/* V7 — documento e provenienza (a destra sul desktop, in fondo sul telefono). */}
       <aside aria-label="Documento e provenienza" className="mt-4 space-y-4 lg:mt-0 lg:sticky lg:top-4">
       {/* V2 — documento del ricevimento con esito di archiviazione visibile. */}
-      <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
-        {doc && archived ? (
-          <p data-testid="receipt-document" className="flex flex-wrap items-center gap-2 text-sm text-ink">
-            <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
-            <span className="font-medium">DDT archiviato</span>
-            <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>
-            {mode === 'bakery' && (
-              <Link href={`/documents/${doc.id}`} className="text-sm font-semibold text-primary link">
-                Apri documento →
-              </Link>
-            )}
-          </p>
-        ) : null}
-        {otherDocs.map((d) => (
-          <p key={d.id} data-testid="receipt-other-document" className="flex flex-wrap items-center gap-2 text-sm text-ink">
-            <FileCheck2 size={16} aria-hidden="true" className={d.stored ? 'text-success-strong' : 'text-danger'} />
-            <span className="font-medium">DDT{d.number ? ` n. ${d.number}` : ''} {d.stored ? 'archiviato' : '— file non archiviato'}</span>
-            <span className="text-xs text-ink-muted">stessa sessione dell&apos;ordine</span>
-            <Link href={`/documents/${d.id}`} className="text-sm font-semibold text-primary link">Apri documento →</Link>
-          </p>
-        ))}
-        {doc && archived ? null : doc ? (
-          <>
-            <p className="flex items-start gap-2 text-sm text-danger">
-              <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
-              <span>
-                <strong>Archiviazione non riuscita.</strong> Il ricevimento e le righe sono salvati; il file del DDT no.
-              </span>
+      {!invoice && (!archived || mode === 'supplier') && (
+        <section aria-label="Documento di consegna" className="rounded-lg border border-border bg-surface-2 px-4 py-3 shadow-sm space-y-2">
+          {doc && archived ? (
+            <p data-testid="receipt-document" className="flex flex-wrap items-center gap-2 text-sm text-ink">
+              <FileCheck2 size={16} aria-hidden="true" className="text-success-strong" />
+              <span className="font-medium">DDT archiviato</span>
+              <span className="text-xs text-ink-muted">{savedLabel(doc.createdAt, nowDate)}</span>
             </p>
-            <AttachDocumentForm receiptId={receipt.id} mode={mode} retry />
-          </>
-        ) : (
-          <>
-            <p className="flex items-center gap-2 text-sm text-ink-muted">
-              <FileQuestion size={16} aria-hidden="true" />
-              Nessun DDT allegato a questo ricevimento.
-            </p>
-            {receipt.status !== 'cancelled' && <AttachDocumentForm receiptId={receipt.id} mode={mode} />}
-          </>
-        )}
-      </section>
+          ) : doc ? (
+            <>
+              <p className="flex items-start gap-2 text-sm text-danger">
+                <FileWarning size={16} aria-hidden="true" className="shrink-0 mt-0.5" />
+                <span>
+                  <strong>Archiviazione non riuscita.</strong> Il ricevimento e le righe sono salvati; il file del DDT no.
+                </span>
+              </p>
+              <AttachDocumentForm receiptId={receipt.id} mode={mode} retry />
+            </>
+          ) : (
+            <>
+              <p className="flex items-center gap-2 text-sm text-ink-muted">
+                <FileQuestion size={16} aria-hidden="true" />
+                Nessun DDT allegato a questo ricevimento.
+              </p>
+              {receipt.status !== 'cancelled' && <AttachDocumentForm receiptId={receipt.id} mode={mode} />}
+            </>
+          )}
+        </section>
+      )}
       {/* Cronologia essenziale */}
       <section aria-label="Cronologia" className="text-xs text-ink-muted space-y-0.5">
         <p>Creato il {new Date(receipt.createdAt).toLocaleString('it-IT')}</p>

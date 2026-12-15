@@ -1,16 +1,20 @@
-// DDT → catalogo → ricevimento (094). Due azioni, un solo costruttore del riepilogo:
+// DDT (094) e fatture già salvate (142). Due azioni con un unico catalogo:
 //   • receipts.receive_document  «è arrivato tutto come da DDT»: crea i prodotti che mancano,
 //     collega le righe, carica le quantità del documento dichiarate arrivate. UNA conferma.
 //   • catalog.add_from_document  solo i prodotti e i collegamenti: nessun ricevimento, nessun carico.
 // La foto dimostra che cosa RIPORTA il documento; il tap dichiara che cosa è ARRIVATO: le due
 // provenienze restano distinte sulla riga (`docQuantity`/`docUnit` ≠ quantità ricevuta, `basis`).
-// Tutto passa da `receiveDeliveryNote` (RPC `receive_delivery_note`): una transazione, chiave di
-// comando, stato visto nel riepilogo ricontrollato sotto lock. L'allegato è un passo a parte.
+// La fattura richiede prima i collegamenti, poi una conferma distinta del carico.
+// `receiveDeliveryNote` usa il motore dei ricevimenti per entrambi i documenti.
+// La chiave della proposta evita duplicati e lo stato viene ricontrollato sotto lock.
 // Nessun fornitore nasce da qui: un prodotto nuovo appartiene a un fornitore GIÀ in anagrafica.
 import { businessDayOf } from '@/lib/business-calendar';
+import { formatQuantityFull } from '@/lib/units';
 import { z } from 'zod';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import * as documents from '@/modules/documents/service';
+import type { CommercialDocument } from '@/modules/documents/types';
+import { datesIn } from '@/modules/goods-receipts/ddt-table';
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteLine, DeliveryNoteOutcome } from '@/modules/goods-receipts/document-receiving';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type LinkProposal } from '@/modules/goods-receipts/item-links';
@@ -26,7 +30,7 @@ import { reasonOf } from '../errors';
 import { siteLink } from '../site-link';
 import type { Catalog } from '../frames';
 import type { ReceivingPatch } from '../receiving-amend';
-import { chooseOrder } from './choose-order';
+import { arrivalChoice, checkSharedOrder, orderForDdt, routeArrival, sharedLink } from './shared-arrival';
 import { chooseLinks, lineHead } from './link-choice';
 import { askLineQuantity, toConfirm } from './documents';
 import { channelLabel, WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
@@ -45,6 +49,7 @@ export const isReceivingAction = (actionId: string | null | undefined): boolean 
 export const LEAVE_OPEN = 'Lascia aperta';
 
 const lineSchema = z.object({
+  invoiceLineId: uuid.optional(),
   code: z.string().max(100).nullable(),
   description: z.string().min(1).max(300),
   quantity: z.number().positive().nullable(), unit: unit.nullable(),
@@ -62,6 +67,7 @@ const lineSchema = z.object({
 }).strict();
 
 const schema = z.object({
+  arrivalChoice, invoiceId: uuid.optional(),
   supplierId: uuid.nullable(), supplierSaid: z.string().max(200).nullable(),
   number: z.string().max(100).nullable(), date: isoDate.nullable(), numberOpen: z.boolean().optional(),
   orderId: uuid.nullable(),
@@ -70,6 +76,8 @@ const schema = z.object({
   links: z.enum(['each']).nullable().optional(),
 }).strict();
 export type ReceivingPayload = z.infer<typeof schema>;
+const entrySchema = z.union([schema, z.object({ invoiceId: uuid }).strict()]);
+type Entry = z.infer<typeof entrySchema>;
 type PayloadLine = ReceivingPayload['lines'][number];
 
 interface Resolved {
@@ -147,11 +155,12 @@ function whyNoQuantity(l: PayloadLine): string {
 
 type Decided = { kind: 'existing'; product: LinkCandidate; via: NonNullable<Row['via']> } | { kind: 'new' } | { kind: 'undecided'; proposal: Extract<LinkProposal, { kind: 'ambiguous' }> };
 
-async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx: ActionContext): Promise<PreviewResult<Resolved>> {
+async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx: ActionContext, invoice?: CommercialDocument): Promise<PreviewResult<Resolved>> {
   const what = mode === 'receive' ? 'registrare la merce arrivata' : 'aggiungere i prodotti al catalogo';
-  if (!ctx.source) return blocked(`Per ${what} da un DDT mi serve la foto o il PDF del documento.`);
+  if (!ctx.source && !invoice) return blocked(`Per ${what} da un DDT mi serve la foto o il PDF del documento.`);
   const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId);
   if (!supplier) {
+    if (invoice || !ctx.source) return blocked('Verifica il fornitore della fattura in Fornitori prima di procedere.');
     return {
       kind: 'ask', field: 'supplier',
       question: `${supplierQuestionText(ctx.source.text, payload.supplierSaid, ctx.catalog)} Da questa chat non si possono aggiungere nuovi fornitori: scrivimi il nome di un fornitore già presente, oppure aggiungilo dall'app (Fornitori › Nuovo) e poi scrivimi il suo nome. Tengo il documento da parte.`,
@@ -171,10 +180,10 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     };
   }
 
-  const state = await receiving.loadReceivingState({ supplierId: supplier.id, number: payload.number, date: payload.date });
-  const twins = await documents.findDocumentTwins({ sha: ctx.source.sha256, supplierId: supplier.id, documentType: 'delivery_note', number: payload.number, date: payload.date });
+  const state = await receiving.loadReceivingState({ supplierId: supplier.id, number: invoice ? null : payload.number, date: payload.date });
+  const twins = ctx.source && !invoice ? await documents.findDocumentTwins({ sha: ctx.source.sha256, supplierId: supplier.id, documentType: 'delivery_note', number: payload.number, date: payload.date }) : [];
   const sameFile = twins.find((t) => t.relation === 'same_file') ?? null;
-  const name = `DDT${payload.number ? ` n. ${payload.number}` : ''}`;
+  const name = `${invoice ? 'Fattura' : 'DDT'}${payload.number ? ` n. ${payload.number}` : ''}`;
 
   // ── Il ricevimento di QUESTO documento, se c'è già (stesso fornitore, numero e data; senza numero, lo stesso file) ──
   let receipt: ReceiptDetail | null = state.receipt;
@@ -218,7 +227,7 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     });
   }
 
-  const keys = documentKeys(payload.lines);
+  const keys = invoice ? invoice.lines.map(l => 'invoice·' + l.id) : documentKeys(payload.lines);
   const taken = new Set(state.takenNames);
   const linkOf = (i: number) => decided[i] as Exclude<Decided, { kind: 'undecided' }>;
   const names = payload.lines.map((l, i) => {
@@ -235,25 +244,33 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     const chosen: string[] = [];
     const known: string[] = [];
     const out: string[] = [];
-    payload.lines.forEach((l, i) => {
+    for (const [i, l] of payload.lines.entries()) {
       const d = linkOf(i);
-      const base = { key: keys[i], description: l.description, code: l.code, lineId: null, orderLineId: null, seenPosted: 0, quantity: null, expected: null, docQuantity: null, docUnit: null, basis: 'as_document' as const, openReason: null };
+      const base = { key: keys[i], description: l.description, code: l.code, lineId: null, orderLineId: null, seenPosted: 0, quantity: null, expected: null, docQuantity: null, docUnit: null, basis: 'as_document' as const, openReason: null,
+        ...(invoice ? { invoiceLineId: invoice.lines[i].id, position: i + 1 } : {}) };
+      if (invoice && !itemKey(l)) return blocked(`Controlla il codice e il nome della riga ${i + 1} sulla fattura.`);
       if (d.kind === 'existing') {
-        if (d.via !== 'chosen') { known.push(`${head(i, l)} → ${d.product.name} (${VIA[d.via]})`); return; }
+        if (invoice && l.unit && convertQty(1, l.unit, d.product.unit) === null) {
+          return blocked(`La riga ${i + 1} è in ${l.unit}. «${d.product.name}» è in ${d.product.unit}. Scegli un altro ingrediente o crea un prodotto nella stessa unità della fattura.`);
+        }
+        if (invoice ? invoice.lines[i].ingredientProductId === d.product.id : d.via !== 'chosen') {
+          known.push(`${head(i, l)} → ${d.product.name} (${VIA[d.via]})`); continue;
+        }
         chosen.push(`${head(i, l)} → ${d.product.name}`);
-        lines.push({ ...base, link: 'existing', productId: d.product.id, newName: null, newUnit: null, linkKey: itemKey(l), unit: d.product.unit });
-        return;
+        lines.push({ ...base, link: 'existing', productId: d.product.id, newName: null, newUnit: null, linkKey: itemKey(l), unit: invoice ? l.unit! : d.product.unit });
+        continue;
       }
       const stockUnit = l.unit ?? l.received?.unit ?? null;
-      if (!stockUnit) { out.push(`${head(i, l)} — unità «${l.unitSaid ?? 'non letta'}»: non è un'unità di magazzino e non la scelgo io`); return; }
+      if (!stockUnit) { out.push(`${head(i, l)} — unità «${l.unitSaid ?? 'non letta'}»: non è un'unità di magazzino e non la scelgo io`); continue; }
       fresh.push(`${head(i, l)} → «${names[i]}» in ${stockUnit}`);
       lines.push({ ...base, link: 'new', productId: null, newName: names[i], newUnit: stockUnit, linkKey: itemKey(l), unit: stockUnit });
-    });
+    }
     if (lines.length === 0) {
       return {
         kind: 'done',
         message: [
-          out.length === 0 ? `I prodotti di questo ${name} sono già a catalogo: non c'è nulla da aggiungere.` : `Di questo ${name} non posso aggiungere prodotti da qui.`,
+          invoice ? 'Tutte le righe della fattura sono già collegate agli ingredienti.' :
+            out.length === 0 ? `I prodotti di questo ${name} sono già a catalogo: non c'è nulla da aggiungere.` : `Di questo ${name} non posso aggiungere prodotti da qui.`,
           ...known.slice(0, 12).map((k) => `• ${k}`),
           ...out.slice(0, 8).map((o) => `• ${o}`),
           ...(out.length > 0 ? ['Per queste righe crea il prodotto dal sito (Ingredienti), scegliendo tu l\'unità.'] : []),
@@ -262,26 +279,28 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
     }
     return {
       kind: 'ready',
-      title: `Aggiungere prodotti al catalogo · ${name} · ${supplier.name}`,
-      confirmLabel: 'Aggiungi prodotti',
+      title: `${invoice ? 'Collegare ingredienti' : 'Aggiungere prodotti al catalogo'} · ${name} · ${supplier.name}`,
+      confirmLabel: invoice ? 'Salva collegamenti' : 'Aggiungi prodotti',
       lines: [
         ...(fresh.length > 0 ? [`Prodotti nuovi (${fresh.length}), fornitore ${supplier.name}:`, ...fresh] : []),
         ...(chosen.length > 0 ? [`Righe che collego a ingredienti che hai già (${chosen.length}):`, ...chosen] : []),
         ...(known.length > 0 ? [`Già a catalogo (${known.length}): non cambiano.`, ...known.slice(0, 6), ...(known.length > 6 ? [`…e altre ${known.length - 6}`] : [])] : []),
         ...(out.length > 0 ? [`Restano fuori (${out.length}):`, ...out] : []),
-        `${fresh.length > 0 ? `Creo ${fresh.length === 1 ? 'un prodotto' : `${fresh.length} prodotti`}` : 'Non creo prodotti'}${chosen.length > 0 ? ` e collego ${chosen.length === 1 ? 'una riga' : `${chosen.length} righe`}` : ''}. I prodotti nascono senza prezzo: i prezzi del DDT non sono prezzi verificati.`,
+        `${fresh.length > 0 ? `Creo ${fresh.length === 1 ? 'un prodotto' : `${fresh.length} prodotti`}` : 'Non creo prodotti'}${chosen.length > 0 ? ` e collego ${chosen.length === 1 ? 'una riga' : `${chosen.length} righe`}` : ''}. ${invoice ? 'I prodotti nuovi nascono senza prezzo. L’IVA e i prezzi a catalogo restano invariati.' : 'I prodotti nascono senza prezzo: i prezzi del DDT non sono prezzi verificati.'}`,
+        ...(invoice ? ['Per cambiare un abbinamento scrivi «la riga 2 è Farina 00» o «la riga 2 è un prodotto nuovo».'] : []),
         'Nessun carico a magazzino, nessun ricevimento.',
       ],
       resolved: {
         mode, supplierId: supplier.id, supplierName: supplier.name, number: payload.number, date: payload.date, orderId: null,
-        command: { mode: 'catalog', supplierId: supplier.id, number: payload.number, date: payload.date, orderId: null, receiptId: null, incomplete: false, lines },
-        archive: [], coverage: sourceCoverage(ctx.source.text, ctx.source.issues), rows: payload.lines.length,
+        command: { mode: 'catalog', ...(invoice ? { invoiceId: invoice.id } : {}), supplierId: supplier.id, number: payload.number, date: payload.date, orderId: null, receiptId: null, incomplete: false, lines },
+        archive: [], coverage: !invoice && ctx.source ? sourceCoverage(ctx.source.text, ctx.source.issues) : invoice?.readingCoverage ?? 'partial', rows: payload.lines.length,
       },
       state: { products: state.products.length, links: state.links.length },
     };
   }
 
   // ── Quantità: si chiede solo ciò che la lettura non dà con sufficiente evidenza ──
+  if (!ctx.source) return blocked('Mi serve la foto o il PDF del documento.');
   let reusedQuantities = 0;
   let lines = payload.lines;
   if (lines.some(needsQuantity) && sameFile && sameFile.linesCount === lines.length) {
@@ -303,16 +322,15 @@ async function build(mode: 'receive' | 'catalog', payload: ReceivingPayload, ctx
   let otherOrders = 0;
   if (receipt) {
     order = receipt.purchaseOrderId ? await ordering.getOrder(receipt.purchaseOrderId) : null;
-  } else {
-    const receivable = (await receipts.listReceivableOrders()).filter((o) => o.supplierId === supplier.id).slice(0, 12);
-    const detailed = (await Promise.all(receivable.map((o) => ordering.getOrder(o.id)))).filter((o) => !o.marketplaceOrderId);
-    const sharing = detailed.filter((o) => o.lineItems.some((li) => linked.has(li.ingredientProductId)) && (!payload.orderId || o.id === payload.orderId));
-    otherOrders = detailed.length - sharing.length;
-    if (sharing.length > 1) {
-      return chooseOrder(sharing.map((o) => ({ id: o.id, supplierId: o.supplierId, supplierName: o.supplierName, orderDate: o.orderDate })),
-        `Con ${supplier.name} ci sono più ordini che aspettano questi prodotti. A quale ordine appartiene questo ${name}?`, ctx.today, (o) => ({ ...payload, orderId: o.id }));
+    if (order) {
+      const review = await checkSharedOrder(order.marketplaceOrderId, order.id, { actionId: RECEIVE_ACTION, payload });
+      if (review) return review;
     }
-    order = sharing[0] ?? null;
+  } else {
+    const found = await orderForDdt(RECEIVE_ACTION, payload, supplier.id, linked, decided.some(d => d.kind !== 'existing'), ctx.today);
+    if (found.decision) return found.decision;
+    order = found.order;
+    otherOrders = found.others;
   }
   // La sessione aperta dell'ordine (061): la merce di questo DDT entra lì.
   if (!receipt && order) {
@@ -735,10 +753,191 @@ async function attach(resolved: Resolved, receipt: ReceiptDetail, ctx: ActionCon
   }
 }
 
+// Una fattura non è un DDT. Si parte dall'id della fattura già salvata, mai da una
+// nuova lettura della foto. La bozza conserva gli id delle righe, così una risposta
+// «riga 2» non può finire su un'altra riga se il documento cambia prima del tap.
+async function preview(mode: 'receive' | 'catalog', input: Entry, ctx: ActionContext): Promise<PreviewResult<Resolved>> {
+  if ('lines' in input && !input.invoiceId) return build(mode, input, ctx);
+  const doc = await documents.getDocument(input.invoiceId!);
+  const saved = doc.readingDetail?.lines;
+  if (doc.documentType !== 'invoice' || doc.fromEInvoice || !doc.supplierId || !saved || !doc.storagePath ||
+      !saved.length || doc.lines.length !== saved.length) {
+    return blocked('Per continuare serve una fattura fotografata con fornitore e righe salvate. Controllala in Documenti.');
+  }
+  if (mode === 'receive' && doc.readingDetail?.deliveryNoteNumber) {
+    return blocked(`La fattura richiama il DDT ${doc.readingDetail.deliveryNoteNumber}. Riprendi la consegna in Ricevimenti per evitare un doppio carico.`);
+  }
+  const old = 'lines' in input ? input : null;
+  if (old && (old.lines.length !== saved.length || old.supplierId !== doc.supplierId || old.orderId !== doc.purchaseOrderId ||
+      old.number !== doc.documentNumber || old.date !== doc.documentDate)) {
+    return blocked('La fattura è cambiata. Riaprila per controllare i dati aggiornati.');
+  }
+  const lines: PayloadLine[] = [];
+  for (const [i, l] of doc.lines.entries()) {
+    const read = saved[i];
+    const draft = old?.lines[i];
+    if (!l.quantity || !l.unit || l.description !== read.description || l.quantity !== round4(read.quantity) || l.unit !== read.unit ||
+        l.source !== 'document_read' || (draft && (draft.invoiceLineId !== l.id || draft.code !== (read.code ?? null) ||
+        draft.description !== l.description || draft.quantity !== l.quantity || draft.unit !== l.unit))) {
+      return blocked(`La riga ${i + 1} non coincide con la lettura salvata. Verifica la fattura in Documenti.`);
+    }
+    const chosen = draft?.link;
+    if (l.ingredientProductId && chosen && (chosen.kind !== 'existing' || chosen.productId !== l.ingredientProductId)) {
+      return blocked(`La riga ${i + 1} ha già un collegamento. Controllalo in Documenti prima di cambiare l’ingrediente.`);
+    }
+    lines.push({
+      invoiceLineId: l.id, code: read.code ?? null, description: l.description, unit: l.unit, quantity: l.quantity,
+      read: { quantity: read.conversion?.count ?? read.printed?.quantity ?? l.quantity, unit: l.unit },
+      unitSaid: read.unitSaid ?? null, received: draft?.received,
+      link: l.ingredientProductId ? { kind: 'existing', productId: l.ingredientProductId } : chosen,
+    });
+  }
+  const payload: ReceivingPayload = {
+    invoiceId: doc.id, supplierId: doc.supplierId, supplierSaid: doc.supplierName, number: doc.documentNumber,
+    date: doc.documentDate, orderId: doc.purchaseOrderId, lines, links: old?.links, arrivalChoice: old?.arrivalChoice,
+  };
+  const existing = (await documents.getDocumentLinks(doc.id)).receipts.find(r => r.status !== 'cancelled');
+  if (existing) {
+    const url = siteLink('/receipts/' + existing.id);
+    return { kind: 'done', message: `Questa fattura ha già un ricevimento. Per evitare un doppio carico, riprendi quello esistente${url ? ' ' + url : ' in Magazzino → Ricevimenti'}.` };
+  }
+  const missing = doc.lines.filter(l => !l.ingredientProductId).length;
+  if (mode === 'catalog' && !missing) return { kind: 'done', message: 'Tutte le righe della fattura sono già collegate agli ingredienti.' };
+  if (!old || (mode === 'receive' && missing)) {
+    const catalog = mode === 'catalog' || missing > 0;
+    return {
+      kind: 'continue',
+      preface: catalog
+        ? `${missing === 1 ? 'Una riga della fattura è da collegare' : missing + ' righe della fattura sono da collegare'}. Prima controlla gli ingredienti. Il carico richiede una conferma separata.`
+        : 'Controlla le quantità effettivamente arrivate e le scadenze prima di confermare.',
+      next: { actionId: catalog ? CATALOG_ACTION : RECEIVE_ACTION, payload },
+    };
+  }
+  if (mode === 'catalog') {
+    // Un ingrediente scelto e poi disattivato non si sostituisce automaticamente con uno nuovo.
+    if (lines.some(l => l.link?.kind === 'existing' && !ctx.catalog.ingredients.some(p => p.id === (l.link as { productId: string }).productId))) {
+      return blocked('Un ingrediente non è più attivo. Controlla la fattura prima di proseguire.');
+    }
+    return build(mode, payload, ctx, doc);
+  }
+  return invoiceArrival(doc, payload, ctx);
+}
+
+/** Tutte le righe hanno già un ingrediente verificato. Il comando usa la quantità
+ * operativa e conserva anche la confezione originale. Nessuna riscrittura dei prezzi. */
+async function invoiceArrival(doc: CommercialDocument, payload: ReceivingPayload, ctx: ActionContext): Promise<PreviewResult<Resolved>> {
+  const supplier = ctx.catalog.suppliers.find(s => s.id === doc.supplierId);
+  if (!supplier || !doc.documentNumber?.trim() || doc.readingCoverage !== 'complete') {
+    return blocked('Per ricevere da una fattura occorrono il numero, il fornitore già presente e la lettura completa delle righe. Verifica il documento nell’app.');
+  }
+  const state = await receiving.loadReceivingState({ supplierId: supplier.id, number: doc.documentNumber, date: doc.documentDate });
+  if (state.receipt) {
+    return blocked('Esiste già un ricevimento per questo fornitore, numero e data. Controlla il DDT in Ricevimenti prima di registrare altra merce.');
+  }
+  const linked = new Set(doc.lines.flatMap(l => l.ingredientProductId ? [l.ingredientProductId] : []));
+  const associated = doc.purchaseOrderId ? await ordering.getOrder(doc.purchaseOrderId) : null;
+  // Alcune vecchie fatture erano state associate all'unico ordine del fornitore
+  // anche con zero corrispondenze. Non usare quell'ordine per registrare la merce.
+  let order = associated?.lineItems.some(l => linked.has(l.ingredientProductId)) ? associated : null;
+  // Un confronto già salvato è vincolante. Se invece manca, anche un ordine
+  // condiviso preparato dopo aver fotografato la fattura può ricevere la merce.
+  if (!associated) {
+    const route = await routeArrival({
+      actionId: RECEIVE_ACTION, payload, supplierId: supplier.id, productIds: linked,
+      today: ctx.today, hasStandard: false, separate: true,
+    });
+    if (route.decision) return route.decision;
+    if (route.orderId) {
+      order = await ordering.getOrder(route.orderId);
+      if (!order.marketplaceOrderId || !order.lineItems.some(l => linked.has(l.ingredientProductId))) {
+        return blocked('L’ordine condiviso non contiene questi ingredienti. Controlla la fattura prima di registrare la merce.');
+      }
+    }
+  }
+  if (order) {
+    const existing = (await receipts.listReceipts({ status: ['draft', 'expected', 'partial'] })).find(r => r.purchaseOrderId === order.id);
+    if (order.supplierId !== supplier.id || !['sent', 'confirmed', 'partial'].includes(order.status) ||
+        order.lineItems.some(l => linked.has(l.ingredientProductId) && l.quantityReceived > 0) || existing ||
+        (order.marketplaceOrderId && order.status === 'partial')) {
+      const url = existing ? siteLink('/receipts/' + existing.id) : order.marketplaceOrderId ? sharedLink(order.marketplaceOrderId) : null;
+      return blocked('Per l’ordine collegato verifica l’eventuale DDT e le quantità già ricevute in Magazzino → Ricevimenti. Nessun nuovo carico.' + (url ? '\n' + url : ''));
+    }
+    const review = await checkSharedOrder(order.marketplaceOrderId, order.id, { actionId: RECEIVE_ACTION, payload });
+    if (review) return review;
+  }
+  const command: receiving.DeliveryNoteCommand = {
+    invoiceId: doc.id, mode: 'receive', supplierId: supplier.id, number: doc.documentNumber,
+    date: doc.documentDate, orderId: order?.id ?? null, receiptId: null, incomplete: false, lines: [],
+  };
+  const summary: string[] = [];
+  for (const [index, l] of payload.lines.entries()) {
+    const line = doc.lines[index];
+    const source = doc.readingDetail!.lines[index];
+    const product = state.products.find(p => p.id === line.ingredientProductId);
+    const received = l.received;
+    const u = line.unit!;
+    const quantity = received ? convertQty(received.quantity, received.unit ?? u, u) : line.quantity;
+    const inStock = product && quantity && convertQty(quantity, u, product.unit);
+    if (!product || !quantity || !inStock || quantity > 1_000_000) {
+      return blocked(`Controlla l’ingrediente, l’unità e la quantità della riga ${index + 1}. Per una consegna incompleta usa Magazzino → Ricevimenti. Nessuna riga caricata.`);
+    }
+    const matches = order?.lineItems.filter(o => o.ingredientProductId === product.id) ?? [];
+    const selected = matches[0];
+    const onOrder = selected && convertQty(quantity, u, selected.unitSnapshot);
+    if (selected && (matches.length > 1 || !onOrder || onOrder > selected.quantity - selected.quantityReceived + 0.0001 ||
+        command.lines.some(other => other.orderLineId === selected.id))) {
+      return blocked(`La riga ${index + 1} richiede una verifica sull’ordine. Controlla le quantità in Ricevimenti prima del carico.`);
+    }
+    const pack = source.conversion?.count ?? source.printed?.quantity ?? line.quantity!;
+    const originalUnit = source.unitSaid ?? source.cells?.unit ?? u;
+    const expiryText = source.cells?.expiry?.trim();
+    const expiry = expiryText ? datesIn(expiryText) : [];
+    if ((expiryText && expiry.length !== 1) || source.uncertain) {
+      return blocked(`La riga ${index + 1} ha dati incerti. Verifica la foto e le scadenze nella scheda prima di registrare la merce.`);
+    }
+    const changed = quantity !== line.quantity;
+    command.lines.push({
+      key: 'invoice·' + line.id, invoiceLineId: line.id, position: index + 1,
+      description: line.description, code: l.code, productId: product.id, link: 'existing',
+      linkKey: null, newName: null, newUnit: null, lineId: null, orderLineId: selected?.id ?? null, seenPosted: 0,
+      quantity, unit: u, expected: line.quantity, docQuantity: pack, docUnit: originalUnit,
+      basis: received ? 'stated' : 'as_document', openReason: null,
+      ...(expiry[0] ? { expiry: expiry[0], expiryBasis: 'read' as const } : {}),
+    });
+    summary.push([
+      `${index + 1}. ${line.description} → ${product.name} · ${formatQuantityFull(inStock)} ${product.unit}`,
+      source.unitSaid || changed || u !== product.unit ? `in fattura ${formatQuantityFull(pack)} ${originalUnit}` : null,
+      expiry[0] ? 'scadenza ' + expiry[0].split('-').reverse().join('/') : null,
+      order && !selected ? 'fuori ordine' : null,
+      selected && onOrder ? `residuo dopo il carico ${formatQuantityFull(Math.max(0, round4(selected.quantity - selected.quantityReceived - onOrder)))} ${selected.unitSnapshot}` : null,
+    ].filter(Boolean).join(' · '));
+  }
+  const repeat = await receiving.previewRepeat({ ...command, orderId: null });
+  if (repeat) return blocked(`${repeat.message.split(' Verifica le quantità')[0]}\nControlla in Ricevimenti se la merce è già entrata con un DDT. Nessun carico dalla fattura.`);
+  return {
+    kind: 'ready',
+    title: `Ricevi merce · Fattura ${doc.documentNumber ?? ''} · ${supplier.name}`,
+    confirmLabel: 'Registra arrivo',
+    lines: [
+      `${command.lines.length === 1 ? '1 riga' : command.lines.length + ' righe'} · ${doc.documentDate.split('-').reverse().join('/')} · ${order ? 'ordine ' + ofDate(order.orderDate, ctx.today) : 'senza ordine'}`,
+      ...(associated && !order ? ['Nessun prodotto coincide con l’ordine associato. Le sue quantità resteranno invariate.'] : []),
+      ...summary,
+      'Per correggere una quantità scrivi «riga 1, arrivati 8 kg».',
+      'Conferma solo la merce che hai ricevuto e non hai già caricato con un DDT. Il carico aggiorna le scorte. IVA e prezzi rimangono invariati.',
+    ],
+    resolved: {
+      mode: 'receive', supplierId: supplier.id, supplierName: supplier.name, number: doc.documentNumber,
+      date: doc.documentDate, orderId: order?.id ?? null, command, archive: [], coverage: 'complete', rows: command.lines.length,
+    },
+    state: { invoice: doc.id, associated: doc.purchaseOrderId, order: order?.status, summary },
+  };
+}
+
 const BASIS: Record<string, string> = { as_document: 'come da DDT', stated: 'quantità detta da te' };
 
 function receiptLines(resolved: Resolved, outcome: DeliveryNoteOutcome, receipt: ReceiptDetail | null, attachment: string | null): string[] {
-  const name = `DDT${resolved.number ? ` n. ${resolved.number}` : ''} di ${resolved.supplierName}`;
+  const invoice = Boolean(resolved.command.invoiceId);
+  const name = `${invoice ? 'Fattura' : 'DDT'}${resolved.number ? ` n. ${resolved.number}` : ''} di ${resolved.supplierName}`;
   const created = outcome.created.length > 0 ? [`Prodotti creati (${outcome.created.length}): ${outcome.created.map((p) => `${p.name} (${p.unit})`).join(', ')}.`] : [];
   const reused = outcome.reused.length > 0 ? [`Già a catalogo nel frattempo, non ricreati (${outcome.reused.length}): ${outcome.reused.map((p) => p.name).join(', ')}.`] : [];
   if (outcome.mode === 'catalog') {
@@ -746,7 +945,8 @@ function receiptLines(resolved: Resolved, outcome: DeliveryNoteOutcome, receipt:
       `${name}: catalogo aggiornato.`,
       ...(created.length > 0 ? created : ['Nessun prodotto creato.']), ...reused,
       `Righe collegate: ${outcome.linked}.`,
-      'Nessun carico a magazzino, nessun ricevimento. I prodotti sono senza prezzo.',
+      invoice ? 'Nessun carico a magazzino. I prodotti nuovi sono senza prezzo. I prezzi esistenti restano invariati.' :
+        'Nessun carico a magazzino, nessun ricevimento. I prodotti sono senza prezzo.',
     ];
   }
   const status = outcome.status === 'completed' ? 'completo' : outcome.status === 'partial' ? 'parziale: resta aperto per ciò che manca' : outcome.status === 'discrepancy' ? 'con differenze da controllare' : 'aperto';
@@ -754,8 +954,8 @@ function receiptLines(resolved: Resolved, outcome: DeliveryNoteOutcome, receipt:
   return [
     `${name}: merce registrata a magazzino${outcome.posted.length === 0 ? ' — nessuna quantità nuova' : ''}.`,
     ...created, ...reused,
-    `Righe collegate: ${outcome.linked}.`,
-    ...(outcome.posted.length > 0 ? [`Quantità ricevute (${outcome.posted.length}):`, ...outcome.posted.map((p) => `• ${p.name}: ${qty(p.quantity, p.unit)}${p.basis ? ` (${BASIS[p.basis]})` : ''}`)] : []),
+    `Righe collegate: ${invoice ? outcome.posted.length : outcome.linked}.`,
+    ...(outcome.posted.length > 0 ? [`Quantità ricevute (${outcome.posted.length}):`, ...outcome.posted.map((p) => `• ${p.name}: ${qty(p.quantity, p.unit)}${p.basis ? ` (${invoice && p.basis === 'as_document' ? 'come da fattura' : BASIS[p.basis]})` : ''}`)] : []),
     ...(outcome.open.length > 0 ? [`Righe ancora aperte (${outcome.open.length}):`, ...outcome.open.map((o) => `• ${o.description} — ${o.reason}`)] : ['Righe ancora aperte: nessuna.']),
     `Ricevimento: ${status}${receipt ? ` · ${receipt.lines.length} righe` : ''}.${link ? ` ${link}` : ' Lo trovi sul sito in Magazzino › Ricevimenti.'}`,
     ...(attachment ? [attachment] : []),
@@ -765,24 +965,28 @@ function receiptLines(resolved: Resolved, outcome: DeliveryNoteOutcome, receipt:
 async function apply(resolved: Resolved, ctx: ActionContext) {
   // Una transazione: prodotti, collegamenti, righe, carico. L'esito torna già verificato sul ricevimento riletto.
   const { outcome, receipt } = await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
-  const attachment = receipt ? await attach(resolved, receipt, ctx) : null;
-  return { lines: receiptLines(resolved, outcome, receipt, attachment) };
+  const invoice = resolved.command.invoiceId;
+  const attachment = receipt && !invoice ? await attach(resolved, receipt, ctx) : null;
+  return {
+    lines: receiptLines(resolved, outcome, receipt, attachment),
+    ...(invoice && outcome.mode === 'catalog' ? { next: { actionId: 'documents.invoice_steps', payload: { documentId: invoice } } } : {}),
+  };
 }
 
-export const receiveDocument: WriteAction<ReceivingPayload, Resolved> = {
+export const receiveDocument: WriteAction<Entry, Resolved> = {
   id: RECEIVE_ACTION, kind: 'write', domain: 'ricevimenti', roles: WRITERS, idempotent: true,
-  effects: 'Da un DDT letto: crea a catalogo i prodotti che mancano (fornitore già in anagrafica, senza prezzo), salva i collegamenti articolo del fornitore → ingrediente, scrive le righe del ricevimento con ciò che riporta il documento e carica a magazzino le quantità dichiarate arrivate. Una transazione, una conferma. Le righe irrisolte restano aperte con il motivo; un DDT già ricevuto riporta l\'esito o il solo residuo. Poi collega la foto al ricevimento (passo separato). Nessun fornitore nuovo, nessun prezzo aggiornato.',
-  service: 'goodsReceipts.receiveDeliveryNote (RPC receive_delivery_note → complete_purchase_receipt) + documents.acquireDocument + attachDocumentToReceipt',
-  schema,
-  preview: (payload, ctx) => build('receive', payload, ctx),
+  effects: 'Carica la merce dichiarata arrivata. Sul DDT può creare e collegare prodotti senza prezzo, lasciare righe aperte e riprendere il residuo. Sulla fattura salvata richiede ingredienti già collegati e controlla i carichi precedenti. Nessun fornitore nuovo, nessun prezzo aggiornato.',
+  service: 'goodsReceipts.receiveDeliveryNote (RPC receive_invoice_items / receive_delivery_note → complete_purchase_receipt) + documents.acquireDocument + attachDocumentToReceipt',
+  schema: entrySchema,
+  preview: (payload, ctx) => preview('receive', payload, ctx),
   apply,
 };
 
-export const addFromDocument: WriteAction<ReceivingPayload, Resolved> = {
+export const addFromDocument: WriteAction<Entry, Resolved> = {
   id: CATALOG_ACTION, kind: 'write', domain: 'magazzino', roles: WRITERS, idempotent: true,
-  effects: 'Da un DDT letto: crea a catalogo i prodotti che mancano (fornitore già in anagrafica, senza prezzo) e salva i collegamenti scelti. Nessun ricevimento, nessun movimento di magazzino, nessun fornitore nuovo.',
-  service: 'goodsReceipts.receiveDeliveryNote (RPC receive_delivery_note, modalità catalog)',
-  schema,
-  preview: (payload, ctx) => build('catalog', payload, ctx),
+  effects: 'Da un DDT letto o da una fattura fotografata e salvata crea a catalogo i prodotti che mancano, con il fornitore già in anagrafica e senza prezzo, e salva i collegamenti scelti. Nessun ricevimento, nessun movimento di magazzino, nessun fornitore nuovo.',
+  service: 'goodsReceipts.receiveDeliveryNote (RPC receive_invoice_items / receive_delivery_note, modalità catalog)',
+  schema: entrySchema,
+  preview: (payload, ctx) => preview('catalog', payload, ctx),
   apply,
 };

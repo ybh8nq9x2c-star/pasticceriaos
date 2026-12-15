@@ -27,6 +27,7 @@ export function documentCause(d: DocumentCauseInput): string | null {
   if (types.length > 0) {
     return types.sort((a, b) => b[1] - a[1]).map(([type, n]) => `${CAUSE[type]}${n > 1 ? ` su ${n} righe` : ''}`).join('; ');
   }
+  if (d.verificationLimit === 'unmatched_lines') return 'righe ancora da abbinare all’ordine';
   if (d.verificationLimit === 'order_copy') return 'righe copiate dall\'ordine, non ancora controllate sul documento';
   if (d.verificationLimit === 'partial_reading') return 'lettura parziale del documento';
   if (d.verificationLimit === 'received_differs') return 'i DDT non coincidono con il ricevuto a magazzino (merce non ancora registrata, o un DDT che manca)';

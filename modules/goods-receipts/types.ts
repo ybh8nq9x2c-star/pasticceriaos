@@ -6,6 +6,7 @@
 import { FACT_LABELS } from '@/lib/fact-state';
 
 import type {
+  DocumentType,
   ReceiptMode,
   ReceiptStatus,
   ReceiptLineStatus,
@@ -29,6 +30,7 @@ export interface ReceiptListItem {
   status: ReceiptStatus;
   supplierName: string | null;
   ddtNumber: string | null;
+  invoiceNumber?: string | null;
   ddtDate: string | null;
   purchaseOrderId: string | null;
   linesCount: number;
@@ -117,6 +119,7 @@ export interface ReceiptDetail {
 
 export interface ReceiptSourceDocument {
   id: string;
+  documentType?: DocumentType;
   documentNumber: string | null;
   /** Path nel bucket; null = il ricevimento esiste ma il file NON è archiviato. */
   storagePath: string | null;

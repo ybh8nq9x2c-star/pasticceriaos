@@ -12,6 +12,7 @@
 // =============================================================================
 
 import type { UnitOfMeasure } from './database.types';
+import { FACT_LABELS } from './fact-state';
 import { formatQuantityFull } from './units';
 
 export type PassageKind = 'receipt' | 'booking_to_plan' | 'booking_delivery' | 'plan_outcome' | 'sale' | 'booking_created';
@@ -80,6 +81,7 @@ export function confirmedLine(verb: string, actor: string | null, atIso: string 
 
 export interface ReceiptPassageLine {
   name: string;
+  openReason?: string | null;
   qtyExpected: number | null;
   qtyReceived: number;
   qtyPosted: number;
@@ -112,12 +114,14 @@ export interface ReceiptPassageInput {
 export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageReceiptModel | null {
   const posted = input.lines.filter((l) => l.qtyPosted > 0);
   if (posted.length === 0) return null;
-  const draftPending = input.lines.filter((l) => l.qtyReceived > l.qtyPosted);
+  const needsReview = (l: ReceiptPassageLine) => !!l.openReason && input.status !== 'cancelled' && input.status !== 'completed';
+  const openLines = input.lines.filter(needsReview);
+  const draftPending = input.lines.filter((l) => l.qtyReceived > l.qtyPosted && !needsReview(l));
 
   // residuo: per riga d'ordine se collegato, altrimenti atteso − registrato
   const openFromOrder = input.orderResiduals.filter((r) => r.stillToReceive === null || r.stillToReceive > 0);
   const openFree = input.lines.filter(
-    (l) => !l.orderLineItemId && l.qtyExpected !== null && l.qtyPosted < l.qtyExpected,
+    (l) => !l.orderLineItemId && l.qtyExpected !== null && l.qtyPosted < l.qtyExpected && !needsReview(l),
   );
   const openCount = openFromOrder.length + openFree.length;
   const unknown = openFromOrder.filter((r) => r.stillToReceive === null).length;
@@ -128,6 +132,11 @@ export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageRe
     .join(' · ') + (posted.length > 3 ? ` · +${posted.length - 3}` : '');
 
   const residualParts: string[] = [];
+  if (openLines.length > 0) {
+    const label = FACT_LABELS.to_verify.toLocaleLowerCase('it');
+    const names = openLines.slice(0, 2).map(l => l.name).join(', ');
+    residualParts.push(`${plural(openLines.length, 'riga del DDT', 'righe del DDT')} ${label} · ${names}${openLines.length > 2 ? '…' : ''}`);
+  }
   if (openCount > 0) {
     const sample = [
       ...openFromOrder.slice(0, 2).map((r) => (r.stillToReceive === null ? `${r.name} (unità da verificare)` : `${r.name} ${formatQuantityFull(r.stillToReceive)} ${r.unit}`)),
@@ -155,8 +164,9 @@ export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageRe
     });
   }
 
-  const next: PassageAction | null =
-    draftPending.length > 0
+  const next: PassageAction | null = openLines.length > 0
+    ? { label: 'Controlla le righe aperte', href: '#receipt-lines' }
+    : draftPending.length > 0
       ? { label: 'Conferma le righe in bozza', href: `${input.receiptHref}#conferma` }
       : openCount > 0
         ? { label: 'Riprendi quando arriva il resto', href: input.receiptHref }
@@ -170,8 +180,8 @@ export function receiptPassage(input: ReceiptPassageInput, now: Date): PassageRe
 
   return {
     kind: 'receipt',
-    tone: openCount > 0 || draftPending.length > 0 ? 'warning' : 'success',
-    title: openCount > 0 ? 'Ricevimento registrato · carico parziale' : 'Ricevimento registrato',
+    tone: residualParts.length > 0 ? 'warning' : 'success',
+    title: openCount > 0 || openLines.length > 0 ? 'Ricevimento registrato · carico parziale' : 'Ricevimento registrato',
     confirmedBy: confirmedLine('Confermato', input.actor, input.postedAt ?? input.completedAt, now),
     facts,
     residual: residualParts.length > 0 ? residualParts.join(' · ') : null,

@@ -12,6 +12,8 @@ import { listDocumentsPage } from '@/modules/documents/service';
 import { DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { documentCause } from '@/modules/documents/cause';
 import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
+import { DocumentsOnReturn } from '@/components/documents/DocumentsOnReturn';
+import { DocumentAmount } from '@/components/documents/DocumentAmounts';
 import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
 import { filtersQuery } from '@/lib/warehouse-views';
 import { formatCurrency } from '@/lib/utils';
@@ -23,6 +25,10 @@ export const metadata: Metadata = { title: 'Documenti · Magazzino' };
 
 function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'short', year: 'numeric' });
+}
+
+function supplierLabel(doc: { supplierName: string | null; supplierNameRead: string | null }) {
+  return doc.supplierName ?? (doc.supplierNameRead ? `${doc.supplierNameRead} · da collegare` : '—');
 }
 
 const STATUSES: readonly DocumentStatus[] = ['received', 'anomaly', 'matched', 'archived'];
@@ -63,6 +69,7 @@ export default async function DocumentsPage(
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto space-y-6">
+      <DocumentsOnReturn />
       <PageHeader
         title="Documenti"
         subtitle="DDT, fatture e conferme ordine: ordinato, ricevuto e documentato a confronto"
@@ -117,7 +124,7 @@ export default async function DocumentsPage(
 
       {supplierSearchTooBroad && (
         <p role="status" className="text-sm text-ink-muted" data-testid="documents-search-broad">
-          Troppi fornitori corrispondono a «{q}»: la ricerca cerca solo numero e tipo. Aggiungi lettere al nome del fornitore.
+          La ricerca «{q}» è troppo ampia per verificare tutti i fornitori. Scrivi qualche lettera in più o cerca il numero del documento.
         </p>
       )}
 
@@ -140,6 +147,15 @@ export default async function DocumentsPage(
           </Link>
         ))}
       </nav>
+
+      {filter === 'archived' && (!type || type === 'delivery_note') && (
+        <p className="text-sm text-ink-muted">
+          Hai scelto «Merce arrivata» su Telegram? Trovi i nuovi DDT tra gli attivi.{' '}
+          <Link className="font-semibold text-primary link" href={hrefWith({ stato: null, tipo: 'delivery_note' })}>
+            Cerca nei DDT attivi →
+          </Link>
+        </p>
+      )}
 
       {filtered.length === 0 ? (
         <div className="bg-surface-2 rounded-xl border border-border p-10 text-center" data-testid="documents-empty">
@@ -173,12 +189,13 @@ export default async function DocumentsPage(
                   </span>
                   <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} size="sm" align="end" className="shrink-0" />
                 </div>
-                <p className="text-xs text-ink-muted">{d.supplierName ?? '—'}{d.purchaseOrderId ? ' · collegato a un ordine' : ''}</p>
+                <p className="text-xs text-ink-muted">{supplierLabel(d)}{d.purchaseOrderId ? ' · collegato a un ordine' : ''}</p>
                 {cause && <p className="mt-1.5 text-xs text-warning-strong" data-testid="document-cause">Perché: {cause}</p>}
-                <div className="mt-2 flex justify-between items-center text-xs">
+                <div className="mt-2 flex flex-wrap justify-between items-center gap-2 text-xs">
                   <span className="font-mono text-ink-muted">{fmtDate(d.documentDate)}</span>
                   <span className="font-mono font-semibold text-ink">
-                    {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : `${d.linesCount} righe`}
+                    {d.readingAmount ? <DocumentAmount amount={d.readingAmount} />
+                      : d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : `${d.linesCount} righe`}
                   </span>
                 </div>
               </Link>
@@ -208,14 +225,15 @@ export default async function DocumentsPage(
                       <p className="font-medium text-ink">{DOCUMENT_TYPE_LABELS[d.documentType]}</p>
                       <p className="text-xs text-ink-muted font-mono">{d.documentNumber ?? `${d.linesCount} righe`}</p>
                     </td>
-                    <td className="px-6 py-3.5 text-ink">{d.supplierName ?? '—'}</td>
+                    <td className="px-6 py-3.5 text-ink">{supplierLabel(d)}</td>
                     <td className="px-6 py-3.5 text-xs font-mono text-ink-muted whitespace-nowrap">{fmtDate(d.documentDate)}</td>
                     <td className="px-6 py-3.5 max-w-xs">
                       <DocumentFactTag status={d.documentStatus} openAnomalies={d.openAnomalies} />
                       {cause && <p className="mt-1 text-xs text-ink-muted" data-testid="document-cause">{cause}</p>}
                     </td>
                     <td className="px-6 py-3.5 text-right font-mono tnum font-medium text-ink">
-                      {d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : '—'}
+                      {d.readingAmount ? <DocumentAmount amount={d.readingAmount} />
+                        : d.totalAmount !== null ? `€${formatCurrency(d.totalAmount)}` : '—'}
                     </td>
                     <td className="px-6 py-3.5 text-right whitespace-nowrap">
                       {d.purchaseOrderId && (

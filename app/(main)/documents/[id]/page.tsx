@@ -5,7 +5,8 @@
 // =============================================================================
 
 import { summaryFromLines, vatCheckHeadline, vatIssueText, vatKeyLabel } from '@/modules/fiscal/document-vat';
-import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
+import { displayAmount, invoiceEstimate } from '@/modules/documents/amounts';
+import { DocumentAmounts, printedUnit } from '@/components/documents/DocumentAmounts';
 import { toCents, vatRateLabel } from '@/modules/fiscal/vat';
 import type { ReadingDetail, RecordedLine } from '@/modules/documents/reading-detail';
 import { formatQuantityFull } from '@/lib/units';
@@ -17,6 +18,7 @@ import { documentReturnHref } from '@/modules/activity/decision-queue';
 import { requireSession } from '@/modules/identity/service';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
 import { RECEIPT_STATUS_LABELS } from '@/modules/goods-receipts/types';
+import { practiceOfDocument } from '@/modules/goods-receipts/practice-state';
 import type { ReceiptStatus } from '@/lib/database.types';
 import { formatPriceAmount, formatUnitPrice } from '@/lib/price-format';
 import { ConfirmCopiedLines } from './ConfirmCopiedLines';
@@ -27,6 +29,8 @@ import { resolveAnomalyAction, archiveDocumentAction } from '@/modules/documents
 import { MatchPanel } from './MatchPanel';
 import { InvoicePricesPanel } from './InvoicePricesPanel';
 import { isPriceProposalEligible } from '@/modules/documents/invoice-prices';
+import { AgentEntry } from '@/components/agent/AgentEntry';
+import { matchProgress, matchedCount } from '@/modules/documents/matching';
 import { DocumentFactTag } from '@/components/documents/DocumentFactTag';
 import {
   DOCUMENT_TYPE_LABELS,
@@ -34,7 +38,8 @@ import {
   LINE_SOURCE_LABELS,
 } from '@/modules/documents/types';
 import { formatCurrency, IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
-import type { CommercialDocument } from '@/modules/documents/types';
+import { FACT_LABELS } from '@/lib/fact-state';
+import type { CommercialDocument, DocumentLine } from '@/modules/documents/types';
 
 export const metadata: Metadata = { title: 'Documento' };
 
@@ -42,13 +47,15 @@ function fmtDate(iso: string) {
   return new Date(iso + 'T00:00:00').toLocaleDateString('it-IT', { day: '2-digit', month: 'long', year: 'numeric' });
 }
 
-function invoiceEstimate(doc: CommercialDocument) {
-  const detail = doc.readingDetail;
-  if (doc.documentType !== 'invoice' || doc.fromEInvoice || doc.vatSummary.length ||
-      doc.readingCoverage === 'partial' || !detail?.estimateAllowed) return null;
-  const estimate = estimateInvoiceVat(detail.lines);
-  if (!estimate || (doc.totalAmount !== null && toCents(doc.totalAmount) !== toCents(estimate.total))) return null;
-  return estimate;
+function LineQuantity({ line }: { line: DocumentLine }) {
+  if (line.quantity !== null && line.unit !== null) {
+    return <>{formatQuantityFull(line.quantity)} <span className="text-xs text-ink-muted">{UNIT_SHORT[line.unit]}</span></>;
+  }
+  const printed = line.docQuantity ?? line.quantity;
+  return <>
+    {printed !== null && <span className="whitespace-nowrap">{formatQuantityFull(printed)} {line.docUnit ?? line.unit}</span>}
+    <span className="block font-sans text-xs text-warning-strong">{FACT_LABELS.to_verify}</span>
+  </>;
 }
 
 function ReadProduct({ line, position }: { line: RecordedLine; position: number }) {
@@ -59,12 +66,6 @@ function ReadProduct({ line, position }: { line: RecordedLine; position: number 
       {line.description}
     </p>
   );
-}
-
-function printedUnit(line: RecordedLine) {
-  if (line.unitSaid) return line.unitSaid;
-  if (!line.conversion) return line.unit;
-  return line.conversion.count === 1 ? 'confezione' : 'confezioni';
 }
 
 /** I numeri di riga appartengono alla lettura. Abbinamenti successivi possono riordinare la tabella del documento. */
@@ -164,7 +165,8 @@ export default async function DocumentDetailPage(props: {
 
   const queueHref = documentReturnHref(query, doc.id);
   const canWrite = (await requireSession()).role !== 'viewer';
-  const orders = canWrite && doc.documentStatus !== 'archived'
+  const canCompare = canWrite && (doc.documentStatus !== 'archived' || doc.documentType === 'invoice');
+  const orders = canCompare
     ? (await listOrders())
         .filter((o) => o.status !== 'draft' && o.status !== 'cancelled' && (!doc.supplierId || o.supplierId === doc.supplierId))
         .slice(0, 30)
@@ -174,6 +176,12 @@ export default async function DocumentDetailPage(props: {
   const openAnomalies = doc.anomalies.filter((a) => !a.resolved);
   // Collegamenti (best-effort): la pagina resta leggibile se non si caricano.
   const links = await getDocumentLinks(doc.id).catch(() => null);
+  // La testata del ricevimento indica solo il primo DDT. Per i successivi fanno fede
+  // le righe della pratica, mai il solo ordine in comune. Conserviamo anche gli annullati.
+  const direct = links?.receipts ?? [];
+  const shared = doc.documentType === 'delivery_note' && !direct.some(r => r.status !== 'cancelled')
+    ? await practiceOfDocument(doc.id).catch(() => null) : null;
+  const receipts = shared ? [...direct, shared] : direct;
   const cmp = doc.comparison;
   const estimate = invoiceEstimate(doc);
   const invoiceReading = doc.documentType === 'invoice' && !doc.fromEInvoice && doc.readingDetail;
@@ -221,10 +229,37 @@ export default async function DocumentDetailPage(props: {
           </div>
           <DocumentFactTag status={doc.documentStatus} openAnomalies={openAnomalies.length} align="end" className="shrink-0" />
         </div>
+        {doc.purchaseOrderId && (
+          <p data-testid="doc-order-coverage" className={matchedCount(doc.lines) < doc.lines.length ? 'text-sm font-semibold text-warning-strong' : 'text-sm text-ink-muted'}>
+            {matchProgress(doc.lines)}
+            {matchedCount(doc.lines) < doc.lines.length && !openAnomalies.length && doc.anomalies.length > 0
+              ? ' · Segnalazioni chiuse. Controlla l’ordine e i prodotti.' : ''}
+          </p>
+        )}
+        {invoiceReading && canWrite && doc.supplierId && doc.storagePath && (
+          <AgentEntry day={fmtDate(doc.documentDate)} subject={`Fattura ${doc.documentNumber ?? ''} · ${doc.supplierName ?? ''}`}
+            label="IVA, ingredienti e ricevimento" refreshToken={doc.id}
+            questions={[{ label: 'Apri le operazioni sulla fattura', say: `Apri fattura #${doc.id}` }]} />
+        )}
+        {receipts.map(r => (
+          <div key={r.id} className="flex flex-wrap items-center gap-x-3 text-sm text-ink-muted" data-testid="doc-link-receipt">
+            <Link
+              href={doc.documentType === 'delivery_note' && r.status !== 'cancelled'
+                ? `/receipts/${r.id}?ddt=${doc.id}&da=documenti#pratica-documento`
+                : `/receipts/${r.id}`}
+              className="inline-flex min-h-11 items-center font-semibold text-primary link"
+            >
+              Apri ricevimento →
+            </Link>
+            <span>{RECEIPT_STATUS_LABELS[r.status as ReceiptStatus] ?? r.status}</span>
+          </div>
+        ))}
       </div>
 
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
         <div className="min-w-0 lg:col-span-2 space-y-6">
+          {doc.readingDetail && <DocumentAmounts detail={doc.readingDetail} amount={displayAmount(doc)} />}
+
           {/* File allegato (signed URL, 1h) */}
           {fileUrl && (
             <div className="bg-surface-2 rounded-xl border border-border overflow-hidden">
@@ -264,6 +299,8 @@ export default async function DocumentDetailPage(props: {
                   <p className="mt-1 text-xs text-ink-muted">
                     {cmp.limit === 'order_copy'
                       ? 'Confrontare con l\'ordine righe copiate dall\'ordine non verifica nulla. Guarda quantità e prezzi sul documento: se corrispondono confermale, altrimenti correggile registrando il documento con i dati giusti.'
+                      : cmp.limit === 'unmatched_lines'
+                        ? 'Verifica i prodotti e scegli l’ordine corretto. Chiudere le segnalazioni lascia invariate le righe.'
                       : cmp.limit === 'received_differs'
                         ? 'Il documento non ha differenze sue, ma il totale dei DDT dell\'ordine non è quello che risulta ricevuto a magazzino: la merce non è ancora stata registrata, oppure manca un DDT. Quando registri l\'arrivo o archivi l\'altro DDT il confronto si aggiorna da solo.'
                         : 'La fonte è tagliata o la lettura si è interrotta: confronto solo ciò che si legge, e non segno come mancanti le righe che non vedo.'}
@@ -321,7 +358,7 @@ export default async function DocumentDetailPage(props: {
                 <tr>
                   <th className="text-left px-6 py-3 font-semibold text-ink-muted text-xs">Descrizione</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Qtà</th>
-                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">€/u</th>
+                  <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">€/u registrato</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Qtà</th>
                   <th className="text-right px-6 py-3 font-semibold text-ink-muted text-xs">Δ Prezzo</th>
                 </tr>
@@ -337,9 +374,11 @@ export default async function DocumentDetailPage(props: {
                         <span className="block text-xs text-danger">non corrisponde a righe ordine</span>
                       )}
                     </td>
-                    <td className="px-6 py-3 text-right font-mono">{formatQuantityFull(l.quantity)} <span className="text-xs text-ink-muted">{UNIT_SHORT[l.unit]}</span></td>
+                    <td className="px-6 py-3 text-right font-mono" data-testid="doc-line-quantity">
+                      <LineQuantity line={l} />
+                    </td>
                     <td className="px-6 py-3 text-right font-mono text-ink-muted">
-                      {l.unitPrice !== null ? formatUnitPrice(l.unitPrice, l.unit, { derived: false }) : '—'}
+                      {l.unitPrice !== null && l.unit !== null ? formatUnitPrice(l.unitPrice, l.unit, { derived: false }) : '—'}
                     </td>
                     <td className="px-6 py-3 text-right font-mono text-xs">
                       {l.quantityVariance === null ? '—' : l.quantityVariance === 0 ? <span className="text-success-strong">0</span> : (
@@ -500,16 +539,6 @@ export default async function DocumentDetailPage(props: {
                   <dd><Link href={`/orders/${doc.purchaseOrderId}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">Apri ordine →</Link></dd>
                 </div>
               )}
-              {(links?.receipts ?? []).map((r) => (
-                <div key={r.id} className="flex justify-between items-center" data-testid="doc-link-receipt">
-                  <dt className="text-ink-muted">Ricevimento</dt>
-                  <dd>
-                    <Link href={`/receipts/${r.id}`} className="inline-flex min-h-[44px] items-center text-xs font-semibold text-primary link">
-                      {RECEIPT_STATUS_LABELS[r.status as ReceiptStatus] ?? r.status} →
-                    </Link>
-                  </dd>
-                </div>
-              ))}
               {doc.twinDocumentId && (
                 <div className="flex justify-between items-center" data-testid="doc-link-twin">
                   <dt className="text-ink-muted">{doc.twinRelation === 'correction' ? 'Corregge' : 'Stesso numero di'}</dt>
@@ -523,7 +552,7 @@ export default async function DocumentDetailPage(props: {
             </dl>
           </div>
 
-          {canWrite && doc.documentStatus !== 'archived' && (
+          {canCompare && (
             <MatchPanel
               documentId={doc.id}
               currentOrderId={doc.purchaseOrderId}

@@ -71,6 +71,40 @@ database alla RPC `complete_distinct_receipt`, `receive_distinct_delivery_note` 
 `receive_distinct_marketplace_order`. Se cambiano le quantità o i carichi già visti, occorre una nuova
 conferma. Prove in `supabase/tests/receipt_cross_channel.test.sql` e `__tests__/cross-channel.test.ts`.
 
+## Consegne su ordini condivisi (144 e 145)
+
+Lo stato del fornitore e la quantità che il cliente ha ricevuto sono indipendenti. Dal momento
+dell’invio, `marketplace/receiving.ts` elenca le righe con residuo. `review_shared_arrival`
+verifica le scelte e prepara un solo ordine locale. `marketplace_order_line_id` identifica la
+riga di origine. Gli abbinamenti confermati in `shared_item_links` valgono per il singolo
+articolo del fornitore. Il carico successivo usa la normale pratica di ricevimento. Un ordine
+già ricevuto in parte non può essere registrato di nuovo per intero dalla vecchia azione.
+
+Per collegare un carico libero a un ordine, la scheda propone i carichi di quel fornitore
+a partire da tre giorni prima dell’ordine. Il collegamento richiede un carico completo,
+prodotti e unità compatibili e quantità entro il residuo. Aggiorna i riferimenti e il residuo
+senza creare movimenti. I parziali restano da verificare. Per un acquisto distinto si registra
+la versione di ciascun carico visto. Un carico nuovo o cambiato richiede un nuovo controllo.
+Il controllo inverso fra ordine condiviso e carico libero considera anche le quantità diverse
+dello stesso prodotto. Le date e le somiglianze servono per avvisare, mai per collegare da sole.
+
+Prove in `supabase/tests/shared_receiving.test.sql`, `modules/whatsapp/__integration__/{84,85,86}-*`
+e `e2e/tests/9996-ordine-condiviso.spec.ts`.
+
+## Ricevimento da fattura fotografata (142)
+
+La chat rilegge la fattura già salvata. `catalog.add_from_document` conferma i collegamenti
+agli ingredienti e crea eventuali prodotti senza prezzo. `receipts.receive_document` conferma
+separatamente le quantità arrivate. Il comando usa gli identificativi della fattura e delle righe
+salvate, la quantità nell’unità operativa, la confezione originale e la scadenza leggibile.
+
+La RPC `receive_invoice_items` controlla la richiesta e richiama `receive_delivery_note` nella
+stessa transazione. Mantiene il riferimento alla fattura in `source_document_id` e la riga
+del ricevimento in `receipt_line_id`. Il numero della fattura si cerca tramite il documento
+allegato. Il campo `ddt_number` resta vuoto. Se il carico potrebbe essere già entrato con un DDT,
+il percorso da fattura si ferma e rimanda al controllo dei ricevimenti. Le prove sono in
+`modules/whatsapp/__integration__/82-ricevimento-fattura.itest.ts`.
+
 ## Stati
 
 `receipt_status`: `draft → expected → partial → (completed | discrepancy | cancelled)`.

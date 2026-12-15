@@ -5,7 +5,7 @@
 //     sconosciuto si chiede di sceglierne uno esistente, senza crearlo e senza
 //     associarlo al «più simile».
 import { formatQuantityFull } from '@/lib/units';
-import { readInfo, readingDetail, type ReadingDetail } from '@/modules/documents/reading-detail';
+import { readInfo, readingDetail, referencedDeliveryNote, type ReadingDetail } from '@/modules/documents/reading-detail';
 import { estimateInvoiceVat } from '@/modules/fiscal/estimate';
 import { displayRow, isPackage, proposePackages } from '../document-format';
 import { checkDocumentVat, vatCheckHeadline, vatIssueText, type VatCheck } from '@/modules/fiscal/document-vat';
@@ -18,6 +18,7 @@ import * as documents from '@/modules/documents/service';
 import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
 import { verifiedUnitPrice } from '@/modules/goods-receipts/ddt-table';
+import { commonItem, matchProgress } from '@/modules/documents/matching';
 import { documentCause } from '@/modules/documents/cause';
 import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
 import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
@@ -36,6 +37,12 @@ const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/);
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const DOC_STATE: Record<string, string> = { received: 'da controllare', matched: 'verificato', anomaly: 'con anomalie', archived: 'archiviato' };
+
+function invoiceSteps(doc: { id: string; documentType: string }) {
+  return doc.documentType === 'invoice'
+    ? { next: { actionId: 'documents.invoice_steps', payload: { documentId: doc.id } } }
+    : {};
+}
 
 function documentLink(id: string): string[] {
   const url = siteLink(`/documents/${id}`);
@@ -363,18 +370,23 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     // Confronto: gli ordini possibili e i loro prodotti vengono prima dei collegamenti. Un collegamento
     // incerto si chiede solo se porta a un prodotto ORDINATO: per le altre righe non cambierebbe l'esito.
     let candidates: Awaited<ReturnType<typeof ordering.listOrders>> = [];
-    let detailed: Awaited<ReturnType<typeof ordering.getOrder>>[] = [];
+    let detailed: Awaited<ReturnType<typeof documents.orderProducts>> = [];
+    const withoutOrder = (reason: string): PreviewResult<SourceResolved> => ({
+      kind: 'choose',
+      question: `${reason} Posso salvare il documento senza ordine. Le giacenze restano invariate.`,
+      options: [{ label: 'Salva senza ordine', payload: { ...payload, mode: 'archive', orderId: null } }],
+    });
     if (payload.mode === 'compare') {
       candidates = (await ordering.listOrders()).filter((o) => o.supplierId === supplier.id && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId));
-      if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${supplier.name} con cui confrontare questo ${kind}. Posso archiviarlo: rimandami la foto scrivendo «archivia».`);
-      detailed = await Promise.all(candidates.slice(0, 12).map((o) => ordering.getOrder(o.id)));
+      if (candidates.length === 0) return withoutOrder(`Non trovo un ordine inviato a ${supplier.name}.`);
+      detailed = await documents.orderProducts(supplier.id, candidates.map(o => o.id));
     }
-    const ordered = new Set(detailed.flatMap((d) => d.lineItems.map((li) => li.ingredientProductId)));
+    const ordered = new Set(detailed.map(d => d.ingredientProductId));
     const items = payload.lines.map((l) => ({ code: l.code ?? null, description: l.description, unit: l.unit as UnitOfMeasure | null }));
     let linkedIds: (string | null)[];
     const linkChoices: NonNullable<SourceResolved['linkChoices']> = [];
     const chosenLines: string[] = [];
-    if (payload.mode === 'compare') {
+    if (payload.mode === 'compare' || payload.lines.some(l => l.link)) {
       const known = await loadReceivingState({ supplierId: supplier.id, number: null, date: null });
       const undecided: UndecidedLink[] = [];
       linkedIds = payload.lines.map((l, i) => {
@@ -414,12 +426,11 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     if (payload.mode === 'compare') {
       // Più ordini: restano quelli che contengono almeno un prodotto letto sul documento.
       // Se ne resta più d'uno si chiede, mostrando il CONTENUTO di ciascuno (stessa data ≠ stesso ordine).
-      let pool = candidates;
-      const read = new Set(linkedIds.filter((id): id is string => Boolean(id)));
-      if (pool.length > 1 && read.size > 0) {
-        const sharing = pool.filter((o) => detailed.find((d) => d.id === o.id)?.lineItems.some((li) => read.has(li.ingredientProductId)));
-        if (sharing.length > 0) pool = sharing;
-      }
+      const sharing = new Set(detailed.filter(o => payload.lines.some((l, i) =>
+        l.link?.kind !== 'none' && commonItem({ ingredientProductId: linkedIds[i], description: l.description }, o)
+      )).map(o => o.orderId));
+      const pool = candidates.filter(o => sharing.has(o.id));
+      if (!pool.length) return withoutOrder(`Nessun prodotto del documento corrisponde agli ordini di ${supplier.name}.`);
       if (pool.length > 1) return chooseOrder(pool, `Con quale ordine a ${supplier.name} lo confronto?`, ctx.today, (o) => ({ ...payload, orderId: o.id }));
       orderId = pool[0].id;
       orderLine = [`Confronto con l'ordine ${ofDate(pool[0].orderDate, ctx.today)}: ti dico ordinato, ricevuto e documentato.`];
@@ -450,11 +461,13 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     const inferred = vat && !vat.rows.length && coverage === 'complete' && !risky
       ? estimateInvoiceVat(payload.lines) : null;
     const estimate = inferred && (vat?.total == null || toCents(inferred.total) === toCents(vat.total)) ? inferred : null;
-    const detail = readingDetail.parse({ version: 1, lines: payload.lines, estimateAllowed: !!estimate });
+    const ddt = payload.documentType === 'invoice' ? referencedDeliveryNote(ctx.source.text) : undefined;
+    const detail = readingDetail.parse({ version: 1, lines: payload.lines, estimateAllowed: !!estimate,
+      ...(ddt ? { deliveryNoteNumber: ddt } : {}) });
     const vatLines = !vat ? [] : estimate ? [
       `Stima IVA ${payload.lines.some(l => l.vatSource === 'code') ? 'dai codici C.I.' : 'dalle righe'} · controlla gli importi`,
       ...estimate.rows.map(r => `${formatQty(r.vatRate)}% · ${euro(r.taxable)} € + ${euro(r.tax)} € IVA`),
-      `Imponibile ${euro(estimate.taxable)} € · IVA ${euro(estimate.tax)} € · totale stimato ${euro(estimate.total)} €. Resta fuori dal riepilogo IVA fino alla verifica nell’app.`,
+      `Imponibile ${euro(estimate.taxable)} € · IVA ${euro(estimate.tax)} € · totale stimato ${euro(estimate.total)} €. Resta fuori dal riepilogo IVA fino alla verifica. Dopo il salvataggio tocca «Verifica IVA» qui o controlla la fattura nell’app.`,
     ] : vat.rows.length === 0
       ? ['Non leggo il riepilogo IVA (aliquota, imponibile, imposta): la fattura resta fuori dal riepilogo IVA finché non lo scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA») o non importi il suo file XML.']
       : payload.vat === 'skip' ? ['La salvo senza IVA: resta fuori dal riepilogo IVA finché non la scrivi dal sito (Documenti › la fattura › «Scrivi il riepilogo IVA»).']
@@ -548,7 +561,7 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     };
     if (resolved.mode === 'archive') {
       if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento è stato salvato ma non risulta archiviato: controllalo dal sito.');
-      return { lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), ...vatOutcome, 'Nessun movimento di magazzino.', ...documentLink(id)] };
+      return { ...invoiceSteps(doc), lines: [`${saved}: ${doc.lines.length} righe, ${fileLine}.`, ...pricesSaved(doc), ...vatOutcome, 'Nessun movimento di magazzino.', ...documentLink(id)] };
     }
     let comparison = outcome.comparison;
     if (comparison === null && resolved.orderId) {
@@ -563,9 +576,11 @@ export const archiveSource: WriteAction<SourcePayload, SourceResolved> = {
     }
     const wanted = resolved.linkChoices?.length ?? 0;
     return {
+      ...invoiceSteps(after),
       lines: [
         `${saved}: ${after.lines.length} righe, ${fileLine}.`,
         ...(wanted > 0 ? [savedLinks === wanted ? `Collegamenti salvati per ${resolved.supplierName}: ${savedLinks}.` : `Collegamenti salvati: ${savedLinks} su ${wanted}. Gli altri li potrai scegliere di nuovo al prossimo documento.`] : []),
+        matchProgress(after.lines),
         ...pricesSaved(after),
         ...vatOutcome,
         ...comparisonLines(name, comparison, after.anomalies.filter((a) => !a.resolved), after.documentNumber),
@@ -629,7 +644,7 @@ export const archiveExisting: WriteAction<RefPayload, { documentId: string; name
     await documents.archiveDocument(documentId);
     const doc = await documents.getDocument(documentId);
     if (doc.documentStatus !== 'archived') throw new BusinessRuleError('Il documento non risulta archiviato: controllalo dal sito.');
-    return { lines: [`${name} archiviato. Nessun prezzo aggiornato, nessun movimento di magazzino.`, ...documentLink(documentId)] };
+    return { ...invoiceSteps(doc), lines: [`${name} archiviato. Nessun prezzo aggiornato, nessun movimento di magazzino.`, ...documentLink(documentId)] };
   },
 };
 
@@ -640,21 +655,19 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
   schema: refSchema.extend({ orderId: uuid.nullable().optional() }).strict(),
   async preview(payload, ctx) {
     const supplier = ctx.catalog.suppliers.find((s) => s.id === payload.supplierId)?.name ?? null;
-    const found = await pickDocument(payload, ['received', 'anomaly'], supplier, 'confrontare');
+    const found = await pickDocument(payload, ['received', 'anomaly', ...(payload.number || payload.documentId ? ['archived'] : [])], supplier, 'confrontare');
     if ('choose' in found && found.choose) return found.choose;
     if ('none' in found) return blocked('Non trovo quel documento fra quelli da controllare.');
     const doc = found.document!;
-    const candidates = (await ordering.listOrders()).filter((o) => o.supplierId === doc.supplierId && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId) && (!doc.purchaseOrderId || o.id === doc.purchaseOrderId));
+    if (!doc.supplierId || (doc.documentStatus === 'archived' && doc.documentType !== 'invoice')) return blocked('Verifica il fornitore e lo stato del documento prima del confronto.');
+    const candidates = (await ordering.listOrders()).filter((o) => o.supplierId === doc.supplierId && ['sent', 'confirmed', 'partial', 'received'].includes(o.status) && (!payload.orderId || o.id === payload.orderId) && (doc.documentType === 'invoice' || !doc.purchaseOrderId || o.id === doc.purchaseOrderId));
     if (candidates.length === 0) return blocked(`Non trovo un ordine inviato a ${doc.supplierName ?? 'questo fornitore'} con cui confrontarlo.`);
     // Più ordini aperti: restano solo quelli che contengono almeno un prodotto
-    // del documento (dato dimostrabile dalle righe). Se nessuno o più d'uno, si chiede.
-    let pool = candidates;
-    const products = new Set(doc.lines.map((l) => l.ingredientProductId).filter((id): id is string => Boolean(id)));
-    if (candidates.length > 1 && products.size > 0) {
-      const detailed = await Promise.all(candidates.slice(0, 12).map((o) => ordering.getOrder(o.id)));
-      const sharing = candidates.filter((o) => detailed.find((d) => d.id === o.id)?.lineItems.some((li) => products.has(li.ingredientProductId)));
-      if (sharing.length > 0) pool = sharing;
-    }
+    // del documento. Senza corrispondenze si conserva il documento senza cambiare ordine.
+    const ordered = await documents.orderProducts(doc.supplierId, candidates.map(o => o.id));
+    const sharing = new Set(ordered.filter(o => doc.lines.some(l => commonItem(l, o))).map(o => o.orderId));
+    const pool = candidates.filter(o => sharing.has(o.id));
+    if (!pool.length) return blocked(`Nessun prodotto del documento corrisponde agli ordini di ${doc.supplierName}. Il documento è già salvato. Controlla gli ingredienti prima del confronto.`);
     if (pool.length > 1) return chooseOrder(pool, 'Con quale ordine lo confronto?', ctx.today, (o) => ({ ...payload, documentId: doc.id, orderId: o.id }));
     return {
       kind: 'ready', title: `Confrontare ${label(doc)} con l'ordine`, confirmLabel: 'Confronta',
@@ -665,7 +678,7 @@ export const match: WriteAction<RefPayload & { orderId?: string | null }, { docu
   async apply({ documentId, orderId, name }) {
     const result = await documents.matchDocumentToOrder(documentId, orderId);
     const doc = await documents.getDocument(documentId);
-    return { lines: [...comparisonLines(name, result, doc.anomalies.filter((a) => !a.resolved), doc.documentNumber), ...documentLink(documentId)] };
+    return { ...invoiceSteps(doc), lines: [matchProgress(doc.lines), ...comparisonLines(name, result, doc.anomalies.filter((a) => !a.resolved), doc.documentNumber), ...documentLink(documentId)] };
   },
 };
 
@@ -699,7 +712,9 @@ export const resolveAnomaly: WriteAction<RefPayload, { anomalyId: string; docume
     const doc = await documents.getDocument(documentId);
     const left = doc.anomalies.filter((a) => !a.resolved).length;
     if (doc.anomalies.find((a) => a.id === anomalyId)?.resolved !== true) throw new BusinessRuleError('L\'anomalia non risulta risolta: controllala dal sito.');
-    return { lines: [`${name}: anomalia segnata come risolta.${left > 0 ? ` Ne restano ${left} aperte.` : ' Il documento ora è verificato.'}`] };
+    const outcome = left > 0 ? `Ne restano ${left} aperte.` : doc.documentStatus === 'matched'
+      ? 'Il documento ora è verificato.' : 'Le segnalazioni sono chiuse. Il documento resta da verificare.';
+    return { lines: [`${name}: anomalia segnata come risolta. ${outcome}`, matchProgress(doc.lines)] };
   },
 };
 
