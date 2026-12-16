@@ -2436,3 +2436,12 @@ Non eseguiti: integrazione `.itest.ts` ed e2e.
 - **Rollback**: redeploy di `8d888822` (`2e00b2e`) lasciando la 103; `103_customer_orders_viewer_guard_down.sql` toglie i due trigger.
 - **Non verificato dal vivo**: la pagina delle prenotazioni con un viewer vero (al rilascio in produzione non c'erano viewer
   né prenotazioni); il rifiuto dal canale con una sessione reale.
+
+## 146 · Consegna e vendita dei ritiri
+
+Applicare `146_pickup_checkout.sql` dopo la 145 e prima di aggiornare l’app. Nessuna modifica ai dati storici.
+La firma di `register_pickup_sale` resta invariata. In modalità manuale richiede un ritiro pronto o una consegna da recuperare.
+Verificare su dati di prova `pickup_sale.test.sql` e `concurrency/customer_quotes_concurrency.sh`.
+Durante il rilascio una vecchia schermata che tenta la sola consegna in modalità manuale viene respinta. Ricaricare la prenotazione.
+Per tornare al flusso precedente ripristinare insieme il codice e, con una nuova migrazione, il corpo della funzione della 124,
+rimuovendo il trigger `zz_guard_pickup_delivery` e poi `guard_pickup_delivery()`. Conservare i collegamenti e i pagamenti.

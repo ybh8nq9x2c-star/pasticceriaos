@@ -5,6 +5,8 @@ import { AuthError, BusinessRuleError } from '@/lib/errors';
 const state = { role: 'owner' as 'owner' | 'baker' | 'viewer' };
 const getOrderById = vi.fn();
 const patchStatus = vi.fn();
+const regime = vi.fn();
+vi.mock('@/modules/sales/analytics', () => ({ getSalesRegime: () => regime() }));
 
 vi.mock('@/modules/identity/service', () => ({
   requireSession: async () => ({ organizationId: 'org', userId: 'u', role: state.role }),
@@ -37,6 +39,22 @@ describe('changeCustomerOrderStatus — ruolo', () => {
     state.role = role;
     await changeCustomerOrderStatus(ORDER, { status: 'confirmed' });
     expect(patchStatus).toHaveBeenCalledWith(ORDER, 'confirmed', 'pending');
+  });
+
+  it('in modalità manuale non chiude il ritiro senza vendita', async () => {
+    state.role = 'baker';
+    getOrderById.mockResolvedValue({ id: ORDER, status: 'ready' });
+    regime.mockResolvedValue({ regime: 'manual' });
+    await expect(changeCustomerOrderStatus(ORDER, { status: 'delivered' })).rejects.toThrow('consegna e la vendita');
+    expect(patchStatus).not.toHaveBeenCalled();
+  });
+
+  it('con la cassa collegata la consegna resta separata dallo scontrino', async () => {
+    state.role = 'baker';
+    getOrderById.mockResolvedValue({ id: ORDER, status: 'ready' });
+    regime.mockResolvedValue({ regime: 'pos' });
+    await changeCustomerOrderStatus(ORDER, { status: 'delivered' });
+    expect(patchStatus).toHaveBeenCalledWith(ORDER, 'delivered', 'ready');
   });
 
   it('le transizioni restano quelle di prima per chi può scrivere', async () => {

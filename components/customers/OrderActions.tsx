@@ -5,7 +5,7 @@ import { Button, ButtonLink } from '@/components/ui/Button';
 import { Modal } from '@/components/ui/Modal';
 import { newRequestKey } from '@/lib/device-draft';
 import { IDLE_STATE } from '@/lib/utils';
-import { changeCustomerOrderStatusAction, deliverAndProposeSaleAction } from '@/modules/customers/actions';
+import { changeCustomerOrderStatusAction } from '@/modules/customers/actions';
 import { CUSTOMER_ORDER_STATUS_LABELS, CUSTOMER_ORDER_TRANSITIONS } from '@/modules/customers/types';
 import type { CustomerOrder } from '@/modules/customers/types';
 import { completePricesAction, decideQuoteAction, recordPaymentAction, linkOrderRecipeAction, planOrderAction } from '@/modules/customers/quote-actions';
@@ -74,14 +74,16 @@ export function AdvanceButton({ orderId, status, pos }: {
 }) {
   const next = CUSTOMER_ORDER_TRANSITIONS[status].find(s => s !== 'cancelled');
   const deliver = next === 'delivered';
-  const [state, submit, pending] = useActionState(deliver ? async () => deliverAndProposeSaleAction(orderId)
-    : changeCustomerOrderStatusAction.bind(null, orderId), IDLE_STATE);
+  const [state, submit, pending] = useActionState(changeCustomerOrderStatusAction.bind(null, orderId), IDLE_STATE);
   if (!next || (deliver && pos === null)) return null;
+  if (deliver && !pos) return (
+    <ButtonLink className={button} href={`/sales/new?ordine=${orderId}`}>Consegna e vendita</ButtonLink>
+  );
   return (
     <form action={submit} className="max-w-full">
       <input type="hidden" name="status" value={next} />
       <Button type="submit" variant="secondary" className={button} loading={pending}>
-        → {CUSTOMER_ORDER_STATUS_LABELS[next]}{deliver && !pos ? ' · registra vendita' : ''}
+        → {CUSTOMER_ORDER_STATUS_LABELS[next]}
       </Button>
       {state.status === 'error' && <p role="alert" className="mt-1 text-sm text-danger">{state.error}</p>}
     </form>

@@ -72,13 +72,14 @@ quote=$("${sql[@]}" -c "$(actor "$owner")
 concurrent "Preventivo" "select public.decide_customer_quote('$quote',1,true,gen_random_uuid())"
 booking=$("${sql[@]}" -c "select id from public.customer_orders where organization_id='$org'")
 concurrent "Acconto" "select public.record_customer_payment('$booking','deposit',40,0,gen_random_uuid())"
-"${sql[@]}" -c "update public.customer_orders set status='delivered' where id='$booking'"
+"${sql[@]}" -c "update public.customer_orders set status='ready' where id='$booking'"
 concurrent "Vendita con saldo" "select public.register_pickup_sale('$booking',jsonb_build_object(
   'source','manual','external_sale_id',gen_random_uuid(),'sold_at',now(),'lines',jsonb_build_array(
     jsonb_build_object('recipe_id','$cake','quantity',1,'unit_price',120))),40,80,gen_random_uuid())"
 "${sql[@]}" <<SQL
 do \$\$
 begin
+  assert (select status='delivered' from public.customer_orders where id='$booking');
   assert (select sum(batch_count)=1 from public.production_plan_items where recipe_id='$cake');
   assert (select count(*)=2 and sum(amount)=120 from public.customer_payments where order_id='$booking');
   assert (select count(*)=1 and sum(total_amount)=120 from public.sales where organization_id='$org');

@@ -1,6 +1,7 @@
 import Link from 'next/link';
 import { Card, CardBody, CardTitle } from '@/components/ui/Card';
 import { SourceStamp } from '@/components/ui/SourceStamp';
+import { ProductionReservation } from '@/components/production/ReservationFacts';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { formatQuantityFull } from '@/lib/units';
 import { UNIT_SHORT } from '@/lib/utils';
@@ -35,11 +36,9 @@ export async function OrderProduction({ id, date, editable, outcome }: {
         {result.success && <p role="status" className="font-bold">{planLabel[result.data]}</p>}
         {values.plan === null && <p>Non c’è un piano attivo per il giorno del ritiro.</p>}
         {products.length > 0 && <>
-          <p className="text-sm text-ink-muted">Pezzi previsti per tutti i ritiri del giorno, comprese le dosi ancora da produrre.</p>
-          <ul className="space-y-1">{products.map(p => <li key={p.recipeId}>
-            <strong>{p.recipeName}</strong> · {p.missing === null ? 'Indica la resa in pezzi nella ricetta.'
-              : p.missing > 0 ? `Pezzi mancanti nel piano · ${formatQuantityFull(p.missing)}` : 'Ritiri coperti dal piano'}
-          </li>)}</ul>
+          <p className="text-sm text-ink-muted">Quantità per tutti i ritiri aperti del giorno.</p>
+          <ul className="divide-y divide-divider">{products.map(p =>
+            <ProductionReservation key={p.recipeId} product={p} />)}</ul>
         </>}
         {!!unlinked?.length && <p className="text-warning-strong">
           Articoli senza ricetta collegata · {unlinked.length}. Controlla i ritiri prima di produrre.
@@ -61,7 +60,9 @@ export async function OrderProduction({ id, date, editable, outcome }: {
           <Link className="link inline-flex min-h-11 items-center" href={`/inventory/ritiri?data=${date}`}>Ritiri del giorno</Link>
           {editable && <PlanOrder key={reads.plan.at} id={id} />}
         </div>
-        <SourceStamp source={sectionSource([reads.plan, reads.coverage, reads.checks, ...(catalog ? [catalog.reads.recipes] : [])])} retryHref={`/customers/${id}`} />
+        <SourceStamp source={sectionSource([reads.plan, reads.coverage, reads.checks, ...(catalog ? [catalog.reads.recipes] : []),
+          ...(products.some(p => p.counterUnavailable) ? [{ label: 'registro del banco', ok: false, at: reads.coverage.at }] : [])])}
+          retryHref={`/customers/${id}`} />
       </CardBody>
     </Card>
   );

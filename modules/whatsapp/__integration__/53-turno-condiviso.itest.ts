@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { addDays, businessToday } from '@/lib/business-calendar';
 import { createPlan, quickProduce } from '@/modules/production/service';
 import { createCustomerOrder, changeCustomerOrderStatus } from '@/modules/customers/service';
+import { getOrderAccount, recordPayment } from '@/modules/customers/quote-service';
 import { getHomePulse } from '@/modules/reporting/pulse-service';
 import { readShift } from '@/modules/reporting/shift-service';
 import { myWork } from '../work-service';
@@ -72,12 +73,12 @@ describe('Passaggio del turno da Telegram al sito', () => {
     expect(await count(w, 'finished_goods_movements')).toBe(1);
   });
 
-  it('la vendita da completare è condivisa e la ricevuta resta personale', async () => {
+  it('i pezzi restano riservati fino alla conferma, il nuovo acconto richiede una rilettura e la ricevuta resta personale', async () => {
     const { w, tg, day, make, book } = await setup();
     const other = await addMember(w, 'baker');
     await make(10);
     const id = await book(4, '09:00');
-    const proposal = await tg.say('Luca Verdi ha ritirato');
+    const proposal = await tg.say('La prenotazione di Luca Verdi è pronta');
     const tap = tgVerb(proposal, 'confirm');
     const before = await w.site(() => listMyProposals());
     expect(before).toHaveLength(1);
@@ -88,12 +89,29 @@ describe('Passaggio del turno da Telegram al sito', () => {
     expect(await w.site(fromChat)).toMatchObject({ kind: 'receipt' });
     expect(await other.site(fromChat)).toMatchObject({ kind: 'notice' });
     expect(tgText(await tg.tap(tap))).toContain('Già fatto');
+    const checkout = await tg.say('Luca Verdi ha ritirato');
+    expect(tgText(checkout)).toContain('da incassare 6,00 €');
+    expect(tgText(checkout)).toContain('Il saldo resta da incassare');
     const after = await other.site(() => readShift(day));
-    expect(after.pending.map(a => a.order.id)).toEqual([id]);
+    expect(after.status).toContain('1 ritiro aperto');
+    expect(after.products.join(' ')).toContain('liberi 6');
+    expect(after.pending).toHaveLength(0);
     expect((await other.site(myWork)).receipts).toHaveLength(0);
     expect((await w.site(myWork)).receipts).toHaveLength(1);
     expect(tgText(await tg.say('Ultima ricevuta'))).toContain('Luca Verdi');
     expect(await count(w, 'sales')).toBe(0);
+    await other.site(() => recordPayment({ orderId: id, amount: 2, kind: 'deposit', expectedPaid: 0, requestKey: randomUUID() }));
+    const refreshed = await tg.tap(tgVerb(checkout, 'confirm'));
+    expect(tgText(refreshed)).toContain('da incassare 4,00 €');
+    expect(await count(w, 'sales')).toBe(0);
+    const receipt = await tg.tap(tgVerb(refreshed, 'confirm'));
+    expect(tgText(receipt)).toContain('Vendita registrata per 6,00 €');
+    expect(receipt.flatMap(m => m.buttons).map(b => b.text)).toContain('Registra saldo');
+    expect(await other.site(() => getOrderAccount(id))).toMatchObject({ order: { status: 'delivered' }, due: 4, paid: 2 });
+    const closed = await other.site(() => readShift(day));
+    expect(closed.products.join(' ')).toContain('prodotti 10, venduti 4');
+    expect(closed.products.join(' ')).toContain('liberi 6');
+    expect(closed.pending).toHaveLength(0);
   });
 
   it('senza permesso non si chiede il nome del cliente. Le domande sospese restano della persona che le ha aperte', async () => {

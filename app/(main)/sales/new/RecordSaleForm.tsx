@@ -27,6 +27,17 @@ import { useDeviceDraft } from '@/components/shared/useDeviceDraft';
 import { draftStorageKey, legacyDraftStorageKey, isMeaningfulSale, isSaleDraft, type SaleDraftData } from '@/lib/device-draft';
 import type { PassageReceiptModel } from '@/lib/passage-receipt';
 
+export interface PickupCheckout {
+  orderId: string;
+  requestKey: string;
+  previousSales: number;
+  saleId: string | null;
+  paid: number;
+  ready: boolean;
+  customer: string;
+  when: string;
+}
+
 interface LineRow {
   key: number;
   externalProductRef: string;
@@ -37,6 +48,7 @@ interface LineRow {
 
 /** Riga di prefill (P0-C: vendita proposta dal ritiro di un ordine cliente). */
 export interface InitialSaleLine {
+  recipeName?: string | null;
   externalProductRef: string;
   recipeId: string;
   quantity: string;
@@ -80,7 +92,7 @@ export function RecordSaleForm({
   originPassage?: PassageReceiptModel | null;
   /** Bozza separata per la vendita di un ritiro (id prenotazione). */
   draftScope?: string;
-  pickup?: { saleId: string | null; previousSales: number; orderId: string; paid: number; requestKey: string };
+  pickup?: PickupCheckout;
   initialNotes?: string;
 }) {
   const router = useRouter();
@@ -93,7 +105,7 @@ export function RecordSaleForm({
       ? initialLines.map((l) => ({ key: ++keyCounter, ...l }))
       : [newLine()],
   );
-  const [externalSaleId, setExternalSaleId] = useState<string>(() => defaultSaleId());
+  const [externalSaleId, setExternalSaleId] = useState<string>(() => pickup ? 'RIT-' + pickup.requestKey : defaultSaleId());
   const [soldAt, setSoldAt] = useState('');
   const [notes, setNotes] = useState(initialNotes);
   const [openKey, setOpenKey] = useState<number | null>(null);
@@ -129,9 +141,9 @@ export function RecordSaleForm({
     const d = draft.resume();
     if (!d) return;
     setExternalSaleId(d.data.externalSaleId);
-    setSoldAt(d.data.soldAt);
+    if (!pickup?.ready) setSoldAt(d.data.soldAt);
     setNotes(d.data.notes);
-    if (pickup) return; // il browser non può sostituire i prezzi e le quantità del ritiro
+    if (pickup) return; // Le righe di un ritiro provengono sempre dalla prenotazione corrente.
     const restored = d.data.lines.map((l) => ({ key: ++keyCounter, ...l }));
     setLines(restored.length > 0 ? restored : [newLine()]);
     const m = d.openRow?.match(/^riga (\d+)/);
@@ -195,16 +207,23 @@ export function RecordSaleForm({
   );
   const due = !pickup || total == null || !Number.isFinite(total)
     ? null : Math.max(0, Math.round(total * 100) - Math.round(pickup.paid * 100)) / 100;
+  const back = pickup ? '/customers/' + pickup.orderId : '/analytics?vista=conti#vendite';
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
+    <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto [overflow-wrap:anywhere]">
       <div className="mb-6">
-        <Link href="/analytics?vista=conti#vendite" className="text-sm text-ink-muted hover:text-ink transition-colors">
-          ← Vendite
+        <Link href={back} className="text-sm text-ink-muted hover:text-ink transition-colors">
+          ← {pickup ? 'Prenotazione' : 'Vendite'}
         </Link>
-        <h1 className="text-3xl font-bold text-ink mt-3">Registra vendita</h1>
-        <p className="text-sm text-ink-muted mt-1">
+        <h1 className="text-3xl font-bold text-ink mt-3">{pickup?.ready ? 'Consegna e vendita' : 'Registra vendita'}</h1>
+        {pickup?.ready ? <>
+          <p className="mt-2 text-lg font-semibold">{pickup.customer} · {pickup.when}</p>
+          <p className="mt-1 text-sm text-ink-muted">
+            Alla conferma il ritiro risulterà consegnato e la vendita scalerà dal banco i prodotti collegati a una ricetta.
+            Se esci ora, il ritiro resta pronto.
+          </p>
+        </> : <p className="text-sm text-ink-muted mt-1">
           Alla conferma, i prodotti finiti vengono scalati automaticamente (le materie prime si consumano in produzione).
-        </p>
+        </p>}
       </div>
 
       {/* V5: ricevuta del passaggio prenotazione → consegna (sostituisce il banner P0-C). */}
@@ -248,7 +267,10 @@ export function RecordSaleForm({
             <input type="hidden" name="orderId" value={pickup.orderId} />
             <input type="hidden" name="requestKey" value={pickup.requestKey} />
             <input type="hidden" name="expectedPaid" value={pickup.paid} />
-            <p className="text-sm">Già ricevuti <strong>€{formatCurrency(pickup.paid)}</strong></p>
+            <div className="flex flex-wrap justify-between gap-2 text-sm tnum">
+              <p>Totale vendita <strong>{total == null || !Number.isFinite(total) ? 'da definire' : formatCurrency(total) + ' €'}</strong></p>
+              <p>Già ricevuti <strong>{formatCurrency(pickup.paid)} €</strong></p>
+            </div>
             <p data-testid="pickup-sale-due" className="text-xl font-bold">{due == null ? 'Completa i prezzi per conoscere il saldo'
               : due > 0 ? 'Da incassare €' + formatCurrency(due) : 'Nessun saldo da incassare'}</p>
             {due != null && due > 0 && (
@@ -257,7 +279,10 @@ export function RecordSaleForm({
                 Ho ricevuto €{formatCurrency(due)}. Registra anche il saldo.
               </label>
             )}
-            <p className="text-sm text-ink-muted">La vendita comprende l’intero prezzo concordato. Il saldo si registra solo se lo confermi.</p>
+            {due === 0 && total != null && (pickup.paid > total
+              ? <p className="text-warning-strong">Verifica l’eccedenza di {formatCurrency(pickup.paid - total)} € prima di consegnare.</p>
+              : <p className="text-sm text-success-strong">{total > 0 ? 'Ordine già pagato. ' : ''}La vendita non aggiunge un altro incasso.</p>)}
+            {due != null && due > 0 && <p className="text-sm text-ink-muted">Senza la spunta, il saldo resterà da incassare nella prenotazione.</p>}
             <Link href={'/customers/' + pickup.orderId} className="text-sm link">Controlla i pagamenti</Link>
           </section>
         )}
@@ -265,12 +290,16 @@ export function RecordSaleForm({
           <div role="alert" className="rounded-xl bg-danger-light border border-danger-soft p-3 text-sm text-danger">
             {state.error}{' '}
             <span className="text-ink">
-              La bozza è salvata su questo dispositivo: riprova con lo stesso scontrino {externalSaleId}, non verrà registrato due volte.
+              {pickup ? <Link className="link" href={back}>Verifica stato e pagamenti prima di riprovare</Link>
+                : <>Riprova con lo stesso scontrino {externalSaleId} per evitare una doppia registrazione.</>}
             </span>
           </div>
         )}
 
-        <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-6 space-y-5">
+        {pickup?.ready ? <>
+          <input type="hidden" name="externalSaleId" value={externalSaleId} />
+          <input type="hidden" name="notes" value={notes} />
+        </> : <div className="bg-surface-2 rounded-xl border border-border p-4 sm:p-6 space-y-5">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div>
               <label htmlFor="sale-externalSaleId" className={labelClass}>ID scontrino <span className="text-danger">*</span></label>
@@ -285,12 +314,12 @@ export function RecordSaleForm({
             <label htmlFor="sale-notes" className={labelClass}>Note</label>
             <textarea id="sale-notes" name="notes" rows={2} maxLength={2000} value={notes} onChange={(e) => setNotes(e.target.value)} className={`${fieldClass} resize-none`} />
           </div>
-        </div>
+        </div>}
 
         {/* Righe vendita */}
         <div className="bg-surface-2 rounded-xl border border-border p-6">
           <div className="flex items-center justify-between mb-4">
-            <h2 className="text-base font-bold text-ink">Prodotti venduti <span className="text-danger">*</span></h2>
+            <h2 className="text-base font-bold text-ink">{pickup?.ready ? 'Prodotti da consegnare' : 'Prodotti venduti'} <span className="text-danger">*</span></h2>
             {!pickup && <button
               type="button"
               onClick={() => setLines((p) => [...p, newLine()])}
@@ -303,7 +332,14 @@ export function RecordSaleForm({
           <div className="space-y-3">
             {lines.map((line, idx) => (
               <div key={line.key} className="rounded-xl border border-divider p-3 space-y-2" onFocus={() => setOpenKey(line.key)}>
-                {/* Riga 1: prodotto + rimuovi (tap target 44px) */}
+                {pickup?.ready ? (
+                  <div>
+                    <p className="font-semibold">{line.quantity} × {line.externalProductRef}</p>
+                    {initialLines?.[idx]?.recipeName && initialLines[idx].recipeName !== line.externalProductRef && (
+                      <p className="text-sm text-ink-muted">Ricetta · {initialLines[idx].recipeName}</p>
+                    )}
+                  </div>
+                ) : (
                 <div className="flex items-center gap-2">
                   <span className="w-5 font-mono text-xs text-ink-muted">{idx + 1}</span>
                   <input
@@ -325,17 +361,16 @@ export function RecordSaleForm({
                       ×
                     </button>
                   )}
-                </div>
-                {/* Riga 2: quantità + prezzo unitario */}
-                <div className="flex items-center gap-2 pl-7">
-                  <input
+                </div>)}
+                <div className={pickup?.ready ? 'flex flex-wrap items-center gap-2' : 'flex items-center gap-2 pl-7'}>
+                  {pickup?.ready ? <span className="text-sm text-ink-muted">Prezzo al pezzo (€)</span> : <input
                     type="number" min="0" step="0.001" inputMode="decimal"
                     aria-label="Quantità"
                     readOnly={!!pickup}
                     value={line.quantity}
                     onChange={(e) => update(line.key, 'quantity', e.target.value)}
                     className="w-24 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
-                  />
+                  />}
                   <input
                     type="number" step="0.01" min="0" inputMode="decimal" placeholder="€ unitario"
                     aria-label="Prezzo unitario" required={!!pickup}
@@ -345,23 +380,27 @@ export function RecordSaleForm({
                     className="flex-1 min-w-0 h-11 rounded-lg border border-border px-2 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
                   />
                 </div>
-                <select
+                {pickup?.ready && initialLines?.[idx]?.recipeId ? null : <select
+                  aria-label={`Ricetta per ${line.externalProductRef || 'riga ' + (idx + 1)}`}
                   disabled={!!pickup && !!initialLines?.[idx]?.recipeId}
                   value={line.recipeId}
                   onChange={(e) => update(line.key, 'recipeId', e.target.value)}
                   className="w-full h-11 rounded-lg border border-border px-2 text-sm bg-surface-2 text-ink-muted focus:outline-none focus:ring-2 focus:ring-focus-ring"
                 >
-                  <option value="">Ricetta: auto (per nome/collegamento)…</option>
+                  <option value="">{pickup ? 'Collega una ricetta…' : 'Ricetta: auto (per nome/collegamento)…'}</option>
                   {recipes.map((r) => (
                     <option key={r.id} value={r.id}>{r.name}</option>
                   ))}
-                </select>
+                </select>}
+                {pickup && !line.recipeId && <p className="text-sm text-warning-strong">
+                  Senza un collegamento alla ricetta la vendita resta registrata e il banco non scala questi pezzi.
+                </p>}
               </div>
             ))}
           </div>
 
           {filled.length > 0 && total == null && (
-            <p className="mt-3 text-sm text-warning-strong">Manca un prezzo. Per conteggiare l’incasso inserisci il prezzo di ogni riga.</p>
+            <p className="mt-3 text-sm text-warning-strong">Completa i prezzi per calcolare il totale della vendita.</p>
           )}
           {total != null && Number.isFinite(total) && (
             <div className="mt-4 pt-4 border-t border-divider flex justify-end text-sm">
@@ -378,15 +417,15 @@ export function RecordSaleForm({
         {/* CTA sempre visibile su mobile (sopra la tab bar), statica su desktop */}
         <StickyActionBar>
           <div className="flex gap-3">
-            <Link href="/analytics?vista=conti#vendite" className="flex-1 h-12 flex items-center justify-center rounded-lg border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
+            <Link href={back} className="flex-1 h-12 flex items-center justify-center rounded-lg border border-border text-sm font-semibold text-ink bg-surface-2 hover:bg-surface-offset">
               Annulla
             </Link>
             <SubmitButton
               disabled={!!pickup && due == null}
               pendingLabel="Registrazione…"
-              className="inline-flex items-center justify-center flex-[2] h-12 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
+              className="inline-flex items-center justify-center flex-[2] min-h-12 px-2 py-2 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover transition-colors"
             >
-              Registra vendita
+              {pickup?.ready ? 'Consegna e registra vendita' : 'Registra vendita'}
             </SubmitButton>
           </div>
         </StickyActionBar>

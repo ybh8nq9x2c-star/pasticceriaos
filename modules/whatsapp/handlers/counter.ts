@@ -11,7 +11,7 @@ import * as reporting from '@/modules/reporting/service';
 import { BusinessRuleError } from '@/lib/errors';
 import { formatCurrency } from '@/lib/utils';
 import { saleAmount } from '@/modules/sales/amounts';
-import { availabilityNote, freeLabel, saleWarning, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
+import { availabilityNote, counterReservations, freeLabel, saleWarning, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { counterSaleDecision, getCounterPrices, readCounterAvailability, readCounterSnapshot, recordCounterSale } from '@/modules/sales/counter-service';
 import * as salesAnalytics from '@/modules/sales/analytics';
 import { formatQty, soldQuantity } from '../language';
@@ -37,13 +37,17 @@ export const remaining: ReadAction<{ recipeIds?: string[] }> = {
     const rows = availability.products.filter(p => !recipeIds || recipeIds.includes(p.recipeId));
     const requested = recipeIds?.length === 1 ? ctx.catalog.recipes.find(r => r.id === recipeIds[0])?.name : null;
     const unlinked = unlinkedNote(availability.unlinked);
+    const reservations = new Map(counterReservations(availability)?.map(r => [r.recipeId, r]));
     const movements = new Map(stock.map(row => [row.sellableProductId, row]));
     return [
       rows.length ? 'Banco di oggi' : requested ? requested + ' · Oggi non risultano pezzi a banco per questo prodotto.'
         : 'Oggi non risultano pezzi a banco per i prodotti richiesti.',
       ...rows.slice(0, 20).flatMap(p => {
         const m = movements.get(p.recipeId);
-        const facts = `• ${p.name} · a banco ${formatQty(p.onHand)} · per i ritiri ${p.reserved === null ? '?' : formatQty(p.reserved)} · liberi ora ${freeLabel(p)}`;
+        const held = reservations.get(p.recipeId);
+        const pickups = held ? `riservati ${formatQty(held.reservedNow)} su ${formatQty(held.reserved)} per i ritiri`
+          : p.reserved === null ? 'ritiri da verificare' : 'per i ritiri 0';
+        const facts = `• ${p.name} · a banco ${formatQty(p.onHand)} · ${pickups} · liberi ora ${freeLabel(p)}`;
         const note = availabilityNote(p);
         const totals = m ? [`Prodotti ${formatQty(m.producedQty)}, venduti ${formatQty(m.soldQty)}, scartati ${formatQty(m.wastedQty)}.`] : [];
         return [facts, ...(note ? [note] : []), ...uncertaintyNotes(p), ...totals];

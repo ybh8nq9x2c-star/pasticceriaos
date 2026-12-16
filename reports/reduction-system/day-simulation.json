@@ -5,9 +5,9 @@
   "sample": "reports/reduction-system/activity-sample.json",
   "target": 0.9,
   "total": {
-    "concluded": 43,
+    "concluded": 42,
     "all": 44,
-    "ratio": 0.9773
+    "ratio": 0.9545
   },
   "byPersona": {
     "titolare": {
@@ -30,7 +30,7 @@
       "concluded": 6,
       "all": 7,
       "typed": 5,
-      "taps": 5,
+      "taps": 6,
       "media": 1,
       "modelCalls": 1
     },
@@ -43,10 +43,10 @@
       "modelCalls": 0
     },
     "banco": {
-      "concluded": 7,
+      "concluded": 6,
       "all": 7,
       "typed": 8,
-      "taps": 4,
+      "taps": 3,
       "media": 0,
       "modelCalls": 0
     },
@@ -320,7 +320,7 @@
       "actionId": "receipts.record",
       "concludedInChat": true,
       "typed": 1,
-      "taps": 1,
+      "taps": 2,
       "media": 0,
       "modelCalls": 0
     },
@@ -517,11 +517,12 @@
       "persona": "banco",
       "role": "baker",
       "actionId": "bookings.set_status",
-      "concludedInChat": true,
+      "concludedInChat": false,
       "typed": 1,
-      "taps": 1,
+      "taps": 0,
       "media": 0,
-      "modelCalls": 0
+      "modelCalls": 0,
+      "reason": "Il ritiro non ha un prezzo concordato. Il banco lo completa sul sito prima della consegna."
     },
     {
       "id": "B07",

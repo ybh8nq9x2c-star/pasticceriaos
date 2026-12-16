@@ -4,7 +4,7 @@
 import { describe, expect, it } from 'vitest';
 import { pickupCoverage, type CoverageOrder } from '@/modules/production/pickup-coverage';
 import {
-  availabilityNote, checkCounterSale, counterAvailability, decisionBasis, freeLabel, overrideNote, saleWarning, uncertaintyNotes, unlinkedNote,
+  availabilityNote, checkCounterSale, counterAvailability, counterReservations, decisionBasis, freeLabel, overrideNote, saleWarning, uncertaintyNotes, unlinkedNote,
   type CounterStock,
 } from '../counter-availability';
 
@@ -33,6 +33,39 @@ const TWELVE: CoverageOrder[] = [
 const DELIVERED_AND_OPEN: CoverageOrder[] = [order('a', 'Sig.ra Bianchi', '08:30:00', 'delivered', brioche(6)), TWELVE[1]];
 const one = (orders: CoverageOrder[] | null, s: CounterStock[] | null) => counterAvailability({ stock: s, orders });
 const cart = (quantity: number) => [{ recipeId: BRIOCHE, name: 'Brioche', quantity }];
+
+describe('Pezzi riservati al banco e nella produzione', () => {
+  it('riserva i pezzi ottenuti, poi li libera contestualmente alla vendita senza sottrarli di nuovo', () => {
+    const ready = order('x', 'Bar', '11:00', 'ready', brioche(2));
+    const before = one([ready], stock(10));
+    expect(counterReservations(before)).toMatchObject([{ onHand: 10, reservedNow: 2, free: 8, missing: 0 }]);
+    expect(checkCounterSale(before, cart(9)).needsConfirm).toBe(true);
+    const after = one([{ ...ready, status: 'delivered' }], [{ ...stock(8, 2)[0], linkedToday: 2 }]);
+    expect(counterReservations(after)).toEqual([]);
+    expect(after.products[0]).toMatchObject({ free: 8, reserved: 0, doubt: null });
+    expect(one([{ ...ready, status: 'cancelled' }], stock(10)).products[0].free).toBe(10);
+  });
+
+  it('distingue il banco non letto, vuoto e sotto zero', () => {
+    expect(counterReservations(one(TWELVE, null))).toBeNull();
+    expect(counterReservations(one(null, stock(5)))).toBeNull();
+    for (const rows of [[], stock(-1)]) {
+      expect(counterReservations(one(TWELVE, rows))).toMatchObject([{ reserved: 12, reservedNow: 0, missing: 12, free: 0 }]);
+    }
+  });
+
+  it('le consegne da verificare riducono la riserva disponibile anche nella previsione del piano', () => {
+    const av = one(DELIVERED_AND_OPEN, stock(10));
+    const reservation = counterReservations(av)![0];
+    expect(reservation).toMatchObject({ reserved: 6, reservedNow: 4, missing: 2, free: 0, uncertain: true });
+    const plan = pickupCoverage({
+      date: DAY, until: null, orders: DELIVERED_AND_OPEN, recipes: [{ id: BRIOCHE, name: 'Brioche', piecesPerBatch: 12 }],
+      plan: { id: 'p', status: 'draft', items: [{ recipeId: BRIOCHE, batches: 1, postedBatches: 0 }] },
+      produced: {}, counter: { [BRIOCHE]: { onHand: 10, produced: 0, unverifiedDeliveries: 6 } },
+    });
+    expect(plan.products[0]).toMatchObject({ counter: { reservedNow: 4, missing: 2, free: 0 }, missing: 0, free: 10 });
+  });
+});
 
 describe('counterAvailability — a banco, per i ritiri, liberi ora', () => {
   it('70 a banco, 72 per i ritiri: zero liberi, ne mancano 2 al ritiro delle 09:00; l\'annullata non conta, «pronto» resta nel saldo', () => {

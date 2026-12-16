@@ -31,7 +31,7 @@ import * as sales from '@/modules/sales/service';
 import { readDecisionQueue } from '@/modules/activity/queue-service';
 import type { OutMessage } from '../meta';
 import { ACTIONS } from '../registry';
-import { addMember, body, buttonsOf, connectSupplierOrg, count, createWorld, stockOf, titleId, verbId, type Chat, type Member, type World } from './world';
+import { activateTestPos, addMember, body, buttonsOf, connectSupplierOrg, count, createWorld, stockOf, titleId, verbId, type Chat, type Member, type World } from './world';
 
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const dmy = (iso: string) => iso.split('-').reverse().join('/');
@@ -262,6 +262,8 @@ interface Flow {
   done: RegExp;
   /** Verifica dell'effetto sul gestionale, quando c'è. */
   effect?: () => Promise<void>;
+  /** Se l'azione prosegue sul sito, la risposta in chat non conclude l'attività. */
+  finishOnSite?: string;
 }
 
 interface Measured { id: string; persona: string; role: string; actionId: string | null; concludedInChat: boolean; typed: number; taps: number; media: number; modelCalls: number; reason?: string }
@@ -325,7 +327,7 @@ describe('C · giornata completa per ruolo: ogni attività del campione, in chat
       steps: () => [{ say: 'Annulla l\'ordine di Molino' }, { tap: 'confirm' }], done: /annullato/ },
     { id: 'R01', who: 'receiving', before: async () => { await w.chat.tap(verbId(await w.chat.say('Apri il ricevimento dell\'ordine di Bianchi'), 'confirm')); },
       steps: () => [{ say: 'Ci sono ricevimenti aperti?' }], done: /Bianchi/ },
-    { id: 'R02', who: 'receiving', steps: () => [{ say: 'Di burro ne aspettavo 10 kg, ne sono arrivati 8, gli altri venerdì' }, { tap: 'confirm' }], done: /Burro/ },
+    { id: 'R02', who: 'receiving', steps: () => [{ say: 'Di burro ne aspettavo 10 kg, ne sono arrivati 8, gli altri venerdì' }, { tapTitle: 'Ordine esterno' }, { tap: 'confirm' }], done: /Burro/ },
     { id: 'R03', who: 'receiving', steps: () => [{ say: 'È arrivato tutto l\'ordine di Bianchi' }, { tap: 'confirm' }], done: /Burro/ },
     { id: 'R04', who: 'receiving', steps: () => [{ say: 'Sono arrivati 8 kg di mandorle' }, { tap: 'first' }, { tap: 'confirm' }], done: /Mandorle: 8 kg caricati a magazzino \(senza ordine\)/,
       effect: async () => { expect(await stockOf(w, w.ingredients.mandorle)).toBe(13); } },
@@ -363,9 +365,13 @@ describe('C · giornata completa per ruolo: ogni attività del campione, in chat
     { id: 'B05', who: 'counter', steps: () => [{ say: 'Prenotazione per venerdì alle 10: 12 brioche' }, { say: 'Maria Bruni' }, { tap: 'confirm' }], done: /Maria Bruni|Prenotazione/ },
     { id: 'B04', who: 'counter', steps: () => [{ say: 'che prenotazioni ho venerdì?' }], done: /Maria Bruni/ },
     { id: 'B06', who: 'counter',
-      before: async () => { await w.chat.tap(verbId(await w.chat.say('Conferma la prenotazione di Maria Bruni'), 'confirm')); },
-      steps: () => [{ say: 'Maria Bruni ha ritirato' }, { tap: 'confirm' }], done: /Prenotazione di Maria Bruni segnata come ritirata/,
-      effect: async () => { expect((await w.site(() => customers.listCustomerOrders(true))).find((o) => o.customerName === 'Maria Bruni')?.status).toBe('delivered'); } },
+      before: async () => {
+        await w.chat.tap(verbId(await w.chat.say('Conferma la prenotazione di Maria Bruni'), 'confirm'));
+        await w.chat.tap(verbId(await w.chat.say('La prenotazione di Maria Bruni è pronta'), 'confirm'));
+      },
+      steps: () => [{ say: 'Maria Bruni ha ritirato' }], done: /conferma insieme la consegna e la vendita/,
+      finishOnSite: 'Il ritiro non ha un prezzo concordato. Il banco lo completa sul sito prima della consegna.',
+      effect: async () => { expect((await w.site(() => customers.listCustomerOrders(true))).find((o) => o.customerName === 'Maria Bruni')?.status).toBe('ready'); } },
     { id: 'B02', who: 'counter', steps: () => [{ say: 'Butto 3 brioche' }, { tap: 'confirm' }], done: /Brioche/ },
     { id: 'B07', who: 'counter', steps: () => [{ say: 'scontrini di oggi' }], done: /Scontrini di oggi/ },
     { id: 'B03', who: 'counter', steps: () => [{ say: 'Chiudo il banco: butto 4 brioche' }, { tap: 'confirm' }], done: /Chiusura del banco salvata/ },
@@ -417,9 +423,10 @@ describe('C · giornata completa per ruolo: ogni attività del campione, in chat
       expect(said, `${flow.id} · ultima risposta`).toMatch(flow.done);
       expect(said, flow.id).not.toMatch(/non ho la certezza|Non ho capito|Non posso/i);
       if (flow.effect) await flow.effect();
-      // Conclusa: nessuna proposta lasciata aperta da questa attività.
+      // Anche un rinvio al sito deve lasciare la chat senza proposte aperte.
       expect(await openProposals(w), `${flow.id} · proposte aperte`).toBe(0);
-      m.concludedInChat = true;
+      if (flow.finishOnSite) m.reason = flow.finishOnSite;
+      else m.concludedInChat = true;
       results.push(m);
     });
   }
@@ -451,14 +458,14 @@ describe('C · giornata completa per ruolo: ogni attività del campione, in chat
     if (results.length === FLOWS.length) writeFileSync(join(process.cwd(), 'reports/reduction-system/day-simulation.json'), `${JSON.stringify(report, null, 2)}\n`);
 
     expect(results).toHaveLength(FLOWS.length);
-    expect(report.total).toEqual({ concluded: 43, all: 44, ratio: 0.9773 });
+    expect(report.total).toEqual({ concluded: 42, all: 44, ratio: 0.9545 });
     expect(Object.fromEntries(Object.entries(byPersona).map(([k, v]) => [k, `${v.concluded}/${v.all}`]))).toEqual({
-      titolare: '15/15', amministrazione: '7/7', ricevimento: '6/7', laboratorio: '7/7', banco: '7/7', consultazione: '1/1',
+      titolare: '15/15', amministrazione: '7/7', ricevimento: '6/7', laboratorio: '7/7', banco: '6/7', consultazione: '1/1',
     });
     // Riduzione: nessuna attività chiede più di un gesto di conferma; il modello serve solo per i media.
     for (const r of rows.filter((x) => x.concludedInChat)) {
-      // Due eccezioni dichiarate: una scelta prima della conferma (quale anomalia; merce senza ordine).
-      expect(r.taps, `${r.id} · conferme`).toBeLessThanOrEqual(['A04', 'R04'].includes(r.id) ? 2 : 1);
+      // Prima della conferma si sceglie l’anomalia, il tipo di ordine o la merce senza ordine.
+      expect(r.taps, `${r.id} · conferme`).toBeLessThanOrEqual(['A04', 'R02', 'R04'].includes(r.id) ? 2 : 1);
       expect(r.modelCalls, `${r.id} · chiamate al modello`).toBe(r.media);
     }
     expect(rows.filter((r) => r.typed + r.media > 1).map((r) => r.id).sort()).toEqual(['A07', 'B05']);
@@ -498,14 +505,15 @@ describe('D · cambio turno e rete intermittente: si riprende senza ricopiare', 
     expect(body(await evening.chat.tap(verbId(extra, 'confirm')))).toMatch(/in più rispetto al piano \(le 2 dosi previste erano già registrate\)/);
   });
 
-  it('ritiro in un gesto: «ha ritirato» su una prenotazione confermata segna anche i passi in mezzo; la conferma non si salta', async () => {
+  it('con la cassa POS «ha ritirato» include i passi intermedi solo dopo la conferma della prenotazione', async () => {
+    await activateTestPos(w);
     const status = async (name: string) => (await w.site(() => customers.listCustomerOrders(true))).find((o) => o.customerName === name)?.status;
     await morning.chat.say('Prenotazione per venerdì alle 10: 12 brioche');
     await morning.chat.tap(verbId(await morning.chat.say('Lucia Neri'), 'confirm'));
     expect(await status('Lucia Neri')).toBe('pending');
     // Da confermare: il ritiro non salta la conferma, che è una decisione.
     const early = await evening.chat.say('Lucia Neri ha ritirato');
-    expect(body(early)).toMatch(/è «Da confermare»: da lì non può passare direttamente a «Consegnato»/);
+    expect(body(early)).toContain('non può passare direttamente da «Da confermare» a «Consegnato»');
     expect(early.every((m) => m.type === 'text')).toBe(true);
     await evening.chat.tap(verbId(await evening.chat.say('Conferma la prenotazione di Lucia Neri'), 'confirm'));
     expect(await status('Lucia Neri')).toBe('confirmed');

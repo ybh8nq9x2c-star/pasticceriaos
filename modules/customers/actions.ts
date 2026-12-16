@@ -9,7 +9,6 @@ import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
 import type { ActionState } from '@/lib/utils';
 import * as service from './service';
-import { getSalesRegime } from '@/modules/sales/analytics';
 
 export async function createCustomerOrderAction(
   _prev: ActionState,
@@ -33,8 +32,11 @@ export async function createCustomerOrderAction(
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
+  revalidatePath('/inventory/ritiri');
   revalidatePath('/customers');
   revalidatePath('/dashboard');
+  revalidatePath('/banco');
+  revalidatePath('/production');
   // V5: la lista mostra la ricevuta della prenotazione appena registrata.
   redirect(`/customers?creata=${created.id}${created.replayed ? '&gia=1' : ''}`);
 }
@@ -49,36 +51,12 @@ export async function changeCustomerOrderStatusAction(
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
+  revalidatePath('/inventory/ritiri');
   revalidatePath('/customers');
   revalidatePath('/customers/' + orderId);
   revalidatePath('/banco');
   revalidatePath('/production');
   revalidatePath('/dashboard');
+  if (formData.get('status') === 'delivered') redirect('/customers?consegnata=1');
   return { status: 'success', message: 'Stato aggiornato.' };
-}
-
-/**
- * P0-C — "Consegnato" chiude il ritiro E propone subito la vendita.
- * Segna delivered (stessa validazione di sempre) poi porta al form vendita
- * PRECOMPILATO dalle righe della prenotazione: il banco scala solo quando
- * l'operatore conferma la vendita — mai stock implicito, tutto auditabile
- * (la vendita nasce dal form, con nota che cita l'ordine).
- */
-export async function deliverAndProposeSaleAction(orderId: string): Promise<ActionState> {
-  let regime: 'manual' | 'pos';
-  try {
-    // Letto PRIMA di scrivere: se il regime non si legge, il ritiro non cambia stato a metà.
-    regime = (await getSalesRegime()).regime;
-    await service.changeCustomerOrderStatus(orderId, { status: 'delivered' });
-  } catch (err) {
-    return { status: 'error', error: getErrorMessage(err) };
-  }
-  revalidatePath('/customers');
-  revalidatePath('/customers/' + orderId);
-  revalidatePath('/banco');
-  revalidatePath('/dashboard');
-  // Regime POS (ADR 015): la vendita è lo scontrino battuto in cassa. «Consegnato» chiude il
-  // ritiro e basta: nessun secondo form, nessun secondo scarico del banco.
-  if (regime === 'pos') redirect('/customers?consegnata=1');
-  redirect(`/sales/new?ordine=${orderId}`);
 }

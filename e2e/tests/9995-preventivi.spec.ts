@@ -1,8 +1,9 @@
 // Solo stack locale. Ogni prova prende in prestito un titolare e crea una pasticceria senza piano né vendite.
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openPage } from '../helpers/open-page';
 import { S3_PROFILES } from '../helpers/accounts';
-import { hasHorizontalOverflow } from '../helpers/audit';
+import { hasHorizontalOverflow, snap } from '../helpers/audit';
 import { login } from '../helpers/flows';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
@@ -53,7 +54,7 @@ for (const width of [390, 1440]) {
     await withBakery(browser, baseURL, width, async ({ page, org, user, cake }) => {
       const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
       const pageFit = async () => expect(await hasHorizontalOverflow(page)).toBe(false);
-      await page.goto('/customers');
+      await openPage(page, '/customers');
       await page.getByRole('link', { name: 'Preventivi', exact: true }).click();
       await page.getByRole('link', { name: 'Nuovo preventivo' }).click();
       await page.locator('input[name="customerName"]').fill('Maria Rossi');
@@ -138,25 +139,30 @@ for (const width of [390, 1440]) {
       db(`begin; set local role authenticated;
         set local request.jwt.claims = '{"sub":"${user}","role":"authenticated"}';
         select public.complete_production_plan('${planId}',gen_random_uuid(),null); commit;`);
-      await page.goto('/customers');
+      await openPage(page, '/customers');
       await click('→ In produzione');
       await click('→ Pronto');
-      await click('→ Consegnato · registra vendita');
+      await page.getByRole('link', { name: 'Consegna e vendita' }).click();
       await page.waitForURL(url => url.pathname === '/sales/new' && url.searchParams.get('ordine') === orderId);
       await expect(page.getByLabel('Prezzo unitario')).toHaveValue('120');
       await expect(page.getByTestId('pickup-sale-due')).toContainText('80,00');
+      await pageFit();
+      expect(db(`select status from public.customer_orders where id='${orderId}'`)).toBe('ready');
       await page.locator('input[name="collect"]').check();
-      await click('Registra vendita');
+      await snap(page, 'ritiro-acconto-' + width);
+      await click('Consegna e registra vendita');
       await page.waitForURL(/\/sales\/[a-f0-9-]{36}/);
+      await expect(page.getByTestId('sale-pickup')).toContainText('Saldo registrato con la vendita · 80,00 €');
+      expect(db(`select status from public.customer_orders where id='${orderId}'`)).toBe('delivered');
       const payments = () => db(`select kind,amount::int from public.customer_payments where order_id='${orderId}' order by kind`);
       expect(payments()).toBe('balance|80\ndeposit|40');
       const sales = () => db(`select total_amount::int from public.sales where organization_id='${org}'`);
       expect(sales()).toBe('120');
-      await page.goto('/sales/new?ordine=' + orderId);
+      await openPage(page, '/sales/new?ordine=' + orderId);
       await expect(page.getByRole('heading', { name: 'Vendita del ritiro già registrata' })).toBeVisible();
       expect(sales()).toBe('120');
       expect(payments()).toBe('balance|80\ndeposit|40');
-      await page.goto('/customers/' + orderId);
+      await openPage(page, '/customers/' + orderId);
       await expect(page.getByTestId('customer-paid')).toContainText('120,00');
       await expect(page.getByTestId('customer-due')).toHaveText('0,00 €');
 
@@ -167,7 +173,7 @@ for (const width of [390, 1440]) {
         select public.reverse_sale('${saleId}'); commit;`);
       await page.reload();
       await expect(page.getByRole('link', { name: 'Vendita stornata 1' })).toHaveAttribute('href', '/sales/' + saleId);
-      await page.goto('/sales/new?ordine=' + orderId);
+      await openPage(page, '/sales/new?ordine=' + orderId);
       await expect(page.getByTestId('pickup-sale-due')).toHaveText('Nessun saldo da incassare');
       await expect(page.locator('input[name="collect"]')).toHaveCount(0);
       await page.locator('#sale-externalSaleId').fill('sostitutiva-' + orderId);
@@ -182,7 +188,7 @@ for (const width of [390, 1440]) {
 test('Prenotazione senza preventivo, ricetta collegata dopo, saldo, annullamento e rimborso', async ({ browser, baseURL }) => {
   await withBakery(browser, baseURL, 390, async ({ page, org, cake }) => {
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
-    await page.goto('/customers/new');
+    await openPage(page, '/customers/new');
     await page.locator('input[name="customerName"]').fill('Anna Prova');
     await page.locator('input[name="pickupDate"]').fill(db(`select ${today}`));
     await page.locator('input[name="description"]').fill('Dolce da personalizzare');
@@ -223,7 +229,7 @@ test('Prenotazione senza preventivo, ricetta collegata dopo, saldo, annullamento
 test('Prenotazione diretta, completa un prezzo mancante e registra un acconto prima del ritiro', async ({ browser, baseURL }) => {
   await withBakery(browser, baseURL, 390, async ({ page, org }) => {
     const click = (name: string) => page.getByRole('button', { name, exact: true }).click();
-    await page.goto('/customers/new');
+    await openPage(page, '/customers/new');
     await page.locator('[name="customerName"]').fill('Bianca Prova');
     await page.locator('[name="pickupDate"]').fill(db(`select ${today}`));
     await page.locator('input[name="description"]').fill('Candelina');
@@ -259,7 +265,7 @@ test('Prenotazione diretta, completa un prezzo mancante e registra un acconto pr
 
 test('Chat del sito dal telefono, conferma del preventivo, piano e pagamento visibile nella scheda', async ({ browser, baseURL }) => {
   await withBakery(browser, baseURL, 390, async ({ page, org, cake }) => {
-    await page.goto('/customers/quotes');
+    await openPage(page, '/customers/quotes');
     const panel = page.getByTestId('agent-panel');
     const thread = panel.getByTestId('agent-thread');
     const say = async (text: string) => {
@@ -286,12 +292,18 @@ test('Chat del sito dal telefono, conferma del preventivo, piano e pagamento vis
     expect(db(`select count(*) from public.customer_payments where order_id='${orderId}'`)).toBe('0');
     await confirm('Registra acconto');
     await expect(thread).toContainText('Acconto registrato per Maria Rossi');
-    await page.goto('/customers/' + orderId);
+    await openPage(page, '/customers/' + orderId);
     await expect(page.getByTestId('customer-due')).toHaveText('80,00 €');
     await page.getByTestId('agent-entry').tap();
+    // La cronologia finisce con il riepilogo inviato dopo l’acconto. La nuova domanda
+    // genera un riepilogo identico con un nuovo pulsante e disattiva il precedente.
+    const replies = thread.getByTestId('agent-msg-agent');
+    await expect(replies.last()).toContainText('versato 40,00 € · da incassare 80,00 €');
+    const before = await replies.count();
     await panel.getByRole('button', { name: 'Saldo della prenotazione' }).tap();
-    await expect(thread).toContainText('da incassare 80,00 €');
-    await confirm('Registra saldo');
+    const detail = replies.nth(before);
+    await expect(detail).toContainText('da incassare 80,00 €');
+    await detail.getByRole('button', { name: 'Registra saldo', exact: true }).tap();
     await expect(thread).toContainText('Resta da incassare 0,00 €');
     await confirm('Registra saldo');
     await expect(thread).toContainText('Saldo registrato per Maria Rossi');
@@ -299,5 +311,33 @@ test('Chat del sito dal telefono, conferma del preventivo, piano e pagamento vis
     await expect(page.getByTestId('customer-due')).toHaveText('0,00 €');
     expect(db(`select count(*) from public.sales where organization_id='${org}'`)).toBe('0');
     expect(await hasHorizontalOverflow(page)).toBe(false);
+  });
+});
+
+test('Dal banco, ritiro già pagato. Un solo scarico e nessun nuovo incasso', async ({ browser, baseURL }) => {
+  await withBakery(browser, baseURL, 390, async ({ page, org, user, cake }) => {
+    const id = randomUUID();
+    db(`insert into public.finished_goods_movements (organization_id,recipe_id,movement_type,quantity_delta,performed_by)
+        values ('${org}','${cake}','production_output',10,'${user}');
+      insert into public.customer_orders (id,organization_id,customer_name,pickup_date,status,total_amount,deposit_paid,created_by)
+        values ('${id}','${org}','Anna Saldo',${today},'ready',60,60,'${user}');
+      insert into public.customer_order_items (customer_order_id,recipe_id,description,quantity,unit_price,sort_order)
+        values ('${id}','${cake}','Torta di prova',2,30,0)`);
+    await openPage(page, '/banco');
+    await expect(page.getByTestId('reservation-facts')).toContainText('Riservati 2 su 2');
+    await page.getByRole('link', { name: 'Consegna e registra la vendita per Anna Saldo' }).click();
+    await expect(page.getByText(/Ordine già pagato/)).toBeVisible();
+    await snap(page, 'ritiro-saldato');
+    await expect(page.locator('input[name="collect"]')).toHaveCount(0);
+    expect(await hasHorizontalOverflow(page)).toBe(false);
+    await page.getByRole('button', { name: 'Consegna e registra vendita' }).click();
+    await page.waitForURL(/\/sales\/[a-f0-9-]{36}/);
+    await expect(page.getByTestId('sale-pickup')).toContainText('Nessun nuovo incasso');
+    await openPage(page, '/sales/new?ordine=' + id);
+    await expect(page.getByRole('heading', { name: 'Vendita del ritiro già registrata' })).toBeVisible();
+    expect(db(`select status,deposit_paid::int from public.customer_orders where id='${id}'`)).toBe('delivered|60');
+    expect(db(`select count(*) from public.customer_payments where order_id='${id}'`)).toBe('0');
+    expect(db(`select total_amount::int from public.sales where organization_id='${org}'`)).toBe('60');
+    expect(db(`select current_quantity::int from public.finished_goods_levels where recipe_id='${cake}'`)).toBe('8');
   });
 });

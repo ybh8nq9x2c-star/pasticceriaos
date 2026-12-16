@@ -16,6 +16,7 @@ import { runWithChannelClient } from '@/lib/supabase/channel-context';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
 import * as marketplace from '@/modules/marketplace/service';
+import { setSalesRegime } from '@/modules/sales/analytics';
 import { handleInbound, type EngineDeps } from '../engine';
 import type { ClaudeDeps } from '../claude';
 import { startLink } from '../link';
@@ -478,6 +479,16 @@ export async function createPerson(db: SupabaseClient, tag: string, options: { e
   if (created.error || !created.data.user) throw new Error(`persona sintetica: ${created.error?.message}`);
   const session = await ownerSession(email, password);
   return { userId: created.data.user.id, email, site: <T,>(fn: () => Promise<T>) => runWithChannelClient({ client: session, channel: 'whatsapp' }, fn) };
+}
+
+/** Simula la prima ricevuta verificata della cassa prima di attivare il regime POS dal sito. */
+export async function activateTestPos(world: World) {
+  assertLocalStack();
+  const { error } = await world.db.from('pos_configs').insert({
+    organization_id: world.orgId, provider: 'mipos', store_id: 'STORE-' + world.orgId, is_active: true, verified_at: new Date().toISOString(),
+  });
+  if (error) throw error;
+  await world.site(() => setSalesRegime('pos'));
 }
 
 // ── Letture di controllo (service role, sempre filtrate per organizzazione) ──

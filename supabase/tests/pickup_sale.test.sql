@@ -37,7 +37,16 @@ begin
     perform public.register_pickup_sale(booking,payload,40,80,request_key);
     raise exception 'Venduto prima del ritiro';
   exception when sqlstate 'P0290' then null; end;
-  update public.customer_orders set status='delivered' where id=booking;
+  update public.customer_orders set status='ready' where id=booking;
+  begin
+    update public.customer_orders set status='delivered' where id=booking;
+    raise exception 'Consegna manuale senza vendita';
+  exception when sqlstate 'P0290' then null; end;
+  begin
+    perform public.register_pickup_sale(booking,payload,0,0,gen_random_uuid());
+    raise exception 'Saldo obsoleto accettato senza richiesta di incasso';
+  exception when sqlstate 'P0290' then null; end;
+  assert (select status='ready' from public.customer_orders where id=booking);
 
   for bad in select * from (values
     (jsonb_set(payload,'{lines,0,quantity}','2')),
@@ -65,6 +74,7 @@ begin
   -- Il totale eventualmente ricevuto dal modulo non può sostituire i prezzi del ritiro.
   payload:=payload||'{"total_amount":80}'::jsonb;
   result:=public.register_pickup_sale(booking,payload,40,80,request_key);
+  assert (select status='delivered' from public.customer_orders where id=booking);
   sold:=(result->>'id')::uuid;
   assert (result->>'linked')::int=1 and (result->>'replayed')::boolean=false;
   assert (select total_amount=120 from public.sales where id=sold);
@@ -89,7 +99,10 @@ begin
 
   -- Senza richiesta esplicita di incasso resta il residuo di 80 euro.
   no_balance:=public.create_customer_order('Mario',null,null,day,null,null,40,items);
+  -- Ritiro storico già consegnato prima della migrazione.
+  reset role;
   update public.customer_orders set status='delivered' where id=no_balance;
+  set local role authenticated;
   payload:=payload||'{"external_sale_id":"R-124-3"}'::jsonb;
   result:=public.register_pickup_sale(no_balance,payload,40,0,gen_random_uuid());
   assert (select total_amount=120 from public.sales where id=(result->>'id')::uuid);
@@ -100,7 +113,7 @@ begin
   -- Prezzo ancora da concordare. La collisione di scontrino annulla anche il
   -- completamento del prezzo, il pagamento e il collegamento al ritiro.
   new_price:=public.create_customer_order('Ada',null,null,day,null,null,null,items#-'{0,unit_price}');
-  update public.customer_orders set status='delivered' where id=new_price;
+  update public.customer_orders set status='ready' where id=new_price;
   payload:=payload||'{"external_sale_id":"R-124-4","total_amount":120}'::jsonb;
   begin
     perform public.register_pickup_sale(new_price,payload#-'{lines,0,unit_price}',0,0,gen_random_uuid());
@@ -112,7 +125,7 @@ begin
     perform public.register_pickup_sale(new_price,payload,0,120,request_key);
     raise exception 'Collegata una vendita appartenente ad altro scontrino';
   exception when sqlstate 'P0290' then null; end;
-  assert (select total_amount is null from public.customer_orders where id=new_price);
+  assert (select status='ready' and total_amount is null from public.customer_orders where id=new_price);
   assert (select unit_price is null from public.customer_order_items where customer_order_id=new_price);
   assert not exists(select from public.customer_order_sales where order_id=new_price or sale_id=existing);
   assert not exists(select from public.customer_payments where order_id=new_price);
@@ -127,7 +140,7 @@ begin
   assert (select current_quantity=6 from public.finished_goods_levels where recipe_id=cake);
 
   pos_order:=public.create_customer_order('Cassa',null,null,day,null,null,40,items);
-  update public.customer_orders set status='delivered' where id=pos_order;
+  update public.customer_orders set status='ready' where id=pos_order;
   payload:=payload||'{"external_sale_id":"R-124-6"}'::jsonb;
   perform set_config('request.jwt.claims',json_build_object('sub',viewer,'role','authenticated')::text,true);
   assert (select count(*)=3 from public.customer_order_sales);
@@ -155,14 +168,24 @@ begin
   assert (select count(*)=1 from public.customer_order_sales link join public.sales sale on sale.id=link.sale_id
           where link.order_id=booking and sale.status not in ('reversed','void'));
   assert (select current_quantity=6 from public.finished_goods_levels where recipe_id=cake);
+  -- Acconto pari al totale. Scarico dei pezzi, nessun altro incasso.
+  booking:=public.create_customer_order('Lia',null,null,day,null,null,120,items);
+  update public.customer_orders set status='ready' where id=booking;
+  result:=public.register_pickup_sale(booking,payload||'{"external_sale_id":"R-146-PAID"}',120,0,gen_random_uuid());
+  assert (select status='delivered' from public.customer_orders where id=booking);
+  assert (select payment_id is null from public.customer_order_sales where order_id=booking);
+  assert not exists(select from public.customer_payments where order_id=booking);
+  assert (select current_quantity=5 from public.finished_goods_levels where recipe_id=cake);
   perform public.set_sales_regime('pos');
+  update public.customer_orders set status='delivered' where id=pos_order;
+  assert (select status='delivered' from public.customer_orders where id=pos_order);
   begin
     perform public.register_pickup_sale(pos_order,payload,40,80,gen_random_uuid());
     raise exception 'Doppia vendita ammessa con cassa collegata';
   exception when sqlstate 'P0290' then null; end;
   assert not exists(select from public.customer_payments where order_id=pos_order);
   assert not exists(select from public.sales where external_sale_id='R-124-6');
-  assert (select current_quantity=6 from public.finished_goods_levels where recipe_id=cake);
+  assert (select current_quantity=5 from public.finished_goods_levels where recipe_id=cake);
   assert not exists(select from public.inventory_movements);
   reset role;
 

@@ -113,9 +113,9 @@ describe('prenotazione → piano', () => {
   let k = 100;
   const nextKey = () => ++k;
   const recipes = [
-    { id: 'torta', name: 'Torta', basePortions: 8 },
-    { id: 'pane', name: 'Pane', basePortions: 10 },
-    { id: 'frolla', name: 'Frolla', basePortions: 12 },
+    { id: 'torta', name: 'Torta', basePortions: 8, piecesPerBatch: 8 },
+    { id: 'pane', name: 'Pane', basePortions: 10, piecesPerBatch: 10 },
+    { id: 'frolla', name: 'Frolla', basePortions: 12, piecesPerBatch: 12 },
   ];
   const bookings = [
     { id: 'b1', customerName: 'Rossi', items: [{ recipeId: 'torta', recipeName: 'Torta', description: 'Torta', quantity: 10 }, { recipeId: null, recipeName: null, description: 'Torta unicorno', quantity: 1 }] },
@@ -126,6 +126,27 @@ describe('prenotazione → piano', () => {
     const out = applyBookingsToPlan(bookings, recipes, [{ key: 1, recipeId: 'pane', batchCount: '0.5', notes: '' }], nextKey);
     expect(out.rows.find(r => r.recipeId === 'pane')?.batchCount).toBe('0.5');
     expect(out.lines.find(r => r.recipeId === 'pane')?.outcome).toBe('covered');
+  });
+
+  it('detrae la riserva una sola volta tra clienti e conserva le righe già inserite', () => {
+    const twice = [bookings[1], { ...bookings[1], id: 'b3', customerName: 'Neri' }];
+    const rows = [{ key: 1, recipeId: 'pane', batchCount: '0.5', notes: 'extra' }];
+    const held = [{ recipeId: 'pane', reservedNow: 10 }, { recipeId: 'frolla', reservedNow: 12 }];
+    const out = applyBookingsToPlan(twice, recipes, rows, nextKey, held);
+    expect(out.lines).toMatchObject([
+      { recipeId: 'pane', pieces: 10, reservedNow: 10, batches: 0, outcome: 'covered' },
+      { recipeId: 'frolla', pieces: 24, reservedNow: 12, batches: 1, outcome: 'inserted' },
+    ]);
+    expect(out.rows[0]).toEqual(rows[0]);
+    expect(out.rows[1].batchCount).toBe('1');
+    expect(applyBookingsToPlan(twice, recipes, out.rows, nextKey, held).rows).toEqual(out.rows);
+  });
+
+  it('a domanda già coperta dal banco non propone dosi né un piano vuoto', () => {
+    const held = [{ recipeId: 'pane', reservedNow: 5 }, { recipeId: 'frolla', reservedNow: 12 }];
+    const out = applyBookingsToPlan([bookings[1]], recipes, [], nextKey, held);
+    expect(out.rows).toEqual([]);
+    expect(bookingToPlanPassage(out, 1, NOW).next?.href).toBe('/banco#ritiri');
   });
 
   it('inserito / alzato / già coperto / da pianificare a mano', () => {
@@ -155,6 +176,14 @@ describe('prenotazione → piano', () => {
     expect(out.rows[0].batchCount).toBe('3');
     // Stesso lessico del piano: dosi, non infornate.
     expect(bookingToPlanPassage(out, 1, NOW).facts[0].value).toBe('1 prenotazione · Crostata 3 pz → 3 dosi');
+  });
+
+  it('non confonde le porzioni con i pezzi mancanti dopo la riserva', () => {
+    const out = applyBookingsToPlan([bookings[0]], [{ ...recipes[0], piecesPerBatch: null }], [], nextKey,
+      [{ recipeId: 'torta', reservedNow: 2 }]);
+    expect(out.rows).toEqual([]);
+    expect(out.withoutYield).toEqual([{ name: 'Torta', missing: 8 }]);
+    expect(bookingToPlanPassage(out, 1, NOW).tone).toBe('warning');
   });
 
   it('riga vuota iniziale sostituita dalle prenotazioni', () => {

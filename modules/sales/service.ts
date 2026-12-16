@@ -40,7 +40,10 @@ export async function sellPickup(raw: unknown, details: unknown) {
   const session = await requireWriter();
   const pickup = pickupSaleSchema.parse(details);
   const sale = getAdapter('manual').toCanonical(raw);
-  return ingestCanonicalSale(session.organizationId, sale, { pickup, nameFallback: false });
+  // Le voci personalizzate senza ricetta restano da collegare. Non applicare gli alias
+  // della cassa a un articolo che l'operatore ha lasciato senza collegamento.
+  const resolved = new Map(sale.lines.map((line, index) => [index, line.recipeId ?? null]));
+  return ingestCanonicalSale(session.organizationId, sale, { pickup, resolved });
 }
 
 /**

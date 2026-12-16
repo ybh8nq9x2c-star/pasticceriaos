@@ -251,26 +251,18 @@ export async function listSaleLines(orgId: string, saleId: string): Promise<Sale
 
 /** Header di una singola vendita (per la pagina di dettaglio). null se non trovata. */
 export async function getSale(orgId: string, saleId: string): Promise<SaleView | null> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
     .from('sales')
-    .select('id, external_sale_id, source, sold_at, status, total_amount, created_by, created_at, sale_lines(count)')
+    .select(`id, external_sale_id, source, sold_at, status, total_amount, created_by, created_at, sale_lines(count),
+      customer_order_sales(order_id,customer_orders(customer_name),customer_payments(amount))`)
     .eq('organization_id', orgId)
     .eq('id', saleId)
     .maybeSingle();
   if (error) throw mapSupabaseError(error);
   if (!data) return null;
-  const row = data as unknown as {
-    id: string;
-    external_sale_id: string;
-    source: string;
-    sold_at: string;
-    status: string;
-    total_amount: number | null;
-    created_by: string | null;
-    created_at: string;
-    sale_lines: { count: number }[];
-  };
+  const row = data;
+  const pickup = row.customer_order_sales;
   return {
     id: row.id,
     externalSaleId: row.external_sale_id,
@@ -281,6 +273,10 @@ export async function getSale(orgId: string, saleId: string): Promise<SaleView |
     lineCount: row.sale_lines?.[0]?.count ?? 0,
     createdBy: row.created_by,
     createdAt: row.created_at,
+    pickup: pickup?.customer_orders ? {
+      orderId: pickup.order_id, customerName: pickup.customer_orders.customer_name,
+      collected: pickup.customer_payments?.amount ?? null,
+    } : undefined,
   };
 }
 

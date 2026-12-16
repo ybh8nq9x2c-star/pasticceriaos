@@ -116,7 +116,7 @@ describe('Turno di laboratorio · chat e sito', () => {
     expect(await list()).toMatchObject([{ status: 'cancelled' }]);
   });
 
-  it('collega solo la voce indicata e verifica nome e prodotto prima di registrare il ritiro', async () => {
+  it('collega solo la voce indicata e verifica nome e prodotto prima di indicare il ritiro', async () => {
     const { w, tg, tomorrow } = await setup();
     const { id } = await w.site(() => createCustomerOrder({ customerName: 'Pierino', pickupDate: tomorrow, pickupTime: '10:00',
       items: [{ description: 'Brioche vuote', quantity: 2 }] }));
@@ -127,10 +127,12 @@ describe('Turno di laboratorio · chat e sito', () => {
     await tg.tap(tgVerb(assign, 'confirm'));
     expect((await read()).items[0].recipeId).toBe(w.recipes.brioche);
     await w.site(() => changeCustomerOrderStatus(id, { status: 'confirmed' }));
-    expect(confirmable(await tg.say('Pierino ha ritirato le crostate'))).toBe(false);
+    const wrong = await tg.say('Pierino ha ritirato le crostate');
+    expect(confirmable(wrong)).toBe(false);
+    expect(tgText(wrong)).toContain('Non trovo');
     const correct = await tg.say('Pierino ha ritirato le brioscje');
+    expect(confirmable(correct)).toBe(false);
+    expect(tgText(correct)).toContain('/customers/' + id);
     expect((await read()).status).toBe('confirmed');
-    await tg.tap(tgVerb(correct, 'confirm'));
-    expect((await read()).status).toBe('delivered');
   });
 });

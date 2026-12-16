@@ -110,10 +110,22 @@ describe(WEB_UNDER_TEST ? 'Preventivi nel sito' : 'Preventivi su Telegram', () =
     // Cambio turno. Il titolare ritrova la situazione registrata dal collega.
     const desk = await conversation(w);
     expect((await desk.say('Saldo di Maria Rossi')).text).toContain('da incassare 0,00 €');
-    const done = await desk.confirm('Maria Rossi ha ritirato');
-    expect(done.text).toContain('/sales/new?ordine=' + order.id);
-    expect((await state()).order.status).toBe('delivered');
+    await desk.confirm('La prenotazione di Maria Rossi è pronta');
+    const checkout = await desk.say('Maria Rossi ha ritirato');
+    expect(checkout.confirm, checkout.text).toBeTruthy();
+    expect(checkout.text).toContain('40 ×');
+    expect(checkout.text).toContain('da incassare 0,00 €');
+    expect(await state()).toMatchObject({ order: { status: 'ready' }, paid: 120, due: 0 });
     expect(await count(w, 'sales')).toBe(0);
+    const receipt = await desk.tap(checkout.confirm!);
+    expect(receipt.text).toContain('Vendita registrata per 120,00 €');
+    expect(receipt.choice('Registra saldo')).toBeUndefined();
+    await desk.tap(checkout.confirm!);
+    expect(await state()).toMatchObject({ order: { status: 'delivered' }, paid: 120, due: 0, saleId: expect.any(String) });
+    expect((await state()).payments).toHaveLength(2);
+    expect(await count(w, 'sales')).toBe(1);
+    expect(await count(w, 'finished_goods_movements', q => q.eq('movement_type', 'sale_deduction').eq('quantity_delta', -40))).toBe(1);
+    expect(await count(w, 'inventory_movements')).toBe(before);
   });
 
   it('una modifica al preventivo sul sito invalida il pulsante precedente. Un rifiuto non genera piani', async () => {

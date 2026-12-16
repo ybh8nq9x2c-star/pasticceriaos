@@ -68,6 +68,7 @@ export interface SaleView {
   status: string;
   totalAmount: number | null;
   lineCount: number;
+  pickup?: { orderId: string; customerName: string; collected: number | null };
   /** V5: chi l'ha registrata (solo nel dettaglio). */
   createdBy?: string | null;
   createdAt?: string;

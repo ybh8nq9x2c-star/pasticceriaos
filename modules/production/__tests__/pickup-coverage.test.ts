@@ -51,14 +51,15 @@ describe('pickupCoverage — fasce in ordine, destinati mai liberi', () => {
     const before = pickupCoverage(data);
     expect(before.products[0]).toMatchObject({
       available: 19, missing: 1, extraBatches: 0.3, afterExtra: { free: 5, missing: 0 },
-      counter: { onHand: 5, reserved: 20, free: 0, missing: 15 },
+      counter: { onHand: 5, reserved: 20, reservedNow: 5, free: 0, missing: 15 },
     });
     expect(coverageAnswer(before, dayLabel).offer?.label).toBe('Simula +0,3 dosi');
     const after = pickupCoverage({
       ...data, produced: { [BRIOCHE]: 29 },
       plan: { id: 'p', status: 'draft', items: [{ recipeId: BRIOCHE, batches: 1.7, postedBatches: 1.7 }] },
     });
-    expect(after.products[0]).toMatchObject({ available: 22, missing: 0, counter: { onHand: 22, free: 2 } });
+    expect(after.products[0]).toMatchObject({ available: 22, missing: 0, counter: { onHand: 22, reservedNow: 20, free: 2 } });
+    expect(coverageAnswer(after, dayLabel).lines[0]).toContain('Riservati 20 su 20');
   });
 
   it('senza la lettura del banco di oggi nessuna promessa e nessuna nuova dose automatica', () => {
@@ -143,6 +144,18 @@ describe('pickupCoverage — fasce in ordine, destinati mai liberi', () => {
     expect(b.window).toEqual({ booked: 72, missing: 0 });
     expect(b.noTime).toEqual({ booked: 5, missing: 0 });
     expect(b.free).toBe(3);
+  });
+
+  it('assegna i pezzi prima ai ritiri con orario, gli articoli già ritirati senza ricetta non impegnano il piano', () => {
+    const orders = [
+      order('x', 'Bar', null, 'confirmed', brioche(4)),
+      order('y', 'Hotel', '08:00', 'ready', brioche(5)),
+      order('z', 'Caffè', '09:00', 'delivered', [{ id: 'a', recipeId: null, description: 'Torta', quantity: 3 }]),
+    ];
+    const c = pickupCoverage(input({ orders, plan: null, produced: { [BRIOCHE]: 6 } }));
+    expect(c.unlinked).toEqual([]);
+    expect(c.verdict).toBe('covered');
+    expect(c.products[0].slots.map(s => [s.time, s.covered, s.missing])).toEqual([['08:00', 5, 0], [null, 1, 3]]);
   });
 
   it('resa in pezzi sconosciuta: copertura indeterminata per quella ricetta, mai zero', () => {

@@ -9,7 +9,8 @@ import { getPickupCoverage, getPlan, quickProduce, updatePlan } from '@/modules/
 import { planOrder } from '@/modules/customers/quote-service';
 import { counterDay, readCounterAvailability, recordManualSale } from '@/modules/sales/counter-service';
 import { sellPickup } from '@/modules/sales/service';
-import { body, buttonsOf, count, createWorld, linkTelegramChat, stockOf, titleId, verbId, type World } from './world';
+import { setSalesRegime } from '@/modules/sales/analytics';
+import { activateTestPos, body, buttonsOf, count, createWorld, linkTelegramChat, stockOf, titleId, verbId, type World } from './world';
 import { TelegramTestChat, tgText, tgVerb } from './telegram-chat';
 
 let w: World;
@@ -29,16 +30,22 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
     await linkTelegramChat(shop, chatId);
     const chat = new TelegramTestChat(chatId, shop.chat);
     await shop.site(() => quickProduce({ recipeId, batchCount: 3, actualOutput: output, requestKey: randomUUID() }));
-    async function book(quantity: number, delivered = false) {
+    async function book(quantity: number, state: 'confirmed' | 'ready' | 'delivered' = 'confirmed') {
       const { id } = await shop.site(() => customers.createCustomerOrder({
         customerName: 'Bar Centro', pickupDate: day, pickupTime: '09:00',
         items: [{ recipeId, description: 'Brioche', quantity, unitPrice: 1.5 }],
       }));
       await shop.site(() => customers.changeCustomerOrderStatus(id, { status: 'confirmed' }));
-      if (delivered) {
-        for (const status of ['in_production', 'ready', 'delivered'] as const) {
+      if (state !== 'confirmed') {
+        for (const status of ['in_production', 'ready'] as const) {
           await shop.site(() => customers.changeCustomerOrderStatus(id, { status }));
         }
+      }
+      if (state === 'delivered') {
+        // Simula un ritiro POS senza scontrino arrivato prima del passaggio alle vendite manuali.
+        await activateTestPos(shop);
+        await shop.site(() => customers.changeCustomerOrderStatus(id, { status: 'delivered' }));
+        await shop.site(() => setSalesRegime('manual'));
       }
       return id;
     }
@@ -113,7 +120,7 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
   it('54 prodotte e 52 prenotate. Venderne 4 in chat richiede una scelta, lascia un ammanco di 2 e registra 6 euro una volta sola', async () => {
     const { shop, chat, book, coverage, counter } = await setup(54);
     const orderId = await book(52);
-    expect(tgText(await chat.say('Quante brioche posso vendere adesso?'))).toContain('a banco 54 · per i ritiri 52 · liberi ora 2');
+    expect(tgText(await chat.say('Quante brioche posso vendere adesso?'))).toContain('a banco 54 · riservati 52 su 52 per i ritiri · liberi ora 2');
     const before = await chat.say('Ho venduto 4 brioche');
     expect(tgText(before)).toContain('Totale €6,00');
     expect(tgText(before)).toContain('mancheranno 2 pz');
@@ -125,6 +132,7 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
     const sales = await shop.db.from('sales').select('total_amount,notes').eq('organization_id', shop.orgId);
     expect(sales.data).toEqual([{ total_amount: 6, notes: expect.stringContaining('Vendi comunque') }]);
     expect(await counter()).toMatchObject({ onHand: 50, free: 0, missing: 2 });
+    expect(tgText(await chat.say('Quante brioche posso vendere adesso?'))).toContain('riservati 50 su 52 per i ritiri · liberi ora 0');
     expect((await coverage()).products[0]).toMatchObject({ produced: 54, missing: 2, free: 0, counter: { onHand: 50, missing: 2 } });
     expect(body(await shop.chat.say('Ho coperto tutti i ritiri di oggi?'))).toMatch(/ne mancano 2/iu);
     const scheduled = await shop.site(() => planOrder({ orderId, requestKey: randomUUID() }));
@@ -134,12 +142,13 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
 
   it('una consegna senza vendita resta da verificare anche con vendite al passaggio e un secondo ritiro pagato', async () => {
     const { shop, recipeId, chat, book, coverage, counter } = await setup(20);
-    await book(4, true);
+    await book(4, 'delivered');
     expect(await counter()).toMatchObject({ onHand: 20, doubt: { free: 16 } });
-    const orderId = await book(6, true);
+    const orderId = await book(6, 'ready');
     await shop.site(() => sellPickup({
       externalSaleId: randomUUID(), lines: [{ externalProductRef: 'Brioche', recipeId, quantity: 6, unitPrice: 1.5 }],
-    }, { orderId, requestKey: randomUUID(), previousSales: 0, expectedPaid: 0, collect: 0 }));
+    }, { orderId, requestKey: randomUUID(), previousSales: 0, expectedPaid: 0, collect: 9 }));
+    expect((await shop.site(() => customers.getCustomerOrder(orderId))).status).toBe('delivered');
     expect(await counter()).toMatchObject({ onHand: 14, unverifiedDeliveries: 4, doubt: { free: 10 } });
     const sale = await chat.say('Ho venduto 4 brioche');
     expect(tgText(await chat.tap(tgVerb(sale, 'confirm')))).toContain('Vendita salvata');
@@ -154,7 +163,7 @@ describe('disponibilità condivisa tra Telegram, Agente, Banco e ritiri', () => 
 
   it('la vendita manuale risolve il nome prima di avvisare e verifica di nuovo i ritiri alla conferma', async () => {
     const { shop, book, counter } = await setup(10);
-    await book(4, true);
+    await book(4, 'delivered');
     const sale = { externalSaleId: randomUUID(), lines: [{ externalProductRef: 'Brioche', quantity: 7, unitPrice: 1.5 }] };
     const first = await shop.site(() => recordManualSale(sale));
     if (first.kind !== 'confirm') throw new Error('Manca l’avviso prima della vendita');

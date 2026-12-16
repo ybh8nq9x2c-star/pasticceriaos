@@ -57,6 +57,8 @@ export async function recordSaleAction(_prev: RecordSaleState, formData: FormDat
       });
       revalidatePath('/customers');
       revalidatePath('/customers/' + orderId);
+      revalidatePath('/production');
+      revalidatePath('/activity');
     } else {
       const result = await counter.recordManualSale(sale, formField(formData, 'confirmed') || undefined);
       if (result.kind === 'confirm') {

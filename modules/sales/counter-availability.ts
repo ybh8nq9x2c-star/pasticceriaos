@@ -7,9 +7,8 @@
 //                 e non ancora registrata NON è a banco;
 //   vendita       ogni vendita registrata lo scarica (sale_deduction), senza limite sul saldo;
 //   «Pronto»      è solo lo stato della prenotazione: nessun movimento, i pezzi restano nel saldo;
-//   «Consegnato»  è solo lo stato della prenotazione: nessun movimento. Il banco scende se e quando si registra
-//                 la vendita del ritiro (proposta dopo «Consegnato» nel regime manuale, scontrino della cassa
-//                 nel regime POS). La vendita del ritiro ha un legame esplicito dalla 124;
+//   «Consegnato»  libera la riserva. Solo la vendita scarica il banco (in manuale insieme alla consegna,
+//                 in regime POS con lo scontrino della cassa). Restano possibili consegne storiche senza vendita;
 //   «Annullato»   la prenotazione non chiede più pezzi.
 //
 // Due dati sono certi: il saldo del registro e i pezzi dei ritiri di oggi ancora aperti.
@@ -37,7 +36,7 @@
 // pianificare. Il raggruppamento dei ritiri (fasce, stati, annullate, voci senza ricetta) è lo stesso.
 // =============================================================================
 
-import { allocate, groupPickups, orderedSlots, type CoverageOrder } from '@/modules/production/pickup-coverage';
+import { allocate, counterReservation, groupPickups, orderedSlots, type CoverageOrder } from '@/modules/production/pickup-coverage';
 import type { CustomerOrder } from '@/modules/customers/types';
 import type { FinishedGoodTheoretical } from '@/modules/reporting/types';
 
@@ -114,6 +113,15 @@ export interface CounterAvailability {
   unlinked: UnlinkedPickup[];
 }
 
+/** Include i prodotti prenotati anche quando il banco è vuoto e la vendita rapida non ha una tessera. */
+export function counterReservations(availability: CounterAvailability) {
+  if (!availability.stockKnown || !availability.pickupsKnown) return null;
+  return availability.products.flatMap(p => p.reserved ? [{
+    recipeId: p.recipeId, name: p.name,
+    ...counterReservation(p.onHand, p.reserved, p.unverifiedDeliveries),
+  }] : []);
+}
+
 const sum = (xs: number[]) => xs.reduce((a, b) => a + b, 0);
 
 type OpenSlot = ProductAvailability['openSlots'][number];
@@ -163,9 +171,7 @@ export function counterAvailability(input: CounterInput): CounterAvailability {
   });
   products.sort((a, b) => a.name.localeCompare(b.name, 'it'));
 
-  const delivered = new Set((input.orders ?? []).filter((o) => o.status === 'delivered').map((o) => o.id));
   const unlinked = groups.unlinked
-    .filter((u) => !delivered.has(u.orderId))
     .map((u) => ({ customerName: u.customerName, time: u.time, description: u.description, quantity: u.quantity }));
   return { stockKnown, pickupsKnown, products, unlinked };
 }

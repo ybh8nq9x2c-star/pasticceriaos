@@ -12,7 +12,7 @@ import { pendingSales, shiftAlerts } from '@/modules/reporting/shift';
 import { getFinishedGoodsTheoretical } from '@/modules/reporting/service';
 import { counterDay, getCounterPrices, getQuickSoldToday } from '@/modules/sales/counter-service';
 import { listOrderAccounts } from '@/modules/customers/quote-service';
-import { availabilityFromReads, availabilityNote, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
+import { availabilityFromReads, availabilityNote, counterReservations, fmtPieces, freeLabel, uncertaintyNotes, unlinkedNote } from '@/modules/sales/counter-availability';
 import { getSalesDaily, getSalesRegime } from '@/modules/sales/analytics';
 import { COVERAGE_LABEL, coverageDetail, isUnknown } from '@/modules/sales/coverage';
 import { romeToday } from '@/modules/sales/period';
@@ -21,6 +21,8 @@ import { QuantityFact } from '@/components/ui/QuantityFact';
 import { SourceStamp } from '@/components/ui/SourceStamp';
 import { QuickSale } from '@/components/banco/QuickSale';
 import { LotLabels } from '@/components/production/LotLabels';
+import { ReservationFacts } from '@/components/production/ReservationFacts';
+import { CUSTOMER_ORDER_STATUS_LABELS } from '@/modules/customers/types';
 import { sectionSource, settleSources } from '@/lib/source-status';
 import { recordedStockFact } from '@/lib/fact-state';
 
@@ -49,12 +51,17 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   // di oggi: una lettura che cresce con lo storico e che il Banco rifaceva a ogni vendita.
   const pickups = (values.righe ?? [])
     .filter(({ order }) => order.status !== 'delivered' && order.status !== 'cancelled')
-    .map(({ order: o, due, paid }) => ({ highlighted: !!ricetta && o.items.some(i => i.recipeId === ricetta), due, paid, total: o.totalAmount, id: o.id, customerName: o.customerName, pickupTime: o.pickupTime, piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0) }))
+    .map(({ order: o, due, paid, saleId }) => ({
+      ...o, saleId, due, paid, highlighted: !!ricetta && o.items.some(i => i.recipeId === ricetta),
+      piecesCount: o.items.reduce((sum, item) => sum + item.quantity, 0),
+    }))
     .sort((a, b) => (a.pickupTime ?? '99').localeCompare(b.pickupTime ?? '99'));
   const canWrite = session.role !== 'viewer';
   // Pezzi liberi ora (O-01): a banco secondo il registro meno i ritiri di oggi ancora aperti. Le dosi ancora da
   // sfornare non contano finché la sfornata non è registrata; i ritiri non letti restano «non letti», mai zero.
   const availability = availabilityFromReads(values.banco ?? null, values.righe?.map(a => a.order) ?? null, values.rapide ?? null);
+  const reservations = counterReservations(availability);
+  const heldByRecipe = new Map(reservations?.map(r => [r.recipeId, r.reservedNow]));
   const byRecipe = new Map(availability.products.map((p) => [p.recipeId, p]));
   const products = goods.filter((g) => g.remainingTheoretical > 0)
     .map((g) => {
@@ -62,7 +69,11 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
       return {
         recipeId: g.sellableProductId, name: g.productName, remaining: g.remainingTheoretical,
         unitPrice: prices?.get(g.sellableProductId) ?? null,
-        pickups: p ? { reserved: p.reserved, free: p.doubt ? p.doubt.free : p.free, freeLabel: freeLabel(p), doubtful: p.doubt !== null, note: availabilityNote(p), uncertain: uncertaintyNotes(p) } : undefined,
+        pickups: p ? {
+          reserved: p.reserved, reservedNow: heldByRecipe.get(p.recipeId),
+          free: p.doubt ? p.doubt.free : p.free, freeLabel: freeLabel(p), doubtful: p.doubt !== null,
+          note: availabilityNote(p), uncertain: uncertaintyNotes(p),
+        } : undefined,
       };
     });
   const pickupsNote = unlinkedNote(availability.unlinked);
@@ -78,7 +89,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
   );
 
   return (
-    <div className="f0b-page mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
+    <div className="f0b-page group/banco mx-auto max-w-4xl space-y-4 p-4 sm:p-6">
       <HomeLive pulse={pulse} />
       <h1 className="text-3xl font-bold">Banco</h1>
       {!canWrite && <p className="text-ink-muted">Sola lettura. Puoi controllare i prodotti e i ritiri. Per registrare un’operazione chiedi al titolare di cambiare il tuo ruolo.</p>}
@@ -126,7 +137,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
             {!reads.banco.ok || !reads.righe.ok ? (
               <p className="text-warning-strong">Non riesco a leggere {!reads.banco.ok ? 'il registro del banco' : 'i ritiri di oggi'}: non so quanti pezzi sono liberi. Non è uno zero.</p>
             ) : reservedProducts.length === 0 ? (
-              <p>Nessun ritiro aperto oggi su un prodotto: i pezzi a banco sono tutti liberi.</p>
+              <p>{pickupsNote ? 'Verifica gli articoli senza ricetta prima di vendere.' : 'Nessun ritiro aperto oggi. I pezzi a banco sono tutti liberi.'}</p>
             ) : (
               <ul className="divide-y divide-divider">
                 {reservedProducts.map((p) => (
@@ -135,6 +146,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
                     <p className="flex flex-wrap items-baseline gap-x-4 gap-y-1">
                       <span><span className="f0b-label text-ink-muted">A banco</span> <span className="font-mono text-xl tnum">{fmtPieces(p.onHand)}</span></span>
                       <span><span className="f0b-label text-ink-muted">Per i ritiri</span> <span className="font-mono text-xl tnum">{fmtPieces(p.reserved ?? 0)}</span></span>
+                      {heldByRecipe.has(p.recipeId) && <span className="tnum">Riservati {fmtPieces(heldByRecipe.get(p.recipeId)!)}</span>}
                       <span><span className="f0b-label font-semibold">Liberi ora</span> <span className="font-mono text-3xl font-semibold tnum">{freeLabel(p)}</span>{p.doubt && <span className="f0b-label text-warning-strong"> incerto</span>}</span>
                     </p>
                     {[availabilityNote(p), ...uncertaintyNotes(p)].filter(Boolean).map((note) => (
@@ -159,6 +171,21 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
       <PendingSales accounts={pendingSales(values.righe ?? [], manualSales)} canWrite={canWrite} />
       <section aria-labelledby="ritiri" className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
         <h2 id="ritiri" className="scroll-mt-20 text-2xl font-bold">Ritiri di oggi</h2>
+        {pickups.length > 0 && <p className="hidden text-sm group-has-[[data-cart-active=true]]/banco:block">
+          Per aprire un ritiro, completa la vendita rapida o togli i pezzi dal carrello.
+        </p>}
+        {manualSales && reservations && reservations.length > 0 && (
+          <div className="rounded-lg bg-surface-offset px-3 py-2">
+            <h3 className="font-semibold">Pezzi riservati</h3>
+            <ul className="divide-y divide-divider">{reservations.map(r => (
+              <li key={r.recipeId} className="break-words py-2">
+                <p className="font-semibold">{r.name}</p>
+                <ReservationFacts balance={r} />
+              </li>
+            ))}</ul>
+            <SourceStamp source={sectionSource([reads.banco, reads.righe, reads.rapide])} retryHref="/banco" section="riserve" />
+          </div>
+        )}
         {!reads.righe.ok ? null : pickups.length === 0 ? (
           <p className="text-ink-muted">Nessun ritiro prenotato per oggi.</p>
         ) : (
@@ -167,10 +194,25 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
               <li key={o.id} className={`flex flex-wrap items-center gap-x-4 gap-y-1 py-2 ${o.highlighted ? 'rounded-lg bg-primary-light px-2' : ''}`}>
                 {o.highlighted && <strong className="f0b-label w-full">Contiene {byRecipe.get(ricetta!)?.name ?? 'la ricetta selezionata'}</strong>}
                 <span className="shrink-0 font-mono tnum">{o.pickupTime ? o.pickupTime.slice(0, 5) : 'Orario da definire'}</span>
-                <Link className="link inline-flex min-h-11 min-w-0 flex-1 items-center break-words font-semibold" href={`/customers/${o.id}`}>{o.customerName}</Link>
-                {o.total != null && o.paid > 0 && <span className="text-sm tnum">Totale €{formatCurrency(o.total)} · ricevuti €{formatCurrency(o.paid)}</span>}
+                {/* Mentre si compone una vendita libera, i ritiri restano consultabili senza confondere le due operazioni. */}
+                <Link className="link inline-flex min-h-11 min-w-0 flex-1 items-center break-words font-semibold group-has-[[data-cart-active=true]]/banco:hidden" href={`/customers/${o.id}`}>{o.customerName}</Link>
+                <span className="hidden min-w-0 flex-1 break-words font-semibold group-has-[[data-cart-active=true]]/banco:block">{o.customerName}</span>
+                <span className="text-sm">{CUSTOMER_ORDER_STATUS_LABELS[o.status]}</span>
+                {o.totalAmount != null && o.paid > 0 && <span className="text-sm tnum">Totale €{formatCurrency(o.totalAmount)} · ricevuti €{formatCurrency(o.paid)}</span>}
                 {o.due != null && <span className="text-sm font-semibold tnum">{o.due > 0 ? 'Saldo €' + formatCurrency(o.due) : 'Saldato'}</span>}
                 <QuantityFact quantity={o.piecesCount} unit="pz" size="display" />
+                <ul className="w-full break-words text-sm">
+                  {o.items.map(i => <li key={i.id}>
+                    {fmtPieces(i.quantity)} × {i.description}
+                    {!i.recipeId && <span className="text-warning-strong"> · Senza ricetta, escluso dalle riserve</span>}
+                  </li>)}
+                </ul>
+                {canWrite && manualSales && o.status === 'ready' && !o.saleId && (
+                  <Link href={`/sales/new?ordine=${o.id}`} aria-label={`Consegna e registra la vendita per ${o.customerName}`}
+                    className="link inline-flex min-h-11 items-center font-semibold group-has-[[data-cart-active=true]]/banco:hidden">
+                    Consegna e registra la vendita
+                  </Link>
+                )}
               </li>
             ))}
           </ul>
@@ -187,6 +229,7 @@ export default async function BancoPage({ searchParams }: { searchParams: Promis
             ]}
             links={[
               { label: 'Apri i ritiri', href: '/customers' },
+              ...(pickups.length ? [{ label: 'Produzione di oggi', href: '/production#production-pickups' }] : []),
               ...(canWrite ? [{ label: 'Nuova prenotazione', href: '/customers/new' }] : []),
               { label: 'Stato del turno', href: '/dashboard#turno' },
               { label: 'Preventivi', href: '/customers/quotes' },

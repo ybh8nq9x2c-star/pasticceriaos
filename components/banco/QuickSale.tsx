@@ -34,6 +34,8 @@ export interface QuickSaleProduct {
   pickups?: {
     /** Pezzi dei ritiri aperti; null = ritiri non letti. */
     reserved: number | null;
+    /** Quanti dei pezzi richiesti sono già coperti dal saldo prudente del banco. */
+    reservedNow?: number;
     /** Liberi di cui si è certi (il valore basso, se ci sono ritiri consegnati senza vendita). */
     free: number | null;
     /** Il testo accanto a «Liberi ora»: «8», «da 8 a 14», «?». */
@@ -145,7 +147,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
   const closeWarning = useCallback(() => setWarning(null), []);
 
   return (
-    <div className="space-y-3" data-testid="quick-sale" data-day={day}>
+    <div className="space-y-3" data-testid="quick-sale" data-day={day} data-cart-active={pieces > 0}>
       {/* Anche quando l'ultima vendita ha esaurito il banco, l'esito resta visibile. */}
       {state.status === 'success' && 'saleId' in state && (
         <p role="status" data-testid="quick-sale-outcome" className="rounded-xl bg-success-light px-3 py-2 text-sm text-success-strong">
@@ -208,7 +210,7 @@ export function QuickSale({ initialPiece, products, canWrite, compact = false, p
                         <span className="font-mono text-xl tnum [overflow-wrap:anywhere]" data-testid="quick-sale-on-hand-value">{fmt(p.remaining)}</span>
                       </span>
                       <span className="flex items-baseline gap-x-1.5" data-testid="quick-sale-reserved">
-                        <span className="f0b-label text-ink-muted">Per i ritiri</span>
+                        <span className="f0b-label text-ink-muted">{p.pickups.reservedNow === undefined ? 'Per i ritiri' : `Riservati ${fmt(p.pickups.reservedNow)} su`}</span>
                         <span className="font-mono text-xl tnum" data-testid="quick-sale-reserved-value">{p.pickups.reserved === null ? '?' : fmt(p.pickups.reserved)}</span>
                       </span>
                       <span className="flex items-baseline gap-x-1.5" data-testid="quick-sale-free">

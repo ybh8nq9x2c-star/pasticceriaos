@@ -37,6 +37,19 @@ export interface CoveragePlanItem { recipeId: string; batches: number; postedBat
 /** Saldo letto oggi. La sfornata in anteprima aggiunge solo la differenza rispetto a quella già registrata. */
 export type CoverageCounter = Record<string, { onHand: number; unverifiedDeliveries: number; produced: number }>;
 
+/** I ritiri aperti impegnano solo i pezzi già entrati a banco. La produzione prevista resta separata.
+ * Se ci sono consegne da verificare usiamo il saldo più prudente, come per la vendita rapida. */
+export function counterReservation(onHand: number, reserved: number, unverifiedDeliveries: number) {
+  const usable = Math.max(0, onHand - unverifiedDeliveries);
+  const reservedNow = Math.min(usable, reserved);
+  return {
+    onHand, reserved, reservedNow, missing: reserved - reservedNow, free: usable - reservedNow,
+    maxFree: Math.max(0, onHand - reserved), uncertain: unverifiedDeliveries > 0,
+  };
+}
+
+export type CounterReservation = ReturnType<typeof counterReservation>;
+
 export interface CoverageInput {
   date: string;
   /** Ultima fascia compresa ('HH:MM'); null = tutto il giorno. */
@@ -74,7 +87,7 @@ export interface ProductCoverage {
   planned: number | null;
   produced: number;
   available: number | null;
-  counter?: { onHand: number; free: number; reserved: number; uncertain: boolean; missing: number; maxFree: number; toProduce: number | null };
+  counter?: CounterReservation & { toProduce: number | null };
   counterUnavailable?: boolean;
   destined: number;
   /** Pezzi di prenotazioni ancora «da confermare» (dentro `destined`). */
@@ -149,7 +162,8 @@ export function groupPickups(orders: readonly CoverageOrder[], only: ReadonlySet
     }
     for (const it of items) {
       if (!it.recipeId) {
-        unlinked.push({ orderId: o.id, itemId: it.id, customerName: o.customerName, time, description: it.description, quantity: Number(it.quantity) });
+        // Una voce già ritirata resta nello storico, ma non richiede più una riserva o una ricetta per il piano.
+        if (o.status !== 'delivered') unlinked.push({ orderId: o.id, itemId: it.id, customerName: o.customerName, time, description: it.description, quantity: Number(it.quantity) });
         continue;
       }
       const byTime = slotsBy.get(it.recipeId) ?? new Map<string, SlotCustomer[]>();
@@ -168,7 +182,8 @@ export function groupPickups(orders: readonly CoverageOrder[], only: ReadonlySet
 /** Le fasce di una ricetta in ordine di orario (senza orario per ultime), con prenotato, ritirato e ancora aperto. */
 export function orderedSlots(byTime: ReadonlyMap<string, SlotCustomer[]>) {
   return [...byTime.entries()]
-    .sort(([a], [b]) => a.localeCompare(b))
+    // Ordine dei codici HH:MM. localeCompare può anteporre «~» agli orari.
+    .sort(([a], [b]) => a < b ? -1 : a > b ? 1 : 0)
     .map(([key, customers]) => {
       const time = key === '~' ? null : key;
       const delivered = sum(customers.filter((c) => c.status === 'delivered').map((c) => c.quantity));
@@ -198,17 +213,13 @@ export function pickupCoverage(input: CoverageInput): PickupCoverage {
     const delivered = sum(raw.map((s) => s.delivered));
     const stock = input.counter?.[recipeId];
     const onHand = stock ? stock.onHand + produced - stock.produced : 0;
-    const usable = Math.max(0, onHand - (stock?.unverifiedDeliveries ?? 0));
     const remainingBatches = doseSum(planBatches - posted);
     const toProduce = perBatch !== null ? Number((remainingBatches * perBatch).toFixed(8)) : null;
-    const counter = stock ? {
-      onHand, reserved, toProduce, uncertain: stock.unverifiedDeliveries > 0,
-      free: Math.max(0, usable - reserved), maxFree: Math.max(0, onHand - reserved), missing: Math.max(0, reserved - usable),
-    } : undefined;
+    const counter = stock ? { ...counterReservation(onHand, reserved, stock.unverifiedDeliveries), toProduce } : undefined;
     const counterUnavailable = input.counter !== undefined && !stock;
     // allocate considera già serviti i consegnati. Li includiamo una volta nel totale da ripartire
     // perché il saldo disponibile è già al netto della loro vendita o della riserva prudenziale.
-    const base = stock ? usable + delivered : produced;
+    const base = counter ? counter.reservedNow + counter.free + delivered : produced;
     const available = toProduce !== null && !counterUnavailable ? base + toProduce : null;
     const now = available !== null ? allocate(available, raw) : null;
     const slots: CoverageSlot[] = raw.map((s, i) => ({
@@ -296,7 +307,8 @@ function balanceLine(p: ProductCoverage): string {
   const short = b.missing > 0 && b.missing !== p.window.missing
     ? ` Al momento ${b.missing === 1 ? 'manca' : 'mancano'} ${fmt(b.missing)} ${b.missing === 1 ? 'pezzo' : 'pezzi'} per i ritiri di oggi.`
     : '';
-  return ` A banco ${fmt(b.onHand)} · per i ritiri ${fmt(b.reserved)} · liberi ora ${free}.${short}${note}`;
+  const held = b.reserved > 0 ? ` Riservati ${fmt(b.reservedNow)} su ${fmt(b.reserved)}.` : '';
+  return ` A banco ${fmt(b.onHand)} · per i ritiri ${fmt(b.reserved)} · liberi ora ${free}.${held}${short}${note}`;
 }
 
 /** La risposta completa: per prodotto, le fasce in ordine, gli stati distinti, ciò che non è contato e l'offerta. */

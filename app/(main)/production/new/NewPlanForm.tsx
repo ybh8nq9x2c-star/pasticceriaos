@@ -25,8 +25,10 @@ import {
   ordersForPlanDateAction,
   previewRequirementsAction,
   type CreatePlanState,
-  type PlanDateOrder,
 } from '@/modules/production/actions';
+import type { PlanPickups } from '@/modules/production/service';
+import { ReservationFacts } from '@/components/production/ReservationFacts';
+import { SourceStamp } from '@/components/ui/SourceStamp';
 import { PassageReceipt } from '@/components/shared/PassageReceipt';
 import { DraftResumeBanner, DraftSavedNote, DraftUnavailableGate } from '@/components/shared/DraftResume';
 import { useWorkDraft, type ServerDraftSnapshot } from '@/components/shared/useWorkDraft';
@@ -62,7 +64,7 @@ export function NewPlanForm({
   orgId,
   recipes,
   suggestions,
-  initialOrders,
+  initialPickups,
   initialDate,
   loadErrors,
   initialDraft,
@@ -75,7 +77,7 @@ export function NewPlanForm({
   orgId: string;
   recipes: RecipeOption[];
   suggestions: PlanSuggestionOption[];
-  initialOrders: PlanDateOrder[];
+  initialPickups: PlanPickups | null;
   initialDate: string;
   loadErrors: string[];
 }) {
@@ -87,8 +89,11 @@ export function NewPlanForm({
       : [{ key: ++keyCounter, recipeId: '', batchCount: '1', notes: '' }],
   );
   const [planDate, setPlanDate] = useState(initialDate);
-  const [customerOrders, setCustomerOrders] = useState<PlanDateOrder[]>(initialOrders);
-  const [ordersError, setOrdersError] = useState<string | null>(null);
+  const [pickups, setPickups] = useState(initialPickups);
+  const customerOrders = pickups?.orders ?? [];
+  const reservations = pickups?.reservations;
+  const [ordersError, setOrdersError] = useState<string | null>(initialPickups ? null : 'lettura non riuscita');
+  const ordersSeq = useRef(0);
   const [ordersPending, startOrdersTransition] = useTransition();
   const [requirements, setRequirements] = useState<LiveRequirement[]>([]);
   const [reqLoading, setReqLoading] = useState(false);
@@ -139,13 +144,17 @@ export function NewPlanForm({
 
   // Ordini clienti REALI per la data scelta: server action, errore visibile.
   function loadOrdersFor(date: string) {
+    const seq = ++ordersSeq.current;
+    setBookingPassage(null);
+    setPickups(null);
+    setOrdersError(null);
+    if (!date) return;
     startOrdersTransition(async () => {
       const res = await ordersForPlanDateAction(date);
+      if (seq !== ordersSeq.current) return;
       if (res.ok) {
-        setCustomerOrders(res.orders);
-        setOrdersError(null);
+        setPickups(res.pickups);
       } else {
-        setCustomerOrders([]);
         setOrdersError(res.error);
       }
     });
@@ -153,12 +162,7 @@ export function NewPlanForm({
 
   function onDateChange(date: string) {
     setPlanDate(date);
-    if (date === initialDate) {
-      setCustomerOrders(initialOrders);
-      setOrdersError(null);
-    } else {
-      loadOrdersFor(date);
-    }
+    loadOrdersFor(date);
   }
 
   function applySuggestion(s: PlanSuggestionOption) {
@@ -187,7 +191,8 @@ export function NewPlanForm({
    * già coperto, con le personalizzate da pianificare a mano.
    */
   function addFromCustomerOrders() {
-    const outcome = applyBookingsToPlan(customerOrders, recipes, rows, () => ++keyCounter);
+    if (!reservations) return;
+    const outcome = applyBookingsToPlan(customerOrders, recipes, rows, () => ++keyCounter, reservations);
     if (outcome.lines.length > 0) setRows(outcome.rows);
     setBookingPassage(bookingToPlanPassage(outcome, customerOrders.length, new Date()));
   }
@@ -358,7 +363,7 @@ export function NewPlanForm({
         <p className="text-xs text-ink-muted px-1">Controllo gli ordini clienti per questa data…</p>
       ) : customerOrders.length > 0 ? (
         <div className="rounded-xl border border-primary-soft bg-primary-light p-5">
-          <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-wrap items-start justify-between gap-3">
             <div>
               <p className="inline-flex items-center gap-1.5 text-sm font-semibold text-primary-hover">
                 <Cake size={15} aria-hidden="true" className="shrink-0" />
@@ -375,21 +380,42 @@ export function NewPlanForm({
                 ))}
               </ul>
             </div>
-            {customerOrders.some((o) => o.items.some((i) => i.recipeId)) && (
+            {reservations && customerOrders.some((o) => o.items.some((i) => i.recipeId)) && (
               <button
                 type="button"
                 onClick={addFromCustomerOrders}
-                className="shrink-0 px-3 py-2 bg-primary text-primary-fg rounded-xl text-xs font-semibold hover:bg-primary-hover"
+                className="min-h-11 shrink-0 px-3 py-2 bg-primary text-primary-fg rounded-lg text-xs font-semibold hover:bg-primary-hover"
               >
                 + Aggiungi al piano
               </button>
             )}
           </div>
+          {reservations === null && (
+            <p role="alert" className="mt-2 text-sm text-warning-strong">
+              Banco non disponibile. Per calcolare i pezzi da produrre servono le quantità riservate.{' '}
+              <button type="button" className="min-h-11 font-semibold underline" onClick={() => loadOrdersFor(planDate)}>Riprova</button>
+            </p>
+          )}
+          {reservations && reservations.length > 0 && (
+            <div className="mt-3 border-t border-divider pt-2">
+              <p className="text-sm">Il piano aggiunge solo le dosi che mancano per i ritiri di oggi.</p>
+              <ul className="divide-y divide-divider">{reservations.map(r => <li key={r.recipeId} className="break-words py-2">
+                <strong className="text-sm">{r.name}</strong>
+                <ReservationFacts balance={r} />
+              </li>)}</ul>
+              <button type="button" className="min-h-11 text-sm font-semibold underline" onClick={() => loadOrdersFor(planDate)}>
+                Aggiorna ritiri e banco
+              </button>
+            </div>
+          )}
           {customerOrders.some((o) => o.items.some((i) => !i.recipeId)) && (
             <p className="mt-2 text-xs text-primary-hover">
               Gli articoli fuori ricettario non hanno distinta base: vanno pianificati a mano.
             </p>
           )}
+          {pickups && <SourceStamp className="mt-2" section="ritiri-nuovo-piano" source={reservations === null
+            ? { state: 'partial', at: pickups.readAt, missing: ['registro del banco'] }
+            : { state: 'ok', at: pickups.readAt }} />}
         </div>
       ) : null}
 

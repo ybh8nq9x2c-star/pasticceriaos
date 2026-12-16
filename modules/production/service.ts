@@ -19,6 +19,7 @@ import { aggregateLiveRequirements, QUANTITY_EPS, sumRequirements, type RecipeBo
 import type { SimIncoming, SimWorld } from './simulation';
 import { getPickupSummary } from '@/modules/customers/service';
 import { readCounterAvailability } from '@/modules/sales/counter-service';
+import { counterReservations } from '@/modules/sales/counter-availability';
 import type { CustomerOrder } from '@/modules/customers/types';
 import { pickupCoverage, type CoverageInput, type CoverageOrder, type PickupCoverage } from './pickup-coverage';
 import { computeApplyCandidates } from './template';
@@ -388,6 +389,25 @@ export async function loadSimulationWorld(raw: unknown): Promise<{ world: SimWor
 export async function getPickupCoverage(raw: unknown): Promise<PickupCoverage> {
   return pickupCoverage(await getPickupCoverageInput(raw));
 }
+
+/** Nel nuovo piano il banco copre solo i ritiri di oggi. Per valutare le consegne dubbie servono
+ * tutti gli stati, ma alla bozza passano solo gli ordini aperti e i dati necessari per produrre. */
+export async function getPlanPickups(date: string) {
+  const { orders } = await getPickupSummary(date);
+  const open = orders.filter(o => o.status !== 'cancelled' && o.status !== 'delivered');
+  const reservations = date === romeToday() && open.some(o => o.items.some(i => i.recipeId))
+    ? counterReservations(await readCounterAvailability(date, orders))
+    : [];
+  return {
+    reservations, readAt: new Date().toISOString(),
+    orders: open.map(({ id, customerName, pickupTime, items }) => ({
+      id, customerName, pickupTime,
+      items: items.map(({ recipeId, recipeName, description, quantity }) => ({ recipeId, recipeName, description, quantity })),
+    })),
+  };
+}
+
+export type PlanPickups = Awaited<ReturnType<typeof getPlanPickups>>;
 
 async function todayCounter(date: string, orders: CustomerOrder[], produced: Record<string, number>, ids: ReadonlySet<string>) {
   if (date !== romeToday() || orders.length === 0 || ids.size === 0) return undefined;

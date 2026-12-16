@@ -244,7 +244,7 @@ export default async function PickupsPage(props: { searchParams: Promise<{ data?
                   <li key={o.id} className="flex items-start justify-between gap-3 px-4 py-3">
                     <div className="min-w-0">
                       <p className="font-semibold text-ink">
-                        {o.customerName}
+                        <Link className="link inline-flex min-h-11 items-center break-words" href={`/customers/${o.id}`}>{o.customerName}</Link>
                         {o.pickupTime && <span className="ml-2 font-mono text-xs text-ink-muted">{o.pickupTime.slice(0, 5)}</span>}
                       </p>
                       <p className="truncate text-xs text-ink-muted">

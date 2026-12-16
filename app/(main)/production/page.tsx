@@ -19,6 +19,7 @@ import Link from 'next/link';
 import { AgentEntry } from '@/components/agent/AgentEntry';
 import { Preparations } from '@/components/production/Preparations';
 import { LotLabels } from '@/components/production/LotLabels';
+import { ProductionPickups } from '@/components/production/ProductionPickups';
 import { LinkPending } from '@/components/ui/LinkPending';
 import { ChevronRight } from 'lucide-react';
 import { getDailyRuns, getUsageRecipe, getSubstitutes, listPlans } from '@/modules/production/service';
@@ -146,6 +147,9 @@ export default async function ProductionPage(props: { searchParams: Promise<{ re
         }
       />
 
+      {!registering && <Suspense fallback={<p role="status">Verifica dei ritiri di oggi…</p>}>
+        <ProductionPickups date={businessToday()} retryHref="/production" />
+      </Suspense>}
       {!registering && session.role !== 'viewer' && <Favorites />}
       <AgentEntry day="Oggi" subject="Produzione e lotti" className="mb-4"
         questions={[

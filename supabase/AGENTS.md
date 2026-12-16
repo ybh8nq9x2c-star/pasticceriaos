@@ -5,7 +5,7 @@ DB Postgres gestito da Supabase: schema, **RLS**, **RPC transazionali**, viste, 
 ## Struttura
 
 ```
-migrations_v2/      ← ✅ migration ATTIVE. Ordine in CHAIN. La 140 è edit_ingredient, le 141–143 riguardano le fatture e le 144–145 le consegne condivise.
+migrations_v2/      ← ✅ migration ATTIVE. Ordine in CHAIN. La 140 è edit_ingredient, le 141–143 riguardano le fatture e le 144–145 le consegne condivise e la 146 i ritiri al banco.
 migrations/         ← ⚠️ legacy (001–003). Storico, NON la fonte attuale. Non estendere.
 functions/          ← Edge function Deno (expiry-alerts, cron). Esclusa dal tsconfig app.
 tests/              ← Test SQL (pgTAP-style) su RLS e RPC.
@@ -27,11 +27,13 @@ migrations_v2/NOTES.md, PRODUCTION_ROLLOUT.md  ← leggi prima di applicare in p
   (`supabase gen types` su un database **locale** con la catena applicata; rifiuta tutto ciò che non è
   127.0.0.1/localhost). Il codice nuovo legge da lì tabelle, colonne e RPC nuove.
 
-## Vendita del ritiro (124)
+## Vendita del ritiro (124, 146)
 
-In regime manuale `register_pickup_sale` blocca la prenotazione consegnata, verifica quantità e prezzi,
+In regime manuale `register_pickup_sale` blocca la prenotazione pronta o già consegnata, verifica importi e quantità,
 registra l’eventuale saldo esplicito tramite `record_customer_payment` e la vendita a prezzo pieno tramite
 `ingest_sale_with_effect`. Una sola vendita attiva per ordine. `customer_order_sales` conserva anche gli storni.
+La 146 aggiorna anche lo stato a consegnato nella stessa transazione e verifica il versato anche senza incasso.
+Il trigger `zz_guard_pickup_delivery` impedisce la consegna manuale diretta senza vendita.
 Per registrare la vendita sostitutiva occorre rileggere il ritiro. Il POS continua a ricevere solo lo
 scontrino della cassa. Storno della vendita e restituzione del pagamento sono operazioni distinte.
 

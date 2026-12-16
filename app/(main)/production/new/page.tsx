@@ -8,11 +8,9 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { listRecipes } from '@/modules/catalog/service';
-import { getPlanSuggestions } from '@/modules/production/service';
-import { getCustomerOrdersForDate } from '@/modules/customers/service';
+import { getPlanPickups, getPlanSuggestions } from '@/modules/production/service';
 import { todayISODate } from '@/lib/utils';
 import { requireOrgId } from '@/modules/identity/service';
-import type { PlanDateOrder } from '@/modules/production/actions';
 import { getMyWorkDraft } from '@/modules/work-drafts/service';
 import { NewPlanForm, type PlanSuggestionOption, type RecipeOption } from './NewPlanForm';
 
@@ -27,7 +25,7 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
   const [recipesRes, suggestionsRes, ordersRes, draftRes] = await Promise.allSettled([
     listRecipes(true),
     getPlanSuggestions(),
-    getCustomerOrdersForDate(today),
+    getPlanPickups(today),
     // ADR 011: la bozza del piano è sul server (ripresa da qualsiasi dispositivo).
     getMyWorkDraft('plan'),
   ]);
@@ -48,20 +46,6 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
     suggestions = suggestionsRes.value as PlanSuggestionOption[];
   } // i suggerimenti sono un aiuto, non un requisito: niente warning se mancano
 
-  let initialOrders: PlanDateOrder[] = [];
-  if (ordersRes.status === 'fulfilled') {
-    initialOrders = ordersRes.value.map((o) => ({
-      id: o.id,
-      customerName: o.customerName,
-      pickupTime: o.pickupTime,
-      items: o.items.map((i) => ({
-        recipeId: i.recipeId, recipeName: i.recipeName, description: i.description, quantity: i.quantity,
-      })),
-    }));
-  } else {
-    loadErrors.push('Gli ordini clienti della data scelta non si sono caricati.');
-  }
-
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
@@ -81,7 +65,7 @@ export default async function NewProductionPage(props: { searchParams: Promise<{
         }
         recipes={recipes}
         suggestions={suggestions}
-        initialOrders={initialOrders}
+        initialPickups={ordersRes.status === 'fulfilled' ? ordersRes.value : null}
         initialDate={today}
         loadErrors={loadErrors}
       />

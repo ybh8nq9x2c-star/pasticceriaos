@@ -521,8 +521,18 @@ conferma applica l'operazione. Le scorciatoie nelle schede del sito inviano «Pr
   ricevuto. `bookings.payment` registra un acconto, un saldo esatto o un rimborso già avvenuto.
   Prima della conferma il motore rilegge importi, movimenti e stato. In caso di omonimia chiede
   di scegliere. Al servizio passano l'ID scelto, il versato atteso e la chiave della proposta.
-  La registrazione lascia invariati vendite e banco. Alla consegna, in regime manuale, la chat
-  rimanda alla vendita della prenotazione. Nessuna emissione dello scontrino.
+  La registrazione lascia invariati vendite e banco.
+- In modalità manuale «ha ritirato» propone **Consegna e vendi** quando l’ordine è pronto,
+  ogni voce è collegata a una ricetta e i prezzi concordati corrispondono al totale. La chat
+  mostra le righe, i versamenti e il residuo. Alla conferma `sales.sellPickup` chiude il ritiro
+  e registra la vendita insieme (146). I pezzi restano riservati fino alla conferma.
+  La vendita ha `collect: 0`. Se manca il saldo, la chat propone «Registra saldo» a parte.
+  Per un ordine da preparare o da completare si apre la scheda o la vendita sul sito.
+  In modalità POS la chat conferma solo la consegna. La vendita arriva dalla cassa.
+- Per `bookings.set_status` il recupero automatico si applica solo alla vendita 146,
+  con le stesse righe e la stessa chiave della proposta. Il predicato `idempotent` verifica
+  i dati salvati in `payload.applying`. Le proposte di solo cambio di stato restano escluse.
+- Prove in `__tests__/pickup-checkout.test.ts` e nei collaudi 51 e 53.
 - Verifiche in `__tests__/commercial.test.ts` e nei collaudi 48 e 51 su entrambi i canali.
   Includono il doppio tocco, le modifiche dal sito tra proposta e conferma e i permessi di lettura.
 
@@ -617,7 +627,7 @@ anche il collegamento dei movimenti ai diversi DDT.
   mancano li assegni tu, nessun cliente viene tolto da solo». Più d'una (fino a 3): si chiede quale; di più o
   nessuna: lo si dice con ciò che resta da registrare. Le dosi già registrate non si propongono di nuovo; la
   conferma ripetuta dice «Già fatto». Prove: `25-turno-meno-lavoro.itest.ts`.
-- **Ritiro in un gesto.** `bookings.set_status` segue `customers/status-path.ts`: da «Confermato» in poi i
+- **Ritiro con cassa POS.** `bookings.set_status` segue `customers/status-path.ts`. Da «Confermato» in poi i
   passi in mezzo si fanno uno dopo l'altro con il servizio del sito e sono scritti nel riepilogo; da «Da
   confermare» non si salta la conferma. Non aggiungere scorciatoie fuori da `CUSTOMER_ORDER_TRANSITIONS`.
 - **Intestazione di una ricetta.** «Ricetta» da sola in testa a un foglio è l'intestazione, non il nome.
@@ -952,7 +962,8 @@ Le conferme passano dai servizi di dominio. «Stato del turno» legge lo stesso 
 l’impronta della giornata (`reporting/pulse-service.getHomePulse`, vedi `app/AGENTS.md`).
 `work-service.myWork` limita le domande aperte e le ultime cinque ricevute alla persona e all’organizzazione.
 «Ultima ricevuta» e «Ultime ricevute» permettono di consultarle in chat. Le vendite dei ritiri da verificare
-in regime manuale sono invece visibili ai colleghi. La consegna lascia separati vendita e incasso.
+in regime manuale sono invece visibili ai colleghi. Al ritiro il sito e la chat distinguono la vendita
+dall’eventuale saldo da incassare.
 In caso di errore transitorio durante una conferma ripetibile, `confirmFromSite` restituisce `pending`.
 Mantenere disponibile «Verifica l’esito» sulla stessa proposta, con la chiave originale.
 Vedi i collaudi 11 e 53 in `__integration__`.

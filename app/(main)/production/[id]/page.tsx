@@ -1,10 +1,12 @@
 import type { Metadata } from 'next';
+import { Suspense } from 'react';
 import Link from 'next/link';
 import { ArrowLeft, BookOpen } from 'lucide-react';
 import { notFound } from 'next/navigation';
 import { AgentEntry, type AgentQuestion } from '@/components/agent/AgentEntry';
 import { CompletionReportCard, CompletionReportLots } from '@/components/production/CompletionReportCard';
 import { PlanMovementsCard } from '@/components/production/PlanMovementsCard';
+import { ProductionPickups } from '@/components/production/ProductionPickups';
 import { PreflightExceptions } from '@/components/production/PreflightSummary';
 import { DetailDisclosure } from '@/components/ui/DetailDisclosure';
 import { QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
@@ -269,6 +271,11 @@ export default async function ProductionDetailPage({
         )}
       </section>
 
+      {plan.status !== 'cancelled' && plan.planDate >= today && (
+        <Suspense fallback={<p role="status">Verifica dei ritiri…</p>}>
+          <ProductionPickups date={plan.planDate} retryHref={retryHref} />
+        </Suspense>
+      )}
       <section aria-labelledby="plan-content" data-testid="plan-block-ricette" className="space-y-3">
         <h2 id="plan-content" className="text-xl font-semibold text-ink">Cosa produco</h2>
         <p className="text-xs text-ink-muted">Dosi del piano e ciò che ne esce: pezzi e porzioni restano distinti</p>

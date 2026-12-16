@@ -172,3 +172,4 @@
 143_invoice_comparison_status.sql
 144_shared_receiving.sql
 145_shared_receipt_review.sql
+146_pickup_checkout.sql

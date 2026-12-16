@@ -8,8 +8,10 @@
 // il doppio tocco non ripete nulla. Chi è in sola lettura consulta e simula ma non collega; un'altra pasticceria non
 // vede nulla; dopo la sfornata e al banco pianificato, prodotto, destinato, pronto e ritirato restano distinti.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { randomUUID } from 'node:crypto';
 import * as customers from '@/modules/customers/service';
 import * as production from '@/modules/production/service';
+import { sellPickup } from '@/modules/sales/service';
 import { startProductionDay, addMember, body, buttonsOf, count, createWorld, titleId, verbId, type Member, type World } from './world';
 
 const rome = (d: Date) => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(d);
@@ -174,11 +176,15 @@ describe('dopo la sfornata e al banco: stati distinti', () => {
     const [plan] = await planOf(w);
     await startProductionDay(w, plan.id, tomorrow());
     await w.site(() => production.completePlan(plan.id, { actuals: [{ recipeId: w.recipes.brioche, actualOutput: 74 }] }));
-    for (const step of ['in_production', 'ready', 'delivered'] as const) await w.site(() => customers.changeCustomerOrderStatus(bar.orderId, { status: step }));
+    for (const step of ['in_production', 'ready'] as const) await w.site(() => customers.changeCustomerOrderStatus(bar.orderId, { status: step }));
+    await w.site(() => sellPickup({
+      externalSaleId: randomUUID(), lines: [{ externalProductRef: 'Brioche', recipeId: w.recipes.brioche, quantity: 30, unitPrice: 1 }],
+    }, { orderId: bar.orderId, requestKey: randomUUID(), previousSales: 0, expectedPaid: 0, collect: 30 }));
     for (const step of ['in_production', 'ready'] as const) await w.site(() => customers.changeCustomerOrderStatus(hotel.orderId, { status: step }));
     const out = await w.chat.say('Ho coperto tutti i ritiri di oggi mattina?');
     const said = body(out);
     expect(said).toMatch(/Brioche: 84 prenotate, 80 nel piano \(4 dosi da 20\), 74 già sfornate\. Ne mancano 10\./u);
+    expect(said).toContain('Riservati 44 su 54.');
     expect(said).not.toMatch(/Restano da pianificare/u);
     // Un ritiro già fatto non ha esito da dare: solo «ritirata».
     expect(said).toMatch(/• 07:30 Bar Centrale 30, ritirata\n/u);

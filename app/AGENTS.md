@@ -84,8 +84,10 @@ workspace bypassando i guard.
 - `/banco` (vendita a tap, ritiri di oggi, rimanenze) e `/banco/chiusura` (chiusura multi-prodotto, 072).
 - **Pezzi liberi al Banco (O-01):** la tessera della vendita rapida dice «A banco · Per i ritiri · Liberi ora».
   I due dati certi sono il saldo del registro e i ritiri di oggi ancora aperti; liberi = saldo − aperti (regole e
-  frasi in `modules/sales/counter-availability.ts`, puro e testato). «Pronto» e «Consegnato» non muovono il banco:
-  scende solo con la vendita. Dalla 124 la vendita manuale proposta per un ritiro si collega alla prenotazione.
+  frasi in `modules/sales/counter-availability.ts`, puro e testato). «Riservati X su Y» distingue i pezzi già
+  coperti dal fabbisogno. La produzione usa lo stesso calcolo per le dosi da aggiungere oggi. «Pronto» lascia
+  i pezzi a banco. Dalla 146 in modalità manuale la conferma registra insieme consegna, vendita ed eventuale
+  saldo esplicito. Col POS la consegna libera i pezzi e lo scontrino li scarica.
   `sales/repository.listQuickSalePiecesSince` separa le vendite dei ritiri consegnati oggi dalle altre vendite
   manuali, comprese quelle in chat. Per il POS restano i totali, che da soli non identificano il ritiro.
   Se le consegne superano le vendite compatibili, mostrare l’intervallo dei pezzi liberi e chiedere conferma

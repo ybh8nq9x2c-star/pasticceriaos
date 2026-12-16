@@ -1,8 +1,8 @@
 // =============================================================================
 // app/(main)/sales/new/page.tsx
 // Registrazione manuale di una vendita (seam di ingestione V1 = adapter 'manual').
-// P0-C: con ?ordine=<id> il form arriva PRECOMPILATO dalle righe di un ordine
-// cliente appena consegnato — il banco scala solo alla conferma esplicita.
+// ?ordine=<id> apre il riepilogo senza cambiare la prenotazione.
+// Alla conferma si registrano consegna, vendita ed eventuale saldo.
 // =============================================================================
 
 import type { Metadata } from 'next';
@@ -13,7 +13,8 @@ import { randomUUID } from 'node:crypto';
 import { getOrderAccount } from '@/modules/customers/quote-service';
 import { requireSession } from '@/modules/identity/service';
 import { bookingDeliveryPassage, type PassageReceiptModel } from '@/lib/passage-receipt';
-import { RecordSaleForm, type InitialSaleLine } from './RecordSaleForm';
+import { pickup as pickupLabel } from '@/components/customers/presentation';
+import { RecordSaleForm, type InitialSaleLine, type PickupCheckout } from './RecordSaleForm';
 
 export const metadata: Metadata = { title: 'Registra vendita' };
 
@@ -49,27 +50,31 @@ export default async function NewSalePage(
       </div>
     );
   }
-  const recipes = await listLinkableRecipes();
   const orgId = session.organizationId;
 
   // Un ritiro non leggibile non deve trasformarsi in una seconda vendita manuale.
-  let pickup: { saleId: string | null; previousSales: number; orderId: string; paid: number; requestKey: string } | undefined;
+  let pickup: PickupCheckout | undefined;
   let initialLines: InitialSaleLine[] | undefined;
   let originPassage: PassageReceiptModel | null = null;
   let initialNotes = '';
   if (searchParams.ordine) {
     try {
       const { order, paid, saleId, reversedSaleIds } = await getOrderAccount(searchParams.ordine);
-      if (order.status !== 'delivered') return <p className="p-6">Segna prima il ritiro.
+      if (order.status !== 'delivered' && order.status !== 'ready') return <p className="p-6">
+        {order.status === 'cancelled' ? 'Ritiro annullato.' : 'Prima della consegna, porta la prenotazione allo stato «Pronto».'}
         {' '}<Link href={'/customers/' + order.id} className="link">Apri la prenotazione</Link></p>;
-      pickup = { saleId, previousSales: reversedSaleIds.length, orderId: order.id, paid, requestKey: randomUUID() };
+      pickup = {
+        saleId, previousSales: reversedSaleIds.length, orderId: order.id, paid, requestKey: randomUUID(),
+        ready: order.status === 'ready', customer: order.customerName, when: pickupLabel(order.pickupDate, order.pickupTime),
+      };
       initialLines = order.items.map((i) => ({
-        externalProductRef: i.recipeName ?? i.description,
+        externalProductRef: i.description,
+        recipeName: i.recipeName,
         recipeId: i.recipeId ?? '',
         quantity: String(i.quantity),
         unitPrice: i.unitPrice == null ? '' : String(i.unitPrice),
       }));
-      originPassage = bookingDeliveryPassage(
+      if (!pickup.ready) originPassage = bookingDeliveryPassage(
         {
           customerName: order.customerName,
           deliveredAt: null,
@@ -87,13 +92,14 @@ export default async function NewSalePage(
 
   return (
     <RecordSaleForm
+      key={pickup?.orderId ?? 'manual'}
       orgId={orgId}
       userId={session.userId}
       originPassage={originPassage}
       draftScope={searchParams.ordine}
       pickup={pickup}
       initialNotes={initialNotes}
-      recipes={recipes}
+      recipes={pickup?.ready && initialLines?.every(l => l.recipeId) ? [] : await listLinkableRecipes()}
       initialLines={initialLines}
     />
   );

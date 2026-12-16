@@ -14,6 +14,7 @@
 //   4 giorni fa   chiusura a zero → zero verificato
 // =============================================================================
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openPage } from '../helpers/open-page';
 import { S3_PROFILES } from '../helpers/accounts';
 import { hasHorizontalOverflow, snap } from '../helpers/audit';
 import { login } from '../helpers/flows';
@@ -73,7 +74,7 @@ test.beforeAll(() => {
 
 test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica per ricetta; ricette, produzione, documenti e ritiri raggiungibili', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/dashboard');
+  await openPage(page, '/dashboard');
   const primary = page.getByRole('navigation', { name: 'Destinazioni principali' });
   await expect(primary.getByRole('link')).toHaveText(['Oggi', /^Da confermare/, 'Banco', 'Analytics', 'Impostazioni']);
   const service = page.getByRole('navigation', { name: 'Menu di servizio' });
@@ -84,17 +85,17 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
   for (const [label, href] of [['Produzione', '/production'], ['Magazzino', '/inventory']] as const) {
     await expect(service.getByRole('link', { name: label }).first()).toHaveAttribute('href', href);
   }
-  await page.goto('/inventory');
+  await openPage(page, '/inventory');
   for (const [key, href] of [['documenti', '/documents'], ['ricevimenti', '/receipts']] as const) {
     await expect(page.getByTestId(`warehouse-tab-${key}`)).toHaveAttribute('href', href);
   }
-  await page.goto('/dashboard');
+  await openPage(page, '/dashboard');
   await primary.getByRole('link', { name: 'Analytics' }).click();
   await expect(page).toHaveURL(/\/analytics$/);
   await expect(page.getByRole('navigation', { name: 'Percorso' }).getByRole('listitem')).toHaveText(['Console', 'Analytics']);
   await expect(primary.getByRole('link', { name: 'Analytics' })).toHaveAttribute('aria-current', 'page');
   // I ritiri restano raggiungibili dal Banco, e accendono il Banco.
-  await page.goto('/customers');
+  await openPage(page, '/customers');
   await expect(page.getByRole('heading', { name: 'Ordini cliente' })).toBeVisible();
   await expect(page.getByRole('navigation', { name: 'Percorso' }).locator('[aria-current="page"]')).toHaveText('Banco');
   await page.context().close();
@@ -102,10 +103,10 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
 
 test('P2 · regime manuale: Analytics lo dichiara; il passaggio al regime POS è rifiutato senza una cassa verificata', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/analytics?vista=conti');
+  await openPage(page, '/analytics?vista=conti');
   await expect(page.getByTestId('sales-regime')).toContainText('regime manuale');
   await expect(page.getByTestId('sales-manual-link')).toBeVisible();
-  await page.goto('/sales/pos#regime');
+  await openPage(page, '/sales/pos#regime');
   const card = page.getByTestId('sales-regime-card');
   await expect(card).toHaveAttribute('data-regime', 'manual');
   // Nessuna cassa verificata: il comando non c'è e il motivo è scritto.
@@ -119,7 +120,7 @@ test('P3 · il titolare attiva il regime POS dopo il collaudo della cassa; da l�
   db(`insert into public.pos_configs (organization_id, provider, store_id, is_active, verified_at)
       values ('${orgId}', 'mipos', 'E2E-POS-${orgId.slice(0, 8)}', true, now())`);
   const page = await ownerPage(browser);
-  await page.goto('/sales/pos#regime');
+  await openPage(page, '/sales/pos#regime');
   const card = page.getByTestId('sales-regime-card');
   await card.getByTestId('sales-regime-change').click();
   await expect(card).toContainText('Spariscono la vendita rapida al Banco');
@@ -131,12 +132,12 @@ test('P3 · il titolare attiva il regime POS dopo il collaudo della cassa; da l�
   db(`update public.organizations set sales_regime_since = now() - interval '10 days' where id = '${orgId}'`);
 
   // Vecchio indirizzo del form: resta valido ma non offre il comando.
-  await page.goto('/sales/new');
+  await openPage(page, '/sales/new');
   await expect(page.getByTestId('sales-manual-blocked')).toContainText('Le vendite arrivano dalla cassa');
   await expect(page.locator('input[id^="sale-line-"]')).toHaveCount(0);
   await expect(page.getByRole('button', { name: 'Registra vendita' })).toHaveCount(0);
   // Banco: nessuna seconda cassa.
-  await page.goto('/banco');
+  await openPage(page, '/banco');
   await expect(page.getByTestId('banco-pos-sales')).toContainText('Ogni vendita nasce dallo scontrino');
   await expect(page.getByTestId('quick-sale')).toHaveCount(0);
   await expect(page.getByRole('link', { name: 'Vendita manuale' })).toHaveCount(0);
@@ -158,7 +159,7 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   closure(ZERO, 0, 0);
 
   const page = await ownerPage(browser);
-  await page.goto('/analytics?periodo=7g');
+  await openPage(page, '/analytics?periodo=7g');
   const section = page.getByTestId('analytics-block-vendite');
   await expect(section.getByTestId('sales-regime')).toContainText('scontrini della cassa (regime POS)');
   await expect(section.getByTestId('sales-manual-link')).toHaveCount(0);
@@ -214,7 +215,7 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
   }).toPass({ timeout: 15_000 });
   await page.keyboard.press('Enter');
   await expect(page).toHaveURL(new RegExp(`periodo=7g&giorno=${YESTERDAY}#giorno$`));
-  const detail = page.getByTestId('sales-day-detail');
+  const detail = page.getByRole('main').getByTestId('sales-day-detail');
   await expect(detail).toHaveAttribute('data-day', YESTERDAY);
   await expect(detail.getByTestId('sales-day-coverage')).toContainText('la cassa ne dichiara 1 in più di quelli ricevuti');
   await expect(detail.getByTestId('sales-day-closure')).toContainText('Ne mancano 1');
@@ -241,31 +242,31 @@ test('P4 · grafico per giorno sull\'intero periodo: 60 scontrini, annulli, gior
 
 test('P5 · vecchi indirizzi: /sales porta ad Analytics conservando giorno e periodo', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/sales');
+  await openPage(page, '/sales');
   await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
-  await expect(page.getByTestId('analytics-block-vendite')).toBeVisible();
-  await page.goto(`/sales?periodo=7g&giorno=${YESTERDAY}`);
+  await expect(page.getByRole('region', { name: 'Vendite', exact: true })).toBeVisible();
+  await openPage(page, `/sales?periodo=7g&giorno=${YESTERDAY}`);
   await expect(page).toHaveURL(new RegExp(`/analytics\\?periodo=7g&giorno=${YESTERDAY}#giorno$`));
-  await expect(page.getByTestId('sales-day-detail')).toHaveAttribute('data-day', YESTERDAY);
+  await expect(page.getByRole('main').getByTestId('sales-day-detail').filter({ visible: true })).toHaveAttribute('data-day', YESTERDAY);
   // Un parametro ostile non diventa una destinazione.
-  await page.goto('/sales?giorno=%2F%2Fevil.example&next=https%3A%2F%2Fevil.example');
+  await openPage(page, '/sales?giorno=%2F%2Fevil.example&next=https%3A%2F%2Fevil.example');
   await expect(page).toHaveURL(/\/analytics\?vista=conti#vendite$/);
   // Periodo scelto a mano dal form.
-  await page.getByTestId('sales-period-label').click();
-  const form = page.getByTestId('sales-period-form');
+  await page.getByTestId('sales-period-label').filter({ visible: true }).click();
+  const form = page.getByTestId('sales-period-form').filter({ visible: true });
   await form.getByLabel('Dal', { exact: true }).fill(VERIFIED);
   await form.getByLabel('Al', { exact: true }).fill(YESTERDAY);
   await form.getByRole('button', { name: 'Mostra' }).click();
   await expect(page).toHaveURL(new RegExp(`dal=${VERIFIED}&al=${YESTERDAY}`));
   await expect(page.getByTestId('sales-bar')).toHaveCount(3);
-  await expect(page.getByTestId('sales-total-receipts')).toContainText('62');
+  await expect(page.getByTestId('sales-total-receipts').filter({ visible: true })).toContainText('62');
   await page.context().close();
 });
 
 test('P6 · telefono e tablet: grafico leggibile, tabella equivalente, nessuno scorrimento della pagina, comandi da 44 px', async ({ browser }) => {
   for (const [width, height] of [[375, 812], [768, 1024]] as const) {
     const page = await ownerPage(browser, { width, height });
-    await page.goto('/analytics?vista=conti');
+    await openPage(page, '/analytics?vista=conti');
     const section = page.getByTestId('analytics-block-vendite');
     await expect(section.getByTestId('sales-bar')).toHaveCount(30);
     expect(await hasHorizontalOverflow(page), `${width}px`).toBe(false);
@@ -286,8 +287,8 @@ test('P6 · telefono e tablet: grafico leggibile, tabella equivalente, nessuno s
       await expect(section.locator(`[data-testid="sales-bar"][data-day="${TODAY}"]`)).toBeInViewport({ ratio: 0.5 });
     }
     await snap(page, `R2-analytics-vendite-${width}`);
-    await page.goto(`/analytics?periodo=7g&giorno=${YESTERDAY}`);
-    await expect(page.getByTestId('sales-day-detail')).toBeVisible();
+    await openPage(page, `/analytics?periodo=7g&giorno=${YESTERDAY}`);
+    await expect(page.getByRole('main').getByTestId('sales-day-detail')).toBeVisible();
     expect(await hasHorizontalOverflow(page), `${width}px giorno`).toBe(false);
     await snap(page, `R2-analytics-giorno-${width}`);
     await page.context().close();
@@ -297,10 +298,10 @@ test('P6 · telefono e tablet: grafico leggibile, tabella equivalente, nessuno s
 test('P7 · prenotazione consegnata nel regime POS: nessun secondo form di vendita, nessuna vendita creata', async ({ browser }) => {
   const page = await ownerPage(browser);
   const before = db(`select count(*) from public.sales where organization_id = '${orgId}'`);
-  await page.goto('/customers/new');
+  await openPage(page, '/customers/new');
   await page.locator('input[name="customerName"]').fill('Cliente e2e POS');
   await page.locator('input[name="pickupDate"]').fill(TODAY);
-  await page.getByPlaceholder(/Descrizione \(obbligatoria\)/).first().fill('Torta e2e POS');
+  await page.locator('input[name="description"]').first().fill('Torta e2e POS');
   await page.getByRole('button', { name: /Registra|Salva/ }).last().click();
   await page.waitForURL(/\/customers\?creata=/, { timeout: 30_000 });
   await expect(page.getByText('Cliente e2e POS').first()).toBeVisible();

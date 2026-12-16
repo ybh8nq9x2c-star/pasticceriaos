@@ -162,9 +162,10 @@ export interface WriteAction<P, R = any> extends ActionBase<P> {
    * true solo se il servizio di dominio riconosce `ctx.requestKey` (o se l'operazione è idempotente per
    * natura, provata da un collaudo): ripetere `apply` con gli stessi valori restituisce lo stesso esito
    * senza un secondo effetto. Solo queste azioni vengono riprese da sole dopo un'interruzione fra
-   * scrittura e ricevuta; le altre dichiarano l'esito incerto.
+   * scrittura e ricevuta; le altre dichiarano l'esito incerto. Se l'azione usa più servizi,
+   * il predicato distingue la scrittura ripetibile dai valori effettivamente inviati.
    */
-  idempotent?: boolean;
+  idempotent?: boolean | ((resolved: R) => boolean);
   preview(payload: P, ctx: ActionContext): Promise<PreviewResult<R>>;
   apply(resolved: R, ctx: ActionContext): Promise<Receipt>;
 }

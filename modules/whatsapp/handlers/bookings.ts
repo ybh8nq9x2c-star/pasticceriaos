@@ -3,6 +3,8 @@
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
 import { getSalesRegime } from '@/modules/sales/analytics';
+import { saleAmount } from '@/modules/sales/amounts';
+import { sellPickup } from '@/modules/sales/service';
 import { cents } from '@/modules/customers/quote-schemas';
 import { getOrderAccount } from '@/modules/customers/quote-service';
 import { accountTotals, euro } from './quotes';
@@ -161,6 +163,13 @@ const statusInput = z.object({
   orderId: uuid.optional(), product: z.string().trim().min(1).max(200).optional(), missedPickup: z.literal(true).optional(),
 }).strict();
 type StatusPayload = z.infer<typeof statusInput>;
+type StatusResolved = {
+  orderId: string; customerName: string; status: StatusPayload['status']; sale?: 'manual' | 'pos';
+  checkout?: {
+    lines: { externalProductRef: string; recipeId: string; quantity: number; unitPrice: number }[];
+    previousSales: number; expectedPaid: number; due: number; total: number;
+  };
+};
 const missed = 'Non c’è uno stato «non ritirata». Posso proporti di annullare la prenotazione.';
 
 /** Un nome lungo può contenere una lettera in più e un refuso (brioscje).
@@ -171,10 +180,11 @@ function matchesPickupWord(said: string, word: string) {
     && [...said].some((_, i) => i >= 3 && nearWord(said.slice(0, i) + said.slice(i + 1), word));
 }
 
-export const setStatus: WriteAction<StatusPayload, { orderId: string; customerName: string; status: StatusPayload['status']; sale?: 'manual' | 'pos' }> = {
+export const setStatus: WriteAction<StatusPayload, StatusResolved> = {
   id: 'bookings.set_status', kind: 'write', domain: 'prenotazioni', roles: WRITERS,
-  effects: 'Fa avanzare lo stato di una prenotazione (confermata, pronta, ritirata, annullata) secondo le transizioni del gestionale. Da «Confermato» in poi segna anche i passi in mezzo (in produzione, pronta), uno dopo l\'altro; da «Da confermare» non salta la conferma.',
-  service: 'customers.changeCustomerOrderStatus',
+  effects: 'Conferma, prepara o annulla una prenotazione. Registra consegna e vendita insieme per i ritiri manuali pronti con prezzi e ricette concordati. Con la cassa collegata registra solo il ritiro.',
+  service: 'customers.changeCustomerOrderStatus / sales.sellPickup',
+  idempotent: r => r?.status === 'delivered' && r.sale === 'manual' && !!r.checkout,
   schema: statusInput,
   async preview(payload, ctx) {
     const wanted = fold(payload.customerName);
@@ -187,7 +197,9 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
         options: pool.slice(0, 3).map((o) => ({ label: `${o.customerName.split(' ')[0]} ${formatDate(o.pickupDate, ctx.today).replace(/^\S+ /u, '')}`.slice(0, 20), payload: { ...payload, orderId: o.id } })),
       };
     }
-    const order = await customers.getCustomerOrder(pool[0].id);
+    const sale = payload.status === 'delivered' ? (await getSalesRegime()).regime : undefined;
+    const manual = sale === 'manual' ? await getOrderAccount(pool[0].id) : null;
+    const order = manual?.order ?? await customers.getCustomerOrder(pool[0].id);
     if (payload.product) {
       const said = fold(payload.product).split(' ');
       const matches = order.items.filter(item => [item.description, item.recipeName].some(name => {
@@ -199,16 +211,55 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     }
     if (order.status === payload.status) return { kind: 'done', message: `La prenotazione di ${order.customerName} risulta già ${STATUS_VERB[payload.status].done}.` };
     // Le transizioni sono quelle del gestionale: un passo non ammesso si spiega, non si forza.
-    // R5: un fatto già avvenuto porta con sé i passi in mezzo («ha ritirato» una prenotazione confermata:
-    // è stata prodotta ed era pronta). La conferma no: da «Da confermare» non si salta nulla.
+    // R5: con la cassa POS «ha ritirato» include i passi intermedi. La conferma resta esplicita.
     const path = pathToStatus(order.status, payload.status);
     if (path === null) {
       const next = CUSTOMER_ORDER_TRANSITIONS[order.status].filter((s) => s !== 'cancelled');
-      return blocked(`La prenotazione di ${order.customerName} è «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}»: da lì non può passare direttamente a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».${next.length > 0 ? ` Il passo successivo è «${CUSTOMER_ORDER_STATUS_LABELS[next[0]]}».` : ''}`);
+      const link = payload.status === 'delivered' ? siteLink('/customers/' + order.id) : null;
+      const message = `La prenotazione di ${order.customerName} non può passare direttamente da «${CUSTOMER_ORDER_STATUS_LABELS[order.status]}» a «${CUSTOMER_ORDER_STATUS_LABELS[payload.status]}».${next.length > 0 ? ` Il passo successivo è «${CUSTOMER_ORDER_STATUS_LABELS[next[0]]}».` : ''}`;
+      return blocked(link ? message + '\n' + link : message);
     }
     const between = path.slice(0, -1);
+    if (manual) {
+      const ready = order.status === 'ready';
+      // Solo prezzi e ricette della prenotazione. Una riga incompleta richiede l'intervento sul sito.
+      const lines = order.items.flatMap(i => i.recipeId && i.unitPrice != null ? [{
+        externalProductRef: i.description, recipeId: i.recipeId, quantity: i.quantity, unitPrice: i.unitPrice,
+      }] : []);
+      if (ready && !manual.saleId && !manual.refundable && manual.due !== null && order.totalAmount !== null
+        && lines.length === order.items.length && saleAmount(lines) === order.totalAmount) {
+        return {
+          kind: 'ready', title: 'Ritiro di ' + order.customerName, confirmLabel: 'Consegna e vendi',
+          lines: [
+            formatDate(order.pickupDate, ctx.today) + (order.pickupTime ? ' alle ' + order.pickupTime.slice(0, 5) : ''),
+            ...lines.map((l, n) => {
+              const recipe = order.items[n].recipeName;
+              const mapping = recipe && recipe !== l.externalProductRef ? ' (ricetta ' + recipe + ')' : '';
+              return `• ${formatQty(l.quantity)} × ${l.externalProductRef}${mapping} a ${euro(l.unitPrice)}`;
+            }),
+            accountTotals(manual),
+            'Confermi la consegna e la vendita? I prodotti usciranno dal banco.',
+            manual.due ? 'Il saldo resta da incassare. Puoi registrarlo a parte dopo la consegna.'
+              : 'Saldo a zero. Nessun nuovo incasso.',
+          ],
+          resolved: {
+            orderId: order.id, customerName: order.customerName, status: 'delivered', sale: 'manual',
+            checkout: { lines, previousSales: manual.reversedSaleIds.length, expectedPaid: manual.paid, due: manual.due, total: order.totalAmount },
+          },
+          state: { day: ctx.today, pickupDate: order.pickupDate, pickupTime: order.pickupTime, items: order.items.map(i => [i.id, i.recipeName]),
+            payments: manual.payments.map(p => p.id) },
+        };
+      }
+      const link = siteLink(ready ? '/sales/new?ordine=' + order.id : '/customers/' + order.id);
+      return blocked([
+        `Prenotazione di ${order.customerName} · ${CUSTOMER_ORDER_STATUS_LABELS[order.status]}`,
+        accountTotals(manual),
+        ready ? 'Controlla prezzi e ricette in BakeryOS, poi conferma insieme la consegna e la vendita.'
+          : 'A fine preparazione aggiorna lo stato fino a «Pronto». Poi conferma insieme la consegna e la vendita in BakeryOS.',
+        ...(link ? [link] : []),
+      ].join('\n'));
+    }
     const account = order.totalAmount !== null || order.depositPaid ? await getOrderAccount(order.id) : null;
-    const sale = payload.status === 'delivered' ? (await getSalesRegime()).regime : undefined;
     return {
       kind: 'ready', title: `Prenotazione di ${order.customerName}`, confirmLabel: STATUS_VERB[payload.status].label,
       lines: [
@@ -225,7 +276,31 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
         items: order.items.map(i => [i.id, i.description, i.recipeId, i.quantity]) },
     };
   },
-  async apply({ orderId, customerName, status, sale }) {
+  async apply({ orderId, customerName, status, sale, checkout }, ctx) {
+    if (status === 'delivered' && sale === 'manual' && checkout) {
+      // La RPC 146 controlla modalità, stato, righe e versato sotto lock. Il recupero ripete solo
+      // la stessa vendita con la chiave della proposta, anche se il primo tentativo ha chiuso il ritiro.
+      const result = await sellPickup({
+        externalSaleId: 'ritiro-' + ctx.requestKey, lines: checkout.lines, source: 'manual',
+      }, {
+        orderId, requestKey: ctx.requestKey, previousSales: checkout.previousSales,
+        expectedPaid: checkout.expectedPaid, collect: 0,
+      });
+      const link = siteLink('/customers/' + orderId);
+      return {
+        lines: [
+          `Ritiro di ${customerName} consegnato. Vendita registrata per ${euro(checkout.total)}.`,
+          'Nessun nuovo incasso.',
+          ...(result.linesAbsorbedByCount ? ['La conta del banco include già parte della vendita.'] : []),
+          ...(link ? [link] : []),
+        ],
+        ...(checkout.due ? { next: { actionId: 'bookings.balance', payload: { orderId } } } : {}),
+      };
+    }
+    // Anche una conferma precedente al cambio di modalità deve fermarsi prima dei passi intermedi.
+    if (status === 'delivered' && (sale !== 'pos' || (await getSalesRegime()).regime !== 'pos')) {
+      throw new BusinessRuleError('Apri la prenotazione in BakeryOS e verifica la modalità di vendita prima di registrare il ritiro.');
+    }
     // Si riparte dallo stato di ADESSO: se un tentativo si è fermato a metà, i passi già fatti non si ripetono.
     const before = await customers.getCustomerOrder(orderId);
     const path = pathToStatus(before.status, status);
@@ -234,7 +309,6 @@ export const setStatus: WriteAction<StatusPayload, { orderId: string; customerNa
     const order = await customers.getCustomerOrder(orderId);
     if (order.status !== status) throw new BusinessRuleError('Lo stato della prenotazione non risulta cambiato: controllala dal sito.');
     const lines = [`Prenotazione di ${customerName} ${STATUS_VERB[status].done}.`];
-    if (sale === 'manual') lines.push('Consegna registrata. Completa la vendita se manca ancora. Controlla a parte il saldo del cliente.', siteLink('/sales/new?ordine=' + orderId) ?? 'Apri la prenotazione sul sito per registrare la vendita.');
     if (sale === 'pos') lines.push('La vendita arriva dallo scontrino della cassa.');
     const link = siteLink(`/customers/${order.id}`);
     if (link) lines.push(link);

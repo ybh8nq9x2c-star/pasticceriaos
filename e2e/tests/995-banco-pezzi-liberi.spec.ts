@@ -23,6 +23,7 @@
 import { randomUUID } from 'node:crypto';
 import path from 'node:path';
 import { expect, test, type Browser, type Page } from '@playwright/test';
+import { openPage } from '../helpers/open-page';
 import { S3_PROFILES } from '../helpers/accounts';
 import { hasHorizontalOverflow, snap } from '../helpers/audit';
 import { login } from '../helpers/flows';
@@ -74,7 +75,7 @@ async function ownerPage(browser: Browser, viewport = { width: 1440, height: 900
 
 /** Apre il Banco e sceglie il prodotto nella vendita rapida (variante compatta: una tessera alla volta). */
 async function openTile(page: Page, recipe: string) {
-  await page.goto('/banco');
+  await openPage(page, '/banco');
   const sale = page.getByTestId('quick-sale');
   await expect(sale).toBeVisible();
   await sale.getByLabel('Prodotto').selectOption(recipe);
@@ -187,8 +188,13 @@ test('L2 · 10 a banco, 12 prenotate, 20 da sfornare → zero liberi ora; i 20 c
   const sale = await openTile(page, R.cornetto);
   await expectFacts(page, '10', '12', '0');
   await expect(sale.getByTestId('quick-sale-note')).toContainText('Mancano 2 pz');
+  await expect(page.getByTestId('reservation-facts').filter({ hasText: 'Riservati 10 su 12' })).toContainText('Liberi ora 0');
+  await openPage(page, '/production');
+  const projection = page.getByRole('region', { name: 'Pezzi per i ritiri di oggi' }).getByRole('listitem').filter({ hasText: 'Cornetto L1' });
+  await expect(projection).toContainText('Riservati 10 su 12');
+  await expect(projection).toContainText('a fine piano 18 pz liberi');
   // La sfornata effettiva, dal percorso normale di Produzione.
-  await page.goto(`/production?registra=1&recipe=${R.cornetto}`);
+  await openPage(page, `/production?registra=1&recipe=${R.cornetto}`);
   const section = page.getByTestId('produced-section');
   await section.getByLabel('Dosi fatte').fill('1');
   await expect(section.getByTestId('produced-expected')).toHaveText('20');
@@ -197,6 +203,7 @@ test('L2 · 10 a banco, 12 prenotate, 20 da sfornare → zero liberi ora; i 20 c
   expect(banco(R.cornetto)).toBe(30);
   await openTile(page, R.cornetto);
   await expectFacts(page, '30', '12', '18');
+  await expect(page.getByTestId('reservation-facts').filter({ hasText: 'A banco 30' })).toContainText('Riservati 12 su 12');
   await expect(page.getByTestId('quick-sale-note')).toHaveCount(0);
   await page.context().close();
 });
@@ -244,15 +251,19 @@ test('L4 · telefono: 20 a registro, 6 consegnati senza vendita, 6 prenotati →
   // «Pronto» non toglie pezzi dal saldo: restano a banco e restano destinati.
   await expectFacts(page, '20', '12', '8');
 
-  // «Consegnato» dal percorso normale, poi «Annulla» sulla vendita proposta: nessun movimento.
-  await page.goto('/customers');
-  await page.getByRole('button', { name: /Consegnato/ }).click();
+  // Annullando prima della conferma restano sia lo stato pronto sia la riserva.
+  await openPage(page, '/customers');
+  await page.getByRole('link', { name: 'Consegna e vendita', exact: true }).click();
   await page.waitForURL(/\/sales\/new\?ordine=/, { timeout: 45_000 });
-  expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('delivered');
+  expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('ready');
   await page.getByRole('link', { name: 'Annulla' }).click();
   expect(banco(R.sfoglia)).toBe(20);
   expect(moves(R.sfoglia, 'sale_deduction')).toBe('');
 
+  await openTile(page, R.sfoglia);
+  await expectFacts(page, '20', '12', '8');
+  // Simula un vecchio ritiro rimasto senza vendita prima della 146.
+  db(`update public.customer_orders set status='delivered' where id='${delivered}'`);
   // I due dati certi restano leggibili (saldo 20, ancora prenotati 6); i liberi sono un intervallo, non «14».
   await openTile(page, R.sfoglia);
   await expectFacts(page, '20', '6', 'da 8 a 14', true);
@@ -303,7 +314,7 @@ test('L4 · telefono: 20 a registro, 6 consegnati senza vendita, 6 prenotati →
   expect(moves(R.sfoglia, 'sale_deduction')).toBe('-9');
 
   // Si registra la vendita del ritiro dal suo form: i totali tornano, il dubbio sparisce e il registro dice il vero.
-  await page.goto(`/sales/new?ordine=${delivered}`);
+  await openPage(page, `/sales/new?ordine=${delivered}`);
   // La prenotazione non conteneva il prezzo. Il ritiro richiede un totale prima della vendita.
   await expect(page.getByRole('button', { name: 'Registra vendita' })).toBeDisabled();
   await page.getByLabel('Prezzo unitario').fill('2.50');
@@ -322,14 +333,16 @@ test('L4b · caso inverso: la vendita del ritiro è registrata, il saldo è già
   const delivered = book('Sig.ra Fabbri (prova)', '08:30', R.ciambella, 6, 'ready');
   const open = book('Sig. Costa (prova)', '09:00', R.ciambella, 6);
   const page = await ownerPage(browser);
-  // «Consegnato» e subito la vendita proposta, dal percorso normale.
-  await page.goto('/customers');
-  await page.getByRole('button', { name: /Consegnato/ }).click();
+  // Stato e vendita si registrano alla stessa conferma.
+  await openPage(page, '/customers');
+  await page.getByRole('link', { name: 'Consegna e vendita', exact: true }).click();
   await page.waitForURL(/\/sales\/new\?ordine=/, { timeout: 45_000 });
-  expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('delivered');
+  expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('ready');
   await page.getByLabel('Prezzo unitario').fill('1.50');
-  await page.getByRole('button', { name: 'Registra vendita' }).click();
+  await page.getByRole('button', { name: 'Consegna e registra vendita' }).click();
   await expect.poll(() => banco(R.ciambella), { timeout: 45_000 }).toBe(14);
+  expect(db(`select status from public.customer_orders where id = '${delivered}'`)).toBe('delivered');
+  expect(db(`select count(*) from public.customer_payments where order_id = '${delivered}'`)).toBe('0');
   expect(moves(R.ciambella, 'sale_deduction')).toBe('-6');
 
   const sale = await openTile(page, R.ciambella);
@@ -530,7 +543,7 @@ test('L6b · ritiri di oggi illeggibili: la tessera non scrive «per i ritiri 0�
 test('L7 · regime POS: nessuna vendita dal Banco, ma i pezzi liberi restano da leggere prima dello scontrino', async ({ browser }) => {
   db(`update public.organizations set sales_regime = 'pos', sales_regime_since = now() where id = '${orgId}'`);
   const page = await ownerPage(browser, { width: 390, height: 844 });
-  await page.goto('/banco');
+  await openPage(page, '/banco');
   await expect(page.getByTestId('banco-pos-sales')).toContainText('Ogni vendita nasce dallo scontrino');
   await expect(page.getByTestId('quick-sale')).toHaveCount(0);
   const free = page.getByTestId('banco-pos-free');
@@ -538,6 +551,7 @@ test('L7 · regime POS: nessuna vendita dal Banco, ma i pezzi liberi restano da 
   const row = free.getByTestId('banco-pos-free-row').filter({ hasText: 'Brioche L1' });
   await expect(row).toContainText('A banco 69');
   await expect(row).toContainText('Per i ritiri 72');
+  await expect(row).toContainText('Riservati 69');
   await expect(row).toContainText('Liberi ora 0');
   // Il prodotto con il ritiro consegnato e la sua vendita registrata: nessuna incertezza.
   await expect(free.getByTestId('banco-pos-free-row').filter({ hasText: 'Sfoglia L1' })).toContainText('Liberi ora 0');

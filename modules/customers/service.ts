@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { z } from 'zod';
+import { getSalesRegime } from '@/modules/sales/analytics';
 import { businessToday } from '@/lib/business-calendar';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { actorLabel, bookingCreatedPassage } from '@/lib/passage-receipt';
@@ -125,6 +126,9 @@ export async function changeCustomerOrderStatus(id: string, raw: unknown): Promi
 
   if (!CUSTOMER_ORDER_TRANSITIONS[existing.status].includes(status)) {
     throw new BusinessRuleError(`Transizione non consentita: ${existing.status} → ${status}.`);
+  }
+  if (status === 'delivered' && (await getSalesRegime()).regime !== 'pos') {
+    throw new BusinessRuleError('Apri il ritiro e conferma insieme la consegna e la vendita.');
   }
   await repo.patchStatus(id, status, existing.status);
 }

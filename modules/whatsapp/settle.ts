@@ -84,9 +84,10 @@ export function refusal(error: unknown): string {
  * mai arrivata. Segue la strada degli errori tecnici (esito non certo, recupero con la chiave).
  */
 const isKnown = (error: unknown) => channelRule(error) !== null || ((error instanceof AppError || error instanceof ZodError) && !isTechnical(error));
-const isIdempotent = (actionId: string) => {
+const isIdempotent = (actionId: string, resolved: unknown) => {
   const action = ACTIONS.get(actionId);
-  return action?.kind === 'write' && action.idempotent === true;
+  return action?.kind === 'write' && (typeof action.idempotent === 'function'
+    ? action.idempotent(resolved) : action.idempotent === true);
 };
 
 // Il vecchio testo può aver perso segno, unità o identità. La stessa anteprima
@@ -140,7 +141,7 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
       return { outcome: 'failed', message };
     }
     console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
-    if (isIdempotent(claimed.action_id)) {
+    if (isIdempotent(claimed.action_id, prepared.result.resolved)) {
       // La scrittura può essere avvenuta: resta in carico e il recupero la verifica con la stessa chiave.
       await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved, interrupted: true } satisfies StoredPayload });
       return { outcome: 'unconfirmed', message: UNCONFIRMED };
@@ -175,7 +176,7 @@ export type Recovered =
 export async function recoverProposal(proposal: repo.ProposalRow, role: string, contextFor: ContextFor): Promise<Recovered> {
   const from = { status: 'applying' as const, revision: proposal.revision };
   const stored = proposal.payload as unknown as StoredPayload;
-  if (!isIdempotent(proposal.action_id) || stored.applying === undefined) {
+  if (stored.applying === undefined || !isIdempotent(proposal.action_id, stored.applying)) {
     return (await repo.transitionProposal(proposal.id, from, { status: 'failed', error: 'esito non confermato' })) ? { outcome: 'uncertain' } : { outcome: 'taken' };
   }
   try {

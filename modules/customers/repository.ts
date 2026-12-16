@@ -3,6 +3,7 @@
 // =============================================================================
 
 import { createClient } from '@/lib/supabase/server';
+import { readAllPages } from '@/lib/supabase/paging';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { CustomerOrderStatus } from '@/lib/database.types';
 import type { CustomerOrder, CustomerOrderListItem } from './types';
@@ -129,16 +130,17 @@ export async function listOrdersForDate(orgId: string, pickupDate: string): Prom
  */
 export async function listOrdersForDateAllStatuses(orgId: string, pickupDate: string): Promise<CustomerOrder[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  // Lo stesso insieme del Banco, anche oltre la prima pagina e con più ritiri alla stessa ora.
+  const { data, error } = await readAllPages((start, end) => supabase
     .from('customer_orders')
     .select('*, customer_order_items(*, recipes(name))')
     .eq('organization_id', orgId)
     .eq('pickup_date', pickupDate)
     .order('pickup_time', { nullsFirst: false })
-    .limit(500);
+    .order('id')
+    .range(start, end));
   if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((o: any) => toOrder(o));
+  return data.map(toOrder);
 }
 
 export async function getOrderById(id: string): Promise<CustomerOrder> {

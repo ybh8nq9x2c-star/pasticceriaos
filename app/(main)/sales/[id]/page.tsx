@@ -78,6 +78,18 @@ export default async function SaleDetailPage(props: {
         </p>
       </div>
 
+      {sale.pickup && (
+        <div className="mb-4 space-y-1 rounded-xl border border-border p-4 [overflow-wrap:anywhere]" data-testid="sale-pickup">
+          <h2 className="font-bold">Ritiro di {sale.pickup.customerName}</h2>
+          <p>{sale.pickup.collected == null
+            ? 'Nessun nuovo incasso con questa vendita.'
+            : `Saldo registrato con la vendita · ${formatCurrency(sale.pickup.collected)} €`}</p>
+          <div className="flex flex-wrap gap-x-5">
+            <Link href={`/customers/${sale.pickup.orderId}`} className="link inline-flex min-h-11 items-center">Prenotazione e pagamenti</Link>
+            <Link href="/banco#ritiri" className="link inline-flex min-h-11 items-center">Torna ai ritiri</Link>
+          </div>
+        </div>
+      )}
       {passage && <PassageReceipt model={passage} className="mb-4" />}
       {canLink && (
         <div className="mb-4">

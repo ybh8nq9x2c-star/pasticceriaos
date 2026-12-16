@@ -207,30 +207,33 @@ export interface RecipeLite {
   id: string;
   name: string;
   basePortions: number;
-  /** Pezzi per dose dalla resa in pezzi della ricetta (una crostata da 8 porzioni è UNA crostata); assente = porzioni. */
+  /** Pezzi per dose dalla resa in pezzi della ricetta (una crostata da 8 porzioni è UNA crostata). */
   piecesPerBatch?: number | null;
 }
 
 export interface BookingPlanOutcome {
   rows: PlanRowLite[];
   /** per ricetta: pezzi proposti dalle prenotazioni e cosa è successo nel piano */
-  lines: { recipeId: string; recipeName: string; pieces: number; batches: number; outcome: 'inserted' | 'raised' | 'covered' }[];
+  lines: { recipeId: string; recipeName: string; pieces: number; reservedNow: number; batches: number; outcome: 'inserted' | 'raised' | 'covered' }[];
+  withoutYield: { name: string; missing: number }[];
   /** articoli senza ricetta: da pianificare a mano */
   manual: { customerName: string; description: string; quantity: number }[];
 }
 
 /**
  * «Aggiungi al piano» dalle prenotazioni: per ogni ricetta calcola le dosi
- * che coprono i pezzi prenotati e dice se la riga è stata INSERITA, ALZATA o
+ * che coprono i pezzi prenotati ancora da produrre e dice se la riga è stata INSERITA, ALZATA o
  * era GIÀ COPERTA. Le personalizzate (senza ricetta) restano a mano, dichiarate.
- * Pezzi per dose: la resa in pezzi della ricetta se dichiarata, altrimenti le porzioni (come la conferma del piano).
+ * Come nella copertura dei ritiri, le porzioni non sostituiscono la resa in pezzi.
  */
 export function applyBookingsToPlan(
   bookings: BookingForPlan[],
   recipes: RecipeLite[],
   rows: PlanRowLite[],
   nextKey: () => number,
+  reservations: readonly { recipeId: string; reservedNow: number }[] = [],
 ): BookingPlanOutcome {
+  const held = new Map(reservations.map(r => [r.recipeId, r.reservedNow]));
   const pieces = new Map<string, number>();
   const manual: BookingPlanOutcome['manual'] = [];
   for (const b of bookings) {
@@ -241,10 +244,22 @@ export function applyBookingsToPlan(
   }
   const next = rows.filter((r) => r.recipeId !== '').map((r) => ({ ...r }));
   const lines: BookingPlanOutcome['lines'] = [];
-  for (const [recipeId, pz] of pieces) {
+  const withoutYield: BookingPlanOutcome['withoutYield'] = [];
+  for (const [recipeId, booked] of pieces) {
+    // Una sola riserva per ricetta anche quando più clienti hanno ordinato lo stesso prodotto.
+    const reservedNow = Math.min(booked, held.get(recipeId) ?? 0);
+    const pz = booked - reservedNow;
     const recipe = recipes.find((r) => r.id === recipeId);
-    const perBatch = recipe ? (recipe.piecesPerBatch && recipe.piecesPerBatch > 0 ? recipe.piecesPerBatch : recipe.basePortions) : 0;
-    const batches = perBatch > 0 ? Math.max(1, Math.ceil(pz / perBatch)) : 1;
+    if (pz === 0) {
+      lines.push({ recipeId, recipeName: recipe?.name ?? 'Ricetta', pieces: booked, reservedNow, batches: 0, outcome: 'covered' });
+      continue;
+    }
+    const perBatch = recipe?.piecesPerBatch;
+    if (!perBatch || perBatch <= 0) {
+      withoutYield.push({ name: recipe?.name ?? 'Ricetta non disponibile', missing: pz });
+      continue;
+    }
+    const batches = Math.ceil(pz / perBatch);
     const existing = next.find((r) => r.recipeId === recipeId);
     let outcome: 'inserted' | 'raised' | 'covered';
     if (!existing) {
@@ -257,10 +272,10 @@ export function applyBookingsToPlan(
       existing.notes = existing.notes || 'include ordini clienti';
       outcome = 'raised';
     }
-    lines.push({ recipeId, recipeName: recipe?.name ?? 'Ricetta', pieces: pz, batches, outcome });
+    lines.push({ recipeId, recipeName: recipe?.name ?? 'Ricetta', pieces: booked, reservedNow, batches, outcome });
   }
-  const finalRows = next.length > 0 ? next : rows;
-  return { rows: finalRows, lines, manual };
+  const finalRows = lines.some(l => l.outcome !== 'covered') ? next : rows;
+  return { rows: finalRows, lines, manual, withoutYield };
 }
 
 export function bookingToPlanPassage(outcome: BookingPlanOutcome, bookingCount: number, now: Date): PassageReceiptModel {
@@ -268,18 +283,26 @@ export function bookingToPlanPassage(outcome: BookingPlanOutcome, bookingCount: 
   const raised = outcome.lines.filter((l) => l.outcome === 'raised');
   const covered = outcome.lines.filter((l) => l.outcome === 'covered');
   const describe = (ls: typeof outcome.lines) =>
-    ls.map((l) => `${l.recipeName} ${l.pieces} pz → ${plural(l.batches, 'dose', 'dosi')}`).join(' · ');
+    ls.map((l) => `${l.recipeName} ${l.pieces} pz${l.reservedNow ? ` (${fmtQ(l.reservedNow)} già a banco)` : ''} → ${plural(l.batches, 'dose', 'dosi')}`).join(' · ');
+  const needsReview = !!(outcome.manual.length || outcome.withoutYield.length);
+  const allReserved = covered.length > 0 && outcome.lines.every(l => l.batches === 0) && !needsReview;
   const facts: PassageFact[] = [
-    { label: 'Proposto', value: `${plural(bookingCount, 'prenotazione', 'prenotazioni')} · ${describe(outcome.lines) || 'nessuna riga con ricetta'}` },
+    { label: 'Proposto', value: `${plural(bookingCount, 'prenotazione', 'prenotazioni')} · ${describe(outcome.lines) || 'nessuna dose calcolata'}` },
   ];
+  if (outcome.withoutYield.length) facts.push({
+    label: 'Resa da verificare',
+    value: outcome.withoutYield.map(l => `${l.name} · ${fmtQ(l.missing)} pz da produrre. Nessuna dose aggiunta.`).join(' '),
+  });
   if (inserted.length > 0) facts.push({ label: 'Inserito', value: describe(inserted), tone: 'ok' });
   if (raised.length > 0) facts.push({ label: 'Alzato', value: describe(raised), tone: 'ok' });
   if (covered.length > 0) facts.push({ label: 'Già coperto', value: describe(covered), tone: 'muted' });
   return {
     kind: 'booking_to_plan',
-    tone: outcome.manual.length > 0 ? 'warning' : 'info',
-    title: 'Prenotazioni portate nel piano · in bozza',
-    confirmedBy: `Aggiunto da te · ${whenLabel(now.toISOString(), now)} · il piano non è ancora salvato`,
+    tone: needsReview ? 'warning' : 'info',
+    title: allReserved ? 'Tutti i pezzi sono già riservati a banco'
+      : needsReview ? 'Controlla i ritiri da pianificare a mano' : 'Prenotazioni portate nel piano · in bozza',
+    confirmedBy: !inserted.length && !raised.length ? 'Nessuna dose aggiunta. Le righe della bozza restano invariate.'
+      : `Aggiunto da te · ${whenLabel(now.toISOString(), now)} · il piano non è ancora salvato`,
     facts,
     residual:
       outcome.manual.length > 0
@@ -288,7 +311,8 @@ export function bookingToPlanPassage(outcome: BookingPlanOutcome, bookingCount: 
             .map((m) => `${m.quantity}× ${m.description} (${m.customerName})`)
             .join(', ')}`
         : null,
-    next: { label: 'Controlla le dosi e crea il piano', href: '#piano-ricette' },
+    next: allReserved ? { label: 'Apri i ritiri al banco', href: '/banco#ritiri' }
+      : { label: 'Controlla le dosi e crea il piano', href: '#piano-ricette' },
     secondary: [],
   };
 }
@@ -338,7 +362,7 @@ export function bookingCreatedPassage(
         value:
           input.withRecipe > 0
             ? `${plural(input.withRecipe, 'riga con ricetta proposta', 'righe con ricetta proposte')} al piano di quel giorno`
-            : 'nessuna riga con ricetta: niente da proporre al piano',
+            : 'nessuna dose calcolata: niente da proporre al piano',
       },
       ...(input.replayed ? [{ label: 'Ritentativo', value: 'la richiesta era già arrivata: nessuna seconda prenotazione', tone: 'muted' as const }] : []),
     ],
