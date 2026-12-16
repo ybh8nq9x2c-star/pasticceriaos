@@ -33,19 +33,20 @@ test('D17-19 · ordine consegnato visibile + registra carico a magazzino', async
 
 test('D20 · magazzino: livelli e valore aggiornati', async ({ page }) => {
   await gotoTimed(page, '/inventory?vista=tutti', 'magazzino');
-  await expect(page.getByTestId('inventory-block-quanto-ho')).toContainText(/\d+ ingredienti/);
+  await expect(page.getByTestId('inventory-block-scorte')).toContainText(/\d+ ingredient[ei]/);
   const burro = page.getByTestId('inventory-row').filter({ hasText: 'Burro 82% m.g.' });
   await expect(burro).toBeVisible();
   await expect(burro.locator('.text-3xl')).toHaveText(MARKETPLACE_ORDER_QTY['Burro 82% m.g.']);
   await expect(burro.getByText('kg', { exact: true })).toBeVisible();
+  const card = await burro.getByRole('link', { name: /Burro 82%/ }).getAttribute('href');
+  expect(card).toMatch(/^\/inventory\/scheda\/materia\/[0-9a-f-]{36}$/);
   await snap(page, 'D-magazzino');
   await page.goto('/analytics?vista=conti');
   const stockValue = page.getByText('Scorte a listino oggi', { exact: true }).locator('..');
   await expect(stockValue.getByText(/^\d[\d.]*,\d{2}$/)).toBeVisible();
-  await page.goto('/inventory/movements');
-  // V1: il tipo del movimento si chiama «Ricevimento» (prima «Carico»/purchase); il filtro «Tipo» ha le
-  // stesse parole nelle <option>, quindi si cerca la cella di un movimento visibile.
-  await expect(page.getByRole('cell', { name: 'Ricevimento', exact: true }).filter({ visible: true }).first()).toBeVisible();
+  await page.goto(`${card}?pannello=movimenti#movimenti`);
+  await expect(page.getByTestId('stock-answer')).toContainText('Burro 82% m.g.');
+  await expect(page.locator('#movimenti').getByRole('cell', { name: 'Ricevimento', exact: true }).first()).toBeVisible();
   await snap(page, 'D-movimenti');
 });
 
@@ -78,21 +79,27 @@ test('D23 · lotti e scadenze sulla ricezione (BUG-02)', async ({ page }) => {
 });
 
 test('D21-24 · documenti: DDT ricevuto e matching con ordine (BUG-03)', async ({ page }) => {
-  await gotoTimed(page, '/documents', 'documenti');
-  await expect(page.getByText(/DDT/).first()).toBeVisible();
-  await page.getByRole('link', { name: /Apri/ }).first().click();
+  const { ddtNumber, poUrl } = loadState();
+  await gotoTimed(page, ddtNumber ? '/documents?q=' + encodeURIComponent(ddtNumber) : '/documents', 'documenti');
+  const ddt = page.getByTestId('document-card').filter({ hasText: ddtNumber || /DDT/ }).first();
+  await expect(ddt).toBeVisible();
+  await ddt.click();
   await page.waitForURL(/\/documents\/[0-9a-f-]+/);
   await snap(page, 'D-documento');
-  // matching con l'ordine specchio (8 righe)
-  const sel = page.locator('select').last();
-  const opts = await sel.locator('option').allTextContents();
-  const target = opts.find((o) => /8 righe/.test(o));
+  // Un altro ordine dello stesso fornitore può avere lo stesso numero di righe.
+  const sel = page.locator('select[name="purchaseOrderId"]');
+  await expect(sel).toBeVisible();
+  const mirrorId = poUrl?.match(/\/orders\/([0-9a-f-]{36})/)?.[1];
+  const target = mirrorId || await sel.inputValue();
+  if (ddtNumber) expect(target, 'Ordine di acquisto del DDT inviato in C15').toBeTruthy();
   if (target) {
-    await sel.selectOption({ label: target });
+    await sel.selectOption(target);
     await page.getByRole('button', { name: /Associa e verifica|Rifai il confronto/ }).click();
-    await page.waitForTimeout(6000);
-    const anomalie = await page.getByText(/\d+ aperte/).textContent().catch(() => null);
-    note(`Esito matching: ${anomalie ?? 'nessuna anomalia visibile'}`);
+    const esito = page.locator('form').filter({ has: sel }).getByRole('status');
+    await expect(esito).toBeVisible({ timeout: 30_000 });
+    const testo = await esito.innerText();
+    const anomalie = testo.match(/\d+ differenze/)?.[0];
+    note(`Esito matching: ${testo}`);
     if (anomalie && parseInt(anomalie) > 0) {
       await snap(page, 'BUG-03-false-anomalie');
       logFinding({
@@ -100,9 +107,9 @@ test('D21-24 · documenti: DDT ricevuto e matching con ordine (BUG-03)', async (
         title: 'Matching documento↔ordine: false anomalie su documento identico all\'ordine',
         steps: ['DDT inviato dal fornitore dallo stesso ordine', '/documents → Apri', 'seleziona ordine specchio', 'Associa e verifica'],
         expected: '0 anomalie (righe identiche per nome, qty e prezzo)',
-        observed: `${anomalie} (ogni riga sia "non ordinata" sia "mancante")`,
-        cause: 'matchDocumentToOrder confronta solo order_line_item_id/ingredient_product_id, entrambi null sulle righe caricate dal fornitore; nessun fallback per nome',
-        fix: 'popolare order_line_item_id in supplierUploadDocument (provenienza nota) e/o fallback match per nome normalizzato',
+        observed: testo,
+        cause: 'Da verificare sulle righe del DDT e del relativo ordine.',
+        fix: 'Controllare le corrispondenze, i prezzi e le quantità ricevute.',
       });
     }
   }

@@ -50,12 +50,15 @@ export const createMovementSchema = z
 // Aggiorna soglia minima per un ingrediente
 // ---------------------------------------------------------------------------
 
+// inventory_levels.min_threshold è numeric(10,4). Nessun arrotondamento implicito.
+const thresholdValue = z.string().trim()
+  .regex(/^\d{1,6}(?:[.,]\d{1,4})?$/, 'Inserisci un valore da 0 a 999999,9999 con al massimo quattro decimali.')
+  .transform((v) => Number(v.replace(',', '.')));
+
 export const updateThresholdSchema = z.object({
   ingredientProductId: z.string().uuid(),
-  minThreshold: z
-    .string()
-    .transform((v) => parseFloat(v.replace(',', '.')))
-    .pipe(z.number().min(0, 'La soglia non può essere negativa')),
+  minThreshold: thresholdValue,
+  expectedThreshold: thresholdValue,
 });
 
 // ---------------------------------------------------------------------------
@@ -223,6 +226,11 @@ export const isoDateSchema = z
   .string()
   .regex(/^\d{4}-\d{2}-\d{2}$/, 'Data non valida')
   .refine((s) => !Number.isNaN(Date.parse(`${s}T00:00:00Z`)) && new Date(`${s}T00:00:00Z`).toISOString().startsWith(s), 'Data non valida');
+
+export const counterCloseFormSchema = closeCounterSchema.extend({
+  day: isoDateSchema,
+  confirmed: z.string().regex(/^[a-f0-9]{64}$/, 'Conferma dei ritiri non valida').optional(),
+});
 
 const lotQuantity = z.string().trim()
   .regex(/^\d{1,6}(?:[.,]\d{1,4})?$/, 'Indica la quantità con al massimo quattro decimali')

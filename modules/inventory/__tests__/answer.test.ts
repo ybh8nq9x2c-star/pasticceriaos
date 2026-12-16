@@ -76,7 +76,7 @@ describe('stockAnswer — tre stati onesti', () => {
 });
 
 const plan = (o: Partial<PlannedUseLine> = {}): PlannedUseLine => ({
-  planId: 'p1', planDate: '2026-11-28', planStatus: 'draft', batchCount: 2, quantityPerBatch: 250, unit: 'g', ...o,
+  planId: 'p1', planDate: '2026-11-28', planStatus: 'draft', batchCount: 2, postedBatchCount: 0, quantityPerBatch: 250, unit: 'g', ...o,
 });
 
 describe('plannedUse — «Previsto in uso» dei piani futuri', () => {
@@ -100,6 +100,15 @@ describe('plannedUse — «Previsto in uso» dei piani futuri', () => {
 
   it('include il piano di oggi', () => {
     expect(plannedUse([plan({ planDate: today })], 'kg', today).planCount).toBe(1);
+  });
+
+  it('esclude le dosi già registrate anche dal numero di piani e dagli avvisi di conversione', () => {
+    const r = plannedUse([
+      plan({ planDate: today, postedBatchCount: 2 }),
+      plan({ planDate: today, postedBatchCount: 2, unit: 'pz' }),
+      plan({ planId: 'p2', batchCount: 1.5001, postedBatchCount: 1.5 }),
+    ], 'kg', today);
+    expect(r).toEqual({ quantity: 0.000025, planCount: 1, firstDate: '2026-11-28', otherUnitLines: 0 });
   });
 
   it('non somma le unità non convertibili: le conta a parte', () => {
@@ -159,8 +168,8 @@ describe('finishedFuture — finiti: prenotato e produzione pianificata', () => 
         { customerOrderId: 'c5', pickupDate: '2026-11-20', status: 'confirmed', quantity: 5 },
       ],
       [
-        { planId: 'p1', planDate: '2026-11-28', planStatus: 'draft', batchCount: 2, piecesPerBatch: 8 },
-        { planId: 'p2', planDate: '2026-11-28', planStatus: 'completed', batchCount: 2, piecesPerBatch: 8 },
+        { planId: 'p1', planDate: '2026-11-28', planStatus: 'draft', batchCount: 2, postedBatchCount: 0, piecesPerBatch: 8 },
+        { planId: 'p2', planDate: '2026-11-28', planStatus: 'completed', batchCount: 2, postedBatchCount: 0, piecesPerBatch: 8 },
       ],
       today,
     );

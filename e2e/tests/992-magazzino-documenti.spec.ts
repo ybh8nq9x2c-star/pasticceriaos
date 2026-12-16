@@ -20,6 +20,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { S3_PROFILES } from '../helpers/accounts';
 import { hasHorizontalOverflow, snap } from '../helpers/audit';
 import { login } from '../helpers/flows';
+import { openPage } from '../helpers/open-page';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -74,7 +75,7 @@ const priceOf = (ingredient: string) => Number(db(`select unit_price from public
 
 /** Form «Nuovo documento» partendo dall'ordine: le righe arrivano precompilate dall'ordine. */
 async function newDocumentFromOrder(page: Page, orderId: string, fields: { type: 'delivery_note' | 'invoice'; number: string; date?: string }) {
-  await page.goto(`/documents/new?order=${orderId}`);
+  await openPage(page, `/documents/new?order=${orderId}`);
   await page.locator('#document-documentType').selectOption(fields.type);
   await page.locator('#document-documentNumber').fill(fields.number);
   if (fields.date) await page.locator('#document-documentDate').fill(fields.date);
@@ -111,7 +112,7 @@ test.afterAll(() => {
   if (ownerId && homeOrgId) db(`update public.org_members set organization_id = '${homeOrgId}', role = 'owner' where user_id = '${ownerId}'`);
 });
 
-test('M1 · una sola voce «Magazzino»: ordini, ricevimenti, documenti e movimenti sono le sue viste', async ({ browser }) => {
+test('M1 · una sola voce «Magazzino»: scorte, ordini e documenti sono le sue viste', async ({ browser }) => {
   const page = await ownerPage(browser);
   await page.goto('/dashboard');
   const service = page.getByRole('navigation', { name: 'Menu di servizio' });
@@ -124,9 +125,9 @@ test('M1 · una sola voce «Magazzino»: ordini, ricevimenti, documenti e movime
   await expect(page).toHaveURL(/\/inventory$/);
 
   const tabs = page.getByTestId('warehouse-tabs');
-  await expect(tabs.getByRole('link')).toHaveText([/Scorte/, /Ordini/, /Ricevimenti/, /Documenti/, /Movimenti/]);
+  await expect(tabs.getByRole('link')).toHaveText([/Scorte/, /Ordini/, /Documenti/]);
   const views = [
-    ['ordini', '/orders'], ['ricevimenti', '/receipts'], ['documenti', '/documents'], ['movimenti', '/inventory/movements'], ['scorte', '/inventory'],
+    ['ordini', '/orders'], ['documenti', '/documents'], ['scorte', '/inventory'],
   ] as const;
   for (const [key, href] of views) {
     await page.getByTestId(`warehouse-tab-${key}`).click();
@@ -145,15 +146,15 @@ test('M1 · una sola voce «Magazzino»: ordini, ricevimenti, documenti e movime
 });
 
 for (const [name, viewport] of [['telefono 360', { width: 360, height: 780 }], ['tablet 768', { width: 768, height: 1024 }], ['desktop 1440', { width: 1440, height: 900 }]] as const) {
-  test(`M2 · ${name}: le cinque viste senza scorrimento orizzontale, schede da almeno 44 px`, async ({ browser }) => {
+  test(`M2 · ${name}: le tre viste senza scorrimento orizzontale, schede da almeno 44 px`, async ({ browser }) => {
     const page = await ownerPage(browser, viewport);
-    for (const path of ['/inventory', '/orders', '/receipts', '/documents', '/inventory/movements', `/orders/${orderA}`]) {
+    for (const path of ['/inventory', '/orders', '/orders?stato=da-ricevere', '/documents', `/orders/${orderA}`]) {
       await page.goto(path);
       await expect(page.getByRole('heading', { level: 1 }).first()).toBeVisible();
       expect(await hasHorizontalOverflow(page), `${path} a ${viewport.width}px`).toBe(false);
       if (!path.startsWith('/orders/')) {
         const heights = await page.getByTestId('warehouse-tabs').getByRole('link').evaluateAll((els) => els.map((el) => Math.round(el.getBoundingClientRect().height)));
-        expect(heights).toHaveLength(5);
+        expect(heights).toHaveLength(3);
         expect(Math.min(...heights), `schede in ${path} a ${viewport.width}px`).toBeGreaterThanOrEqual(44);
       }
     }
@@ -188,13 +189,13 @@ test('D1 · righe copiate dall\'ordine: nessuna differenza ma non verificato, co
   await snap(page, 'R3-documento-righe-copiate');
 
   // In elenco: è fra quelli da controllare, e si legge PERCHÉ.
-  await page.goto('/documents?stato=received');
+  await openPage(page, '/documents?stato=received');
   const card = page.locator('[data-testid="document-row"], [data-testid="document-card"]').filter({ hasText: 'DDT-R3-E2E-1' }).filter({ visible: true }).first();
   await expect(card).toBeVisible();
   await expect(card.getByTestId('document-cause')).toContainText(/righe copiate dall.ordine/);
 
   // Chi ha guardato il foglio lo dice: da lì il confronto vale.
-  await page.goto('/documents?q=DDT-R3-E2E-1');
+  await openPage(page, '/documents?q=DDT-R3-E2E-1');
   await page.locator('a[href^="/documents/"]').filter({ hasText: /DDT-R3-E2E-1|Apri/ }).filter({ visible: true }).first().click();
   await page.waitForURL(/\/documents\/[0-9a-f-]{36}/);
   await page.getByTestId('doc-confirm-copied').getByRole('button').click();
@@ -222,7 +223,7 @@ test('D2 · 5 g contro 5 kg ricevuti: il DDT non passa come uguale', async ({ br
 
 test('D3 · la scheda dell\'ordine porta ai suoi ricevimenti e documenti; il documento riporta all\'ordine', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto(`/orders/${orderA}`);
+  await openPage(page, `/orders/${orderA}`);
   const linked = page.getByTestId('order-block-collegati');
   await expect(linked.getByTestId('order-receipt-link')).toHaveCount(1);
   await expect(linked.getByTestId('order-document-link')).toHaveCount(1);
@@ -232,7 +233,7 @@ test('D3 · la scheda dell\'ordine porta ai suoi ricevimenti e documenti; il doc
   await expect(page.getByRole('heading', { level: 1 })).toContainText('Molino R3 E2E');
   // Si torna alla scheda dell'ordine con un caricamento pieno: la prova riguarda i collegamenti,
   // non la cronologia del browser (un «indietro» durante il render della pagina la rende instabile).
-  await page.goto(`/orders/${orderA}`);
+  await openPage(page, `/orders/${orderA}`);
   await linked.getByTestId('order-document-link').click();
   await page.waitForURL(/\/documents\/[0-9a-f-]{36}/);
   await expect(page.locator(`a[href="/orders/${orderA}"]`).filter({ visible: true }).first()).toBeVisible();
@@ -268,7 +269,7 @@ test('D4 · fattura più vecchia del prezzo corrente: verificata, ma il prezzo n
 
 test('F1 · i filtri di una vista restano quando si passa da un\'altra scheda e si torna', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/documents');
+  await openPage(page, '/documents');
   await page.getByTestId('documents-status-filter').getByRole('link', { name: /Registrati/ }).click();
   await expect(page).toHaveURL(/stato=matched/);
   await expect(page.locator('[data-testid="document-row"], [data-testid="document-card"]').filter({ hasText: 'FT-R3-E2E-1' }).filter({ visible: true }).first()).toBeVisible();
@@ -287,7 +288,7 @@ test('F1 · i filtri di una vista restano quando si passa da un\'altra scheda e 
   // La scheda attiva riporta alla vista senza filtri.
   await expect(page.getByTestId('warehouse-tab-documenti')).toHaveAttribute('href', '/documents');
   // Un filtro senza risultati lo dice, non mostra una pagina vuota.
-  await page.goto('/orders?q=nessun-fornitore-cosi');
+  await openPage(page, '/orders?q=nessun-fornitore-cosi');
   await expect(page.getByTestId('orders-empty-filter')).toBeVisible();
   await page.context().close();
 });

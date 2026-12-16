@@ -19,25 +19,34 @@ export function RetryDispatchButton({ orderId }: { orderId: string }) {
   function retry() {
     setMsg(null);
     startTransition(async () => {
-      const res = await retryOrderDispatchAction(orderId);
-      if (res.status === 'success') setMsg({ ok: true, text: res.message ?? 'Fatto.' });
-      else if (res.status === 'error') setMsg({ ok: false, text: res.error });
-      router.refresh();
+      try {
+        const res = await retryOrderDispatchAction(orderId);
+        // Al successo l’azione ha già aggiornato la pagina con revalidatePath.
+        if (res.status === 'success') setMsg({ ok: true, text: res.message ?? 'Fatto.' });
+        else if (res.status === 'error') {
+          setMsg({ ok: false, text: res.error });
+          router.refresh();
+        }
+      } catch {
+        setMsg({ ok: false, text: 'Esito non disponibile. Controlla l’invio prima di riprovare.' });
+        router.refresh();
+      }
     });
   }
 
   return (
-    <div className="mt-3 flex flex-wrap items-center gap-3">
+    <div className="flex flex-col gap-1">
+      <span className="text-xs text-ink-muted">Parte una nuova email con lo stesso ordine.</span>
       <button
         type="button"
         onClick={retry}
         disabled={pending}
-        className="inline-flex items-center gap-1.5 min-h-[44px] px-4 rounded-lg bg-primary text-primary-fg text-sm font-semibold hover:bg-primary-hover disabled:opacity-60"
+        aria-busy={pending}
+        className="inline-flex min-h-12 items-center justify-center gap-2 rounded-lg bg-primary px-4 py-2 text-sm font-semibold text-primary-fg hover:bg-primary-hover disabled:opacity-60"
       >
-        <RefreshCw size={15} className={cn(pending && 'animate-spin')} aria-hidden="true" />
+        <RefreshCw size={17} className={cn(pending && 'animate-spin motion-reduce:animate-none')} aria-hidden="true" />
         {pending ? 'Invio in corso…' : 'Riprova invio'}
       </button>
-      <span className="text-xs text-ink-muted">Parte una nuova email con lo stesso ordine.</span>
       {msg && (
         <p role={msg.ok ? 'status' : 'alert'} className={cn('w-full text-sm', msg.ok ? 'text-success-strong' : 'text-danger-hover')}>
           {msg.text}

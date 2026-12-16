@@ -14,6 +14,7 @@
 // chi chiama (vedi queue-service.ts).
 // =============================================================================
 
+import { productMovementHref } from '@/lib/inventory-links';
 import { producedHref } from '@/lib/production-links';
 import { formatQuantityFull } from '@/lib/units';
 import { documentCause, type DocumentCauseInput } from '@/modules/documents/cause';
@@ -191,7 +192,7 @@ export function decisionQueue(input: QueueInput, { site = false }: { site?: bool
 
 /** Scarto di una materia prima con l'ingrediente già scelto (il contesto non si ricopia). */
 export function movementHref(ingredientProductId?: string): string {
-  return ingredientProductId ? `/inventory/movement?tipo=waste&ingrediente=${ingredientProductId}` : '/inventory/movement?tipo=waste';
+  return productMovementHref(ingredientProductId, 'waste');
 }
 
 /** Occorrenze totali e gruppi: «12 cose da guardare, 3 cause». */

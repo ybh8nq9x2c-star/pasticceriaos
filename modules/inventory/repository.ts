@@ -6,15 +6,16 @@
 import { addDays, businessToday } from '@/lib/business-calendar';
 import { createClient } from '@/lib/supabase/server';
 import { STOCK_EXCEPTION_FILTER } from '@/lib/inventory-row-filters';
-import { mapSupabaseError, NotFoundError } from '@/lib/errors';
-import { exactCount, readAllPages } from '@/lib/supabase/paging';
+import { DatabaseError, mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { chunked, exactCount, READ_PAGE, readAllPages } from '@/lib/supabase/paging';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import type { UnitOfMeasure } from '@/lib/database.types';
-import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch } from './types';
+import type { TodayCountRow } from './types';
+import type { InventoryLevel, InventoryMovement, LowStockAlert, IngredientBatch, ExpiringBatch, AnswerBatch } from './types';
 import type { CreateMovementInput, UpdateThresholdInput } from './schemas';
 import { lotCountHistorySchema, lotCountResultSchema, lotReviewRowSchema, type ReconcileLotsInput } from './schemas';
 import { referenceKey, type ReceiptDocument, type ResolvedReference } from './provenance';
-import { romeDayStartIso, nextIsoDay } from './answer';
+import { romeDayStartIso, nextIsoDay, type PlannedBatches } from './answer';
 
 // ---------------------------------------------------------------------------
 // Inventory Levels
@@ -52,18 +53,23 @@ export async function getLevelByIngredient(
   return toLevel(data);
 }
 
-export async function upsertThreshold(
+export async function updateThreshold(
   orgId: string,
   input: UpdateThresholdInput,
-): Promise<void> {
+): Promise<number | null> {
   const supabase = await createClient();
-  const { error } = await supabase
+  // Solo il primo movimento crea il livello. Il valore visto protegge da modifiche concorrenti.
+  const { data, error } = await supabase
     .from('inventory_levels')
     .update({ min_threshold: input.minThreshold })
     .eq('organization_id', orgId)
-    .eq('ingredient_product_id', input.ingredientProductId);
+    .eq('ingredient_product_id', input.ingredientProductId)
+    .eq('min_threshold', input.expectedThreshold)
+    .select('min_threshold')
+    .maybeSingle();
 
   if (error) throw mapSupabaseError(error);
+  return data ? Number(data.min_threshold) : null;
 }
 
 // ---------------------------------------------------------------------------
@@ -100,24 +106,45 @@ export async function listMovements(
   orgId: string,
   filter: MovementFilter = {},
   limit = 100,
-): Promise<InventoryMovement[]> {
-  const supabase = await createClient();
-  let query = supabase
-    .from('inventory_movements')
-    .select('*, ingredient_products(name)')
-    .eq('organization_id', orgId)
-    .order('created_at', { ascending: false })
-    .order('id', { ascending: false })
-    .limit(limit);
+  withTotal = false,
+): Promise<{ rows: InventoryMovement[]; total: number | null }> {
+  const supabase = await createClient<GeneratedDatabase>();
+  const start = filter.from && romeDayStartIso(filter.from);
+  const end = filter.to && romeDayStartIso(nextIsoDay(filter.to));
+  const rows: InventoryMovement[] = [];
+  let total: number | null = null;
+  while (rows.length < Math.min(limit, total ?? limit)) {
+    const last = rows.at(-1);
+    const count = !last && (withTotal || limit > READ_PAGE);
+    let query = supabase.from('inventory_movements')
+      .select(
+        'id,organization_id,ingredient_product_id,ingredient_products(name),movement_type,quantity_delta,unit,reference_type,reference_id,receipt_line_id,notes,created_at,performed_by',
+        count ? { count: 'exact' } : undefined,
+      )
+      .eq('organization_id', orgId)
+      .order('created_at', { ascending: false })
+      .order('id', { ascending: false })
+      .limit(Math.min(READ_PAGE, limit - rows.length));
 
-  if (filter.ingredientProductId) query = query.eq('ingredient_product_id', filter.ingredientProductId);
-  if (filter.movementType) query = query.eq('movement_type', filter.movementType as never);
-  if (filter.from) query = query.gte('created_at', romeDayStartIso(filter.from));
-  if (filter.to) query = query.lt('created_at', romeDayStartIso(nextIsoDay(filter.to)));
+    if (filter.ingredientProductId) query = query.eq('ingredient_product_id', filter.ingredientProductId);
+    if (filter.movementType) query = query.eq('movement_type', filter.movementType as never);
+    if (start) query = query.gte('created_at', start);
+    if (end) query = query.lt('created_at', end);
+    // L'offset slitterebbe se arrivasse un movimento durante lo scaricamento.
+    // Il cursore usa solo valori del registro e conserva i microsecondi di Postgres.
+    if (last) query = query.or(`created_at.lt."${last.createdAt}",and(created_at.eq."${last.createdAt}",id.lt.${last.id})`);
 
-  const { data, error } = await query;
-  if (error) throw mapSupabaseError(error);
-  return (data ?? []).map(toMovement);
+    const result = await query;
+    if (result.error) throw mapSupabaseError(result.error);
+    if (count) total = exactCount(result, 'Movimenti');
+    if (!result.data?.length) {
+      if (total !== null && rows.length < total) throw new DatabaseError('Lettura incompleta dei movimenti.');
+      break;
+    }
+    rows.push(...result.data.map(toMovement));
+    if (total === null) break;
+  }
+  return { rows, total };
 }
 
 export interface InventoryCountResult {
@@ -220,20 +247,6 @@ export async function listBatchesForOrder(orgId: string, purchaseOrderId: string
     .eq('organization_id', orgId)
     .eq('purchase_order_id', purchaseOrderId)
     .order('created_at');
-  if (error) throw mapSupabaseError(error);
-  return (data ?? []).map(toBatch);
-}
-
-/** 092: lotti con residuo, per scegliere da quale lotto esce uno scarto o un reso (FEFO: prima chi scade prima). */
-export async function listOpenBatches(orgId: string): Promise<IngredientBatch[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('ingredient_batches')
-    .select('*, ingredient_products(name)')
-    .eq('organization_id', orgId)
-    .gt('quantity_remaining', 0)
-    .order('expiry_date')
-    .limit(2000);
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map(toBatch);
 }
@@ -473,16 +486,16 @@ export async function listRecentLotCounts(orgId: string, product: string) {
 
 /** 092: registro contro lotti, per ingrediente (vista v_inventory_lot_coverage). */
 export async function listLotCoverage(orgId: string, ingredientProductIds?: string[]): Promise<LotCoverageRow[]> {
-  const supabase = await createClient();
-  let query = supabase
-    .from('v_inventory_lot_coverage' as never)
-    .select('ingredient_product_id, unit, ledger_quantity, lots_quantity, expired_quantity, open_lots, unattributed_quantity, lots_excess_quantity' as never)
-    .eq('organization_id' as never, orgId as never);
-  if (ingredientProductIds && ingredientProductIds.length > 0) query = query.in('ingredient_product_id' as never, ingredientProductIds as never);
-  const { data, error } = await query;
+  const supabase = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((from, to) => {
+    const query = supabase.from('v_inventory_lot_coverage')
+      .select('ingredient_product_id, unit, ledger_quantity, lots_quantity, expired_quantity, open_lots, unattributed_quantity, lots_excess_quantity')
+      .eq('organization_id', orgId);
+    if (ingredientProductIds?.length) query.in('ingredient_product_id', ingredientProductIds);
+    return query.order('ingredient_product_id').range(from, to);
+  });
   if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data ?? []) as any[]).map((r) => ({
+  return data.map((r) => ({
     ingredientProductId: String(r.ingredient_product_id),
     unit: r.unit as UnitOfMeasure,
     ledgerQuantity: Number(r.ledger_quantity ?? 0),
@@ -520,52 +533,43 @@ export async function closeCounterBatch(
   }));
 }
 
-/**
- * V7 «Contati oggi» = rettifiche del giorno (ora di Roma), nota vincolante 3.
- * Materie prime: movimenti `manual_adjustment` di oggi. Banco: rettifiche
- * manuali dei finiti e scarti della chiusura banco (righe con chiave, 072).
- */
-export async function listTodayCounts(kind: 'materia' | 'banco', sinceIso: string) {
-  const supabase = await createClient();
+/** Una riga di counter_counts corrisponde a un conteggio anche quando produce zero o due movimenti. */
+export async function listTodayCounts(orgId: string, kind: 'materia' | 'banco', day: string): Promise<TodayCountRow[]> {
+  const supabase = await createClient<GeneratedDatabase>();
   if (kind === 'materia') {
-    const { data, error } = await supabase
+    const start = romeDayStartIso(day);
+    const end = romeDayStartIso(nextIsoDay(day));
+    const { data, error } = await readAllPages((from, to) => supabase
       .from('inventory_movements')
       .select('id, ingredient_product_id, quantity_delta, unit, notes, created_at, ingredient_products(name)')
+      .eq('organization_id', orgId)
       .eq('movement_type', 'manual_adjustment')
-      .gte('created_at', sinceIso)
+      .gte('created_at', start)
+      .lt('created_at', end)
       .order('created_at', { ascending: false })
-      .limit(100);
+      .order('id')
+      .range(from, to));
     if (error) throw mapSupabaseError(error);
-    // eslint-disable-next-line @typescript-eslint/no-explicit-any
-    return ((data ?? []) as any[]).map((r) => ({
-      id: r.id as string,
-      itemId: r.ingredient_product_id as string,
-      name: (r.ingredient_products?.name as string | undefined) ?? 'Ingrediente',
-      delta: Number(r.quantity_delta),
-      unit: r.unit as string,
-      note: (r.notes as string | null) ?? null,
-      at: r.created_at as string,
-      kind: 'rettifica' as const,
+    return data.map(r => ({
+      id: r.id, itemId: r.ingredient_product_id, at: r.created_at, kind: 'rettifica',
+      name: r.ingredient_products?.name ?? 'Ingrediente',
+      delta: Number(r.quantity_delta), unit: r.unit, note: r.notes,
     }));
   }
-  const { data, error } = await supabase
-    .from('finished_goods_movements')
-    .select('id, recipe_id, movement_type, quantity_delta, notes, created_at, request_key, recipes(name)')
-    .or('movement_type.eq.manual_adjustment,and(movement_type.eq.waste,request_key.not.is.null)')
-    .gte('created_at', sinceIso)
+  const { data, error } = await readAllPages((from, to) => supabase
+    .from('counter_counts')
+    .select('id, recipe_id, counted, wasted, kept, difference, created_at, recipes(name)')
+    .eq('organization_id', orgId)
+    .eq('business_date', day)
     .order('created_at', { ascending: false })
-    .limit(100);
+    .order('id')
+    .range(from, to));
   if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data ?? []) as any[]).map((r) => ({
-    id: r.id as string,
-    itemId: r.recipe_id as string,
-    name: (r.recipes?.name as string | undefined) ?? 'Prodotto',
-    delta: Number(r.quantity_delta),
-    unit: 'pz',
-    note: (r.notes as string | null) ?? null,
-    at: r.created_at as string,
-    kind: r.movement_type === 'waste' ? ('chiusura' as const) : ('rettifica' as const),
+  return data.map(r => ({
+    id: r.id, itemId: r.recipe_id, at: r.created_at, kind: 'chiusura',
+    name: r.recipes?.name ?? 'Prodotto',
+    counted: Number(r.counted), wasted: Number(r.wasted),
+    kept: Number(r.kept ?? r.counted - r.wasted), difference: Number(r.difference),
   }));
 }
 
@@ -643,21 +647,31 @@ export async function searchRecipes(orgId: string, q: string): Promise<RecipeHit
 }
 
 export async function searchLots(orgId: string, q: string): Promise<LotHit[]> {
-  const supabase = await createClient();
-  const { data, error } = await supabase
+  const supabase = await createClient<GeneratedDatabase>();
+  const find = (pattern: string) => supabase
     .from('ingredient_batches')
     .select('id, ingredient_product_id, lot_number, expiry_date, quantity_remaining, unit, ingredient_products(name)')
     .eq('organization_id', orgId)
     .eq('is_active', true)
-    .ilike('lot_number', likePattern(q))
-    .order('expiry_date')
+    .ilike('lot_number', pattern)
+    .order('expiry_date').order('id')
     .limit(SEARCH_LIMIT);
+  const pattern = likePattern(q);
+  const { data, error } = await find(pattern);
   if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data ?? []) as any[]).map((r) => ({
+  let matches = data ?? [];
+  // Se la prima pagina è piena il codice esatto può essere oltre il limite.
+  // Togliamo solo i due % esterni, mantenendo l'escape dei caratteri del codice.
+  if (matches.length === SEARCH_LIMIT) {
+    const exact = await find(pattern.slice(1, -1));
+    if (exact.error) throw mapSupabaseError(exact.error);
+    const byId = new Map([...(exact.data ?? []), ...matches].map(row => [row.id, row]));
+    matches = Array.from(byId.values()).slice(0, SEARCH_LIMIT);
+  }
+  return matches.map((r) => ({
     batchId: r.id,
     ingredientProductId: r.ingredient_product_id,
-    ingredientName: (Array.isArray(r.ingredient_products) ? r.ingredient_products[0]?.name : r.ingredient_products?.name) ?? '',
+    ingredientName: r.ingredient_products?.name ?? '',
     lotNumber: r.lot_number ?? '',
     expiryDate: r.expiry_date,
     quantityRemaining: Number(r.quantity_remaining),
@@ -739,6 +753,7 @@ export async function listIngredientLedger(orgId: string, ingredientId: string, 
     .eq('organization_id', orgId)
     .eq('ingredient_product_id', ingredientId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit);
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({
@@ -757,6 +772,7 @@ export async function listFinishedLedger(orgId: string, recipeId: string, limit:
     .eq('organization_id', orgId)
     .eq('recipe_id', recipeId)
     .order('created_at', { ascending: false })
+    .order('id', { ascending: false })
     .limit(limit);
   if (error) throw mapSupabaseError(error);
   return (data ?? []).map((r) => ({
@@ -796,23 +812,41 @@ export async function getRecipeHead(orgId: string, id: string): Promise<RecipeHe
   };
 }
 
-/** Lotti attivi con residuo di un ingrediente (validi e scaduti: li divide `splitBatches`). */
-export async function listActiveBatches(orgId: string, ingredientId: string) {
+/** Il lotto richiesto può essere esaurito. Lo rileggiamo solo per l'ingrediente e la pasticceria della scheda. */
+async function answerBatchQuery(orgId: string, ingredientId: string) {
   const supabase = await createClient();
-  const { data, error } = await supabase
+  return () => supabase
     .from('ingredient_batches')
     .select('id, lot_number, expiry_date, quantity_remaining, unit')
     .eq('organization_id', orgId)
     .eq('ingredient_product_id', ingredientId)
-    .eq('is_active', true)
-    .gt('quantity_remaining', 0)
-    .order('expiry_date')
-    .limit(50);
+    .eq('is_active', true);
+}
+
+function toAnswerBatch(row: Pick<GeneratedDatabase['public']['Tables']['ingredient_batches']['Row'],
+  'id' | 'lot_number' | 'expiry_date' | 'quantity_remaining' | 'unit'>): AnswerBatch {
+  return {
+    id: row.id, lotNumber: row.lot_number, expiryDate: row.expiry_date,
+    quantityRemaining: Number(row.quantity_remaining), unit: row.unit,
+  };
+}
+
+export async function getAnswerBatch(orgId: string, ingredientId: string, batchId: string) {
+  const query = await answerBatchQuery(orgId, ingredientId);
+  const { data, error } = await query().eq('id', batchId).maybeSingle();
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((r) => ({
-    id: r.id, lotNumber: r.lot_number, expiryDate: r.expiry_date,
-    quantityRemaining: Number(r.quantity_remaining), unit: r.unit,
-  }));
+  return data ? toAnswerBatch(data) : null;
+}
+
+/** Lotti attivi con residuo di un ingrediente (validi e scaduti: li divide `splitBatches`). */
+export async function listActiveBatches(orgId: string, ingredientId: string) {
+  const query = await answerBatchQuery(orgId, ingredientId);
+  const { data, error } = await readAllPages((from, to) => query()
+    .gt('quantity_remaining', 0)
+    .order('expiry_date').order('received_at').order('id')
+    .range(from, to));
+  if (error) throw mapSupabaseError(error);
+  return data.map(toAnswerBatch);
 }
 
 interface PlanJoin { organization_id: string; plan_date: string; status: string }
@@ -822,41 +856,45 @@ const one = <T,>(v: any): T | null => (Array.isArray(v) ? (v[0] ?? null) : (v ??
 /** Righe di piani aperti da `fromDate` per le ricette indicate. */
 async function listOpenPlanItems(orgId: string, recipeIds: string[], fromDate: string) {
   if (recipeIds.length === 0) return [];
-  const supabase = await createClient();
-  const { data, error } = await supabase
-    .from('production_plan_items')
-    .select('production_plan_id, recipe_id, batch_count, production_plans!inner(organization_id, plan_date, status)')
-    .eq('production_plans.organization_id', orgId)
-    .in('production_plans.status', ['draft', 'in_progress'])
-    .gte('production_plans.plan_date', fromDate)
-    .in('recipe_id', recipeIds)
-    .limit(500);
-  if (error) throw mapSupabaseError(error);
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return ((data ?? []) as any[]).map((r) => {
-    const p = one<PlanJoin>(r.production_plans);
-    return {
-      planId: r.production_plan_id as string,
-      recipeId: r.recipe_id as string,
-      batchCount: Number(r.batch_count),
-      planDate: p?.plan_date ?? '',
-      planStatus: p?.status ?? '',
-    };
-  });
+  const supabase = await createClient<GeneratedDatabase>();
+  const items: (PlannedBatches & { recipeId: string })[] = [];
+  for (const ids of chunked(recipeIds)) {
+    const { data, error } = await readAllPages((from, to) => supabase
+      .from('production_plan_items')
+      .select('production_plan_id, recipe_id, batch_count, posted_batch_count, production_plans!inner(organization_id, plan_date, status)')
+      .eq('production_plans.organization_id', orgId)
+      .in('production_plans.status', ['draft', 'in_progress'])
+      .gte('production_plans.plan_date', fromDate)
+      .in('recipe_id', ids)
+      .order('id').range(from, to));
+    if (error) throw mapSupabaseError(error);
+    for (const r of data) {
+      const p = one<PlanJoin>(r.production_plans);
+      items.push({
+        planId: r.production_plan_id,
+        recipeId: r.recipe_id,
+        batchCount: Number(r.batch_count),
+        postedBatchCount: Number(r.posted_batch_count),
+        planDate: p?.plan_date ?? '',
+        planStatus: p?.status ?? '',
+      });
+    }
+  }
+  return items;
 }
 
 /** Fabbisogno dei piani futuri per un ingrediente: BOM × impasti, unità della ricetta. */
 export async function listPlannedUseLines(orgId: string, ingredientId: string, fromDate: string) {
   const supabase = await createClient();
-  const { data: bom, error } = await supabase
+  const { data: bom, error } = await readAllPages((from, to) => supabase
     .from('recipe_ingredients')
     .select('recipe_id, quantity, unit, recipes!inner(organization_id)')
     .eq('recipes.organization_id', orgId)
     .eq('ingredient_product_id', ingredientId)
-    .limit(500);
+    .order('id').range(from, to));
   if (error) throw mapSupabaseError(error);
   const perRecipe = new Map<string, { quantity: number; unit: string }[]>();
-  for (const b of bom ?? []) {
+  for (const b of bom) {
     const arr = perRecipe.get(b.recipe_id) ?? [];
     arr.push({ quantity: Number(b.quantity), unit: b.unit });
     perRecipe.set(b.recipe_id, arr);
@@ -864,8 +902,7 @@ export async function listPlannedUseLines(orgId: string, ingredientId: string, f
   const items = await listOpenPlanItems(orgId, [...perRecipe.keys()], fromDate);
   return items.flatMap((it) =>
     (perRecipe.get(it.recipeId) ?? []).map((b) => ({
-      planId: it.planId, planDate: it.planDate, planStatus: it.planStatus,
-      batchCount: it.batchCount, quantityPerBatch: b.quantity, unit: b.unit,
+      ...it, quantityPerBatch: b.quantity, unit: b.unit,
     })),
   );
 }
@@ -873,9 +910,7 @@ export async function listPlannedUseLines(orgId: string, ingredientId: string, f
 /** Produzione pianificata di un prodotto finito (impasti dei piani aperti futuri). */
 export async function listPlannedOutputLines(orgId: string, recipeId: string, fromDate: string, piecesPerBatch: number) {
   const items = await listOpenPlanItems(orgId, [recipeId], fromDate);
-  return items.map((it) => ({
-    planId: it.planId, planDate: it.planDate, planStatus: it.planStatus, batchCount: it.batchCount, piecesPerBatch,
-  }));
+  return items.map((it) => ({ ...it, piecesPerBatch }));
 }
 
 /** Prenotazioni cliente future per un prodotto finito (righe con ricetta collegata). */

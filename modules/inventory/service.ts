@@ -4,6 +4,8 @@
 // =============================================================================
 
 import { createHash } from 'node:crypto';
+import { getPickupSummary } from '@/modules/customers/service';
+import { counterClosePickups, counterPickupConflicts } from '@/lib/counter-close';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { createClient } from '@/lib/supabase/server';
 import { AuthError, BusinessRuleError, stripRpcPrefix } from '@/lib/errors';
@@ -19,6 +21,7 @@ import {
   initialStockSchema,
   createBatchSchema,
   closeCounterSchema,
+  counterCloseFormSchema,
   stockExitSchema,
   reconcileLotsSchema,
   type CloseCounterInput,
@@ -29,7 +32,7 @@ import { stockSearchSchema, answerTargetSchema, movementsFilterSchema, MOVEMENTS
   type MovementsFilter } from './schemas';
 import { collectReferences, movementSource, type MovementSourceInput, type WithSource } from './provenance';
 import { z } from 'zod';
-import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday, romeDayStartIso } from './answer';
+import { stockAnswer, splitBatches, plannedUse, finishedFuture, romeToday } from './answer';
 import { expectedStock } from '@/lib/fact-state';
 import { actorLabel } from '@/lib/passage-receipt';
 import { listOpenOrderLines } from '@/modules/ordering/service';
@@ -53,9 +56,13 @@ export async function getLevelForIngredient(
 }
 
 export async function updateThreshold(raw: unknown): Promise<void> {
-  const orgId = await requireOrgId();
+  const session = await requireSession();
+  if (session.role === 'viewer') throw new AuthError('Hai accesso in sola lettura.');
   const input: UpdateThresholdInput = updateThresholdSchema.parse(raw);
-  await repo.upsertThreshold(orgId, input);
+  const saved = await repo.updateThreshold(session.organizationId, input);
+  if (saved !== input.minThreshold) {
+    throw new BusinessRuleError('La soglia è cambiata o la giacenza manca. Ricarica la scheda prima di riprovare.');
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -67,7 +74,7 @@ export async function listMovements(
   limit = 100,
 ): Promise<InventoryMovement[]> {
   const orgId = await requireOrgId();
-  return repo.listMovements(orgId, filter, limit);
+  return (await repo.listMovements(orgId, filter, limit)).rows;
 }
 
 /** Saldo a fine giornata, esclusivamente dal registro. Una storia assente o
@@ -102,26 +109,36 @@ export async function stockThrough(ingredientIds: string[], day: string) {
 export async function attachSources<T extends MovementSourceInput>(
   rows: ReadonlyArray<T>,
 ): Promise<{ rows: WithSource<T>[]; partial: boolean }> {
-  const orgId = await requireOrgId();
-  let resolved: repo.ResolvedReferences;
-  try {
-    resolved = await repo.resolveReferences(orgId, collectReferences(rows));
-  } catch {
-    resolved = { index: new Map(), partial: true };
-  }
+  const resolved = await readReferences(await requireOrgId(), rows);
   return {
     rows: rows.map((r) => ({ ...r, source: movementSource(r, resolved.index) })),
     partial: resolved.partial,
   };
 }
 
-/** Lista movimenti filtrata (pagina), con fonti. */
-export async function listMovementsWithSources(filter: MovementsFilter, limit = 100) {
-  const movements = await listMovements(
-    { ingredientProductId: filter.ingredient, movementType: filter.tipo, from: filter.dal, to: filter.al },
-    limit,
-  );
-  return attachSources(movements);
+function readReferences(orgId: string, rows: ReadonlyArray<MovementSourceInput>): Promise<repo.ResolvedReferences> {
+  const refs = collectReferences(rows);
+  if (!Object.values(refs).some(ids => ids.length)) {
+    return Promise.resolve({ index: new Map(), partial: false });
+  }
+  return repo.resolveReferences(orgId, refs).catch(() => ({ index: new Map(), partial: true }));
+}
+
+function movementFilter(filter: MovementsFilter): repo.MovementFilter {
+  return { ingredientProductId: filter.ingredient, movementType: filter.tipo, from: filter.dal, to: filter.al };
+}
+
+/** Il registro e il totale sono già consultabili mentre si verificano i collegamenti. */
+export async function readMovementPage(filter: MovementsFilter, limit: number, withTotal = true) {
+  const orgId = await requireOrgId();
+  const { rows, total } = await repo.listMovements(orgId, movementFilter(filter), limit, withTotal);
+  return { rows, total, references: readReferences(orgId, rows) };
+}
+
+export async function listMovementsWithSources(filter: MovementsFilter, limit = 100, withTotal = false) {
+  const { rows, total, references } = await readMovementPage(filter, limit, withTotal);
+  const { index, partial } = await references;
+  return { rows: rows.map(row => ({ ...row, source: movementSource(row, index) })), total, partial };
 }
 
 /**
@@ -130,12 +147,14 @@ export async function listMovementsWithSources(filter: MovementsFilter, limit = 
  * MOVEMENTS_EXPORT_LIMIT righe. `truncated` = c'erano altre righe oltre il limite.
  */
 export async function exportMovements(raw: unknown): Promise<{ rows: InventoryMovement[]; truncated: boolean; filter: MovementsFilter }> {
+  const orgId = await requireOrgId();
   const filter = movementsFilterSchema.parse(raw);
-  const rows = await listMovements(
-    { ingredientProductId: filter.ingredient, movementType: filter.tipo, from: filter.dal, to: filter.al },
-    MOVEMENTS_EXPORT_LIMIT + 1,
-  );
-  return { rows: rows.slice(0, MOVEMENTS_EXPORT_LIMIT), truncated: rows.length > MOVEMENTS_EXPORT_LIMIT, filter };
+  // La prima pagina include il totale esatto. Evitiamo una pagina in più per la riga 5.001.
+  const { rows, total } = await repo.listMovements(orgId, movementFilter(filter), MOVEMENTS_EXPORT_LIMIT, true);
+  if (total === null || rows.length !== Math.min(total, MOVEMENTS_EXPORT_LIMIT)) {
+    throw new BusinessRuleError('Lettura incompleta dei movimenti.');
+  }
+  return { rows, truncated: total > MOVEMENTS_EXPORT_LIMIT, filter };
 }
 
 /** Resoconto di produzione: i movimenti che il piano ha scritto nei due registri. */
@@ -283,14 +302,52 @@ export interface CounterCloseOutcome {
  * la RPC che lo rifiuta comunque).
  */
 export async function closeCounter(raw: unknown): Promise<CounterCloseOutcome[]> {
+  await requireCounterWriter();
+  return postCounterLines(closeCounterSchema.parse(raw).lines);
+}
+
+async function requireCounterWriter() {
   const session = await requireSession();
-  if (session.role === 'viewer') {
-    throw new AuthError('Non hai i permessi per registrare l\'invenduto.');
+  if (session.role === 'viewer') throw new AuthError('Non hai i permessi per registrare l’invenduto.');
+  return session;
+}
+
+export async function getCounterClosePickups(day: string) {
+  return counterClosePickups((await getPickupSummary(day)).summary);
+}
+
+/** Come nella vendita rapida, il consenso vale soltanto per i ritiri e i conteggi appena riletti.
+ * La RPC continua a controllare il saldo sotto lock e a riconoscere ogni chiave già registrata. */
+export async function closeCounterFromForm(raw: unknown) {
+  const session = await requireCounterWriter();
+  const { day, lines, confirmed } = counterCloseFormSchema.parse(raw);
+  if (day !== romeToday(new Date())) throw new BusinessRuleError('È cambiato il giorno. Riapri la chiusura e ricontrolla il banco.');
+  const current = await getPickupSummary(day).catch(() => {
+    throw new BusinessRuleError('Non riesco a verificare i ritiri di oggi. Riprova prima di chiudere il banco.');
+  });
+  const pickups = counterClosePickups(current.summary);
+  const conflicts = counterPickupConflicts(lines, pickups);
+  if (conflicts) {
+    const ids = new Set(lines.map(l => l.recipeId));
+    const open = current.orders.flatMap(o => {
+      if (o.status === 'cancelled' || o.status === 'delivered') return [];
+      return o.items.filter(i => !i.recipeId || ids.has(i.recipeId))
+        .map(i => [o.id, o.pickupTime, o.status, i.id, i.recipeId, i.quantity]);
+    });
+    const fingerprint = createHash('sha256').update(JSON.stringify([
+      session.organizationId, session.userId, day, lines, conflicts, open,
+    ])).digest('hex');
+    if (confirmed !== fingerprint) {
+      return { status: 'confirm' as const, fingerprint, conflicts, pickups, changed: confirmed !== undefined };
+    }
   }
-  const input: CloseCounterInput = closeCounterSchema.parse(raw);
-  const keys = new Set(input.lines.map((l) => l.key));
-  if (keys.size !== input.lines.length) throw new BusinessRuleError('Righe duplicate nella chiusura.');
-  const res = await repo.closeCounterBatch(input.lines);
+  return { status: 'done' as const, outcomes: await postCounterLines(lines) };
+}
+
+async function postCounterLines(lines: CloseCounterInput['lines']): Promise<CounterCloseOutcome[]> {
+  const keys = new Set(lines.map((l) => l.key));
+  if (keys.size !== lines.length) throw new BusinessRuleError('Righe duplicate nella chiusura.');
+  const res = await repo.closeCounterBatch(lines);
   const known: CounterCloseStatus[] = ['recorded', 'none', 'replayed', 'failed'];
   return res.map((r) => ({
     key: r.key,
@@ -304,10 +361,10 @@ export async function closeCounter(raw: unknown): Promise<CounterCloseOutcome[]>
 // P5 round 2: il saldo della chiusura banco si legge con la rimanenza in una sola
 // lettura (reporting.getCounterCloseSnapshot, vista 083), non più con una query a parte.
 
-/** V7 «Contati oggi» (rettifiche del giorno, ora di Roma). */
+/** Rettifiche delle materie prime o conteggi del banco nel giorno civile di Roma. */
 export async function listTodayCounts(kind: 'materia' | 'banco', now: Date = new Date()) {
-  await requireOrgId();
-  return repo.listTodayCounts(kind, romeDayStartIso(romeToday(now)));
+  const orgId = await requireOrgId();
+  return repo.listTodayCounts(orgId, kind, romeToday(now));
 }
 
 export interface AdjustStockResult {
@@ -419,10 +476,19 @@ export async function getBatchesForOrder(purchaseOrderId: string): Promise<Ingre
   return repo.listBatchesForOrder(orgId, purchaseOrderId);
 }
 
-/** R4 (092): lotti con residuo, per scegliere da quale lotto esce uno scarto o un reso. */
-export async function getOpenBatches(): Promise<IngredientBatch[]> {
-  const orgId = await requireOrgId();
-  return repo.listOpenBatches(orgId);
+/** Per scarti e resi leggiamo soltanto l'ingrediente scelto e i suoi lotti con residuo. */
+export async function getOpenBatches(rawId: unknown) {
+  const { organizationId: orgId, role } = await requireSession();
+  if (role === 'viewer') throw new AuthError('Hai accesso in sola lettura.');
+  const id = stockExitSchema.shape.ingredientProductId.parse(rawId);
+  const [lots, [coverage]] = await Promise.all([
+    repo.listActiveBatches(orgId, id),
+    repo.listLotCoverage(orgId, [id]),
+  ]);
+  if (coverage && coverage.openLots !== lots.length) {
+    throw new BusinessRuleError('I lotti sono cambiati durante la lettura. Ricarica l’elenco.');
+  }
+  return { lots, coverage: coverage ?? null, today: romeToday(new Date()) };
 }
 
 /** Lotti in scadenza entro N giorni (default 7) con ricette suggerite. */
@@ -500,38 +566,41 @@ export async function searchStock(raw: unknown): Promise<StockSearchResult> {
   };
 }
 
-/** Prima schermata della scheda: anagrafica, saldo e ultimi movimenti con i loro riferimenti. */
-export async function getStockCard(raw: unknown) {
+/** Saldo e azioni non attendono la verifica dei documenti dei singoli movimenti. */
+export async function getStockCard(raw: unknown, { showRecent = true } = {}) {
   const orgId = await requireOrgId();
   const { id, kind } = answerTargetSchema.parse(raw);
-  const ingredient = kind === 'materia' ? await repo.getIngredientHead(orgId, id) : null;
-  const recipe = kind === 'finito' ? await repo.getRecipeHead(orgId, id) : null;
+  const [ingredient, recipe, level, ledger] = await Promise.all([
+    kind === 'materia' ? repo.getIngredientHead(orgId, id) : null,
+    kind === 'finito' ? repo.getRecipeHead(orgId, id) : null,
+    soft(kind === 'materia'
+      ? repo.getLevelByIngredient(orgId, id).then(row => ({ quantity: row?.currentQuantity ?? null, threshold: row?.minThreshold ?? null }))
+      : repo.listFinishedLevelsFor(orgId, [id]).then(([row]) => ({ quantity: row?.currentQuantity ?? null, threshold: null }))),
+    soft(kind === 'materia' ? repo.listIngredientLedger(orgId, id, showRecent ? 3 : 1) : repo.listFinishedLedger(orgId, id, 3)),
+  ]);
   const head = ingredient ?? recipe;
   if (!head) return null;
-
-  const [level, ledger] = await Promise.all([
-    soft(ingredient
-      ? repo.getLevelByIngredient(orgId, id).then((row) => ({ quantity: row?.currentQuantity ?? null }))
-      : repo.listFinishedLevelsFor(orgId, [id]).then(([row]) => ({ quantity: row?.currentQuantity ?? null }))),
-    soft(ingredient ? repo.listIngredientLedger(orgId, id, 3) : repo.listFinishedLedger(orgId, id, 3)),
-  ]);
-  const sources = ledger?.length ? await attachSources(ledger) : { rows: [], partial: false };
+  // Con lo storico aperto serve solo la data dell'ultimo movimento reale:
+  // i filtri possono nasconderlo e i collegamenti sono già verificati dallo storico.
+  const rows = showRecent ? ledger ?? [] : [];
   return {
     name: head.name,
+    sku: ingredient?.sku ?? null,
+    minThreshold: level?.threshold ?? null,
+    lastMovement: ledger?.[0] ?? null,
+    isActive: ingredient?.isActive ?? true,
     unit: ingredient ? ingredient.unit as UnitOfMeasure : null,
     answer: stockAnswer({
       readFailed: level === null || ledger === null,
       currentQuantity: level?.quantity ?? null,
       hasMovements: (ledger?.length ?? 0) > 0,
     }),
-    movements: sources.rows,
-    ledgerRead: ledger !== null,
-    provenanceRead: !sources.partial,
+    recent: ledger === null ? null : { rows, references: readReferences(orgId, rows) },
     at: new Date().toISOString(),
   };
 }
 
-export async function getIngredientAnswer(rawId: unknown, now = new Date()): Promise<IngredientAnswer | null> {
+export async function getIngredientAnswer(rawId: unknown, now = new Date(), rawLotId?: unknown): Promise<IngredientAnswer | null> {
   const orgId = await requireOrgId();
   const { id } = answerTargetSchema.parse({ kind: 'materia', id: rawId });
   const head = await repo.getIngredientHead(orgId, id);
@@ -549,6 +618,10 @@ export async function getIngredientAnswer(rawId: unknown, now = new Date()): Pro
   ]);
   const last = ledger?.[0] ?? null;
   const lastWithSource = last ? (await attachSources([last])).rows[0] : null;
+  const lotId = z.string().uuid().safeParse(rawLotId);
+  const selectedLot = lotId.success
+    ? batches?.find(b => b.id === lotId.data) ?? await soft(repo.getAnswerBatch(orgId, id, lotId.data))
+    : null;
   return {
     kind: 'materia',
     id: head.id,
@@ -561,9 +634,8 @@ export async function getIngredientAnswer(rawId: unknown, now = new Date()): Pro
       hasMovements: !!last,
     }),
     lastMovement: lastWithSource,
-    batches: batches
-      ? splitBatches(batches.map((b) => ({ ...b, unit: b.unit as UnitOfMeasure })), today)
-      : null,
+    batches: batches ? splitBatches(batches, today) : null,
+    ...(rawLotId !== undefined && { selectedLot }),
     incoming: lines ? expectedStock(lines, unit) : null,
     plannedUse: planned
       ? plannedUse(planned.map((p) => ({ ...p, unit: p.unit as UnitOfMeasure })), unit, today)

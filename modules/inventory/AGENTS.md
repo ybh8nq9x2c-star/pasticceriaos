@@ -125,9 +125,24 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
 - `repository.resolveReferences` rilegge i riferimenti con il **client di sessione + filtro organization_id**:
   un riferimento non riletto (altra org, cancellato, lettura fallita) **non ha link**, solo etichetta.
   Nuovo tipo di riferimento ⇒ aggiungilo in `provenance.ts`, in `resolveReferences` e nei test.
-- `service.attachSources(rows)` per agganciare la fonte; `listMovementsWithSources(filter)` per la pagina;
-  `exportMovements(raw)` per il CSV (`/api/inventory/movements/export`, schema **stretto**, max 5.000 righe,
+- `getStockCard` legge insieme prodotto, giacenza e registro. Espone `recent.rows` e la promessa
+  `recent.references`. In `ProductRecent` solo i collegamenti e il timbro attendono la verifica delle fonti.
+  La soglia è quella del saldo letto. Senza movimenti la scheda propone il primo carico e distingue
+  lo zero registrato dall'inventario da inizializzare. Al banco il primo carico passa dalla produzione.
+- `ProductActions` apre conteggio, scarto, reso e altri movimenti nella scheda. `MovementForm` usa le stesse
+  azioni anche per i collegamenti diretti con `?pannello=nuovo-movimento`. La quantità mostrata prima
+  dell'invio è un'anteprima. La verifica del lotto e del saldo resta nella transazione sul server.
+- Solo con `?pannello=movimenti` si avvia `prepareProductHistory` insieme alla lettura della scheda.
+  Usa l'ID del percorso anche per il CSV. I vecchi link al registro e al modulo passano dalla scheda
+  o dalla ricerca. Prove in `96-magazzino-conta`, `993-produzione-banco-r4` e `994-coda-per-cause-r5`.
+- `readMovementPage` restituisce subito righe e totale. Lo storico attende la verifica delle fonti solo
+  nelle celle dei collegamenti e nell’avviso di lettura parziale. Per gli altri elenchi si possono usare
+  `service.attachSources(rows)` e `listMovementsWithSources(filter)`.
+  `exportMovements(raw)` genera i dati del CSV (`/api/inventory/movements/export`, schema **stretto**, max 5.000 righe,
   `lib/csv.ts` con difesa da formula injection). Filtri: `movementsFilterSchema` / `lenientMovementsFilter`.
+  La lettura procede per pagine ordinate per `created_at` e `id`. Lo storico mostra gli ultimi 25 movimenti
+  o 100 con `?righe=100`. Il parametro riguarda solo la pagina. A parità di filtri il CSV resta identico.
+  Oltre 5.000 righe lo storico avvisa che il file contiene solo i 5.000 movimenti più recenti.
 
 ## Ricevuta di passaggio (V5) — sola lettura
 
@@ -141,8 +156,9 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
 ## Chiusura banco multi-prodotto e «Contati oggi» (V7)
 
 - **Write-path finiti per la chiusura:** RPC `close_counter_batch` (072) via `repository.closeCounterBatch` →
-  `service.closeCounter` (schema `closeCounterSchema`, viewer rifiutato anche nel service) → `actions.closeCounterAction`.
-  Una riga = un movimento `waste` negativo (avanzati > 0) con `request_key` = chiave della riga; 0 = «nessuno scarto».
+  `service.closeCounterFromForm` → `actions.closeCounterAction`. La chat usa `service.closeCounter`.
+  Il modulo web rilegge i ritiri prima di salvare. Se i pezzi conservati non bastano, serve una conferma
+  che vale solo per quei ritiri, quella giornata e quei conteggi. Entrambi i percorsi escludono il ruolo viewer.
   **Esito per riga** (`recorded` / `none` / `replayed` / `failed`): una riga fallita non annulla le altre; la riprova
   manda solo le fallite **con la stessa chiave** (nessun doppione). La RPC singola `record_finished_goods_waste` (059)
   resta per il gesto puntuale da Oggi. UI: `/banco/chiusura` (`components/banco/CounterCloseForm.tsx`, bozza su
@@ -155,25 +171,41 @@ Per modifiche ai write-path, esercita anche `e2e/tests/40-faseD-ricezione.spec.t
   supera il saldo a banco (`P0059`).
 - **092 — uscite di materia prima con i lotti.** Scarto e reso al fornitore passano da `service.recordStockExit`
   (`stockExitSchema` → RPC `record_stock_exit`, chiave obbligata dal form): registro e lotti nella stessa
-  transazione, esito con i lotti toccati e la quota «senza lotto». `service.getOpenBatches()` e
-  `getLotCoverage()` alimentano `/inventory/movement`. Non compensare mai la differenza registro/lotti: si mostra.
-- **«Contati oggi» = rettifiche del giorno** (ora di Roma, `answer.romeDayStartIso(romeToday(now))`):
-  materie prime = `inventory_movements` `manual_adjustment` di oggi; banco = `finished_goods_movements`
-  `manual_adjustment` + `waste` con `request_key` (chiusura banco). `service.listTodayCounts('materia' | 'banco')`.
+  transazione, esito con i lotti toccati e la quota «senza lotto». `service.getOpenBatches(ingredientId)`
+  legge lotti e copertura del singolo ingrediente. Dopo un rifiuto la scelta resta esplicita e un residuo
+  cambiato richiede verifica. La differenza fra registro e lotti si mostra senza compensarla.
+- **Riepiloghi del giorno** con `service.listTodayCounts('materia' | 'banco')`. «Rettifiche di oggi» usa
+  i movimenti `manual_adjustment` delle materie prime nella giornata di Roma. «Contati oggi» legge
+  `counter_counts` per `business_date`, una riga per conteggio anche in assenza di movimenti.
   UI: `components/inventory/InventorySections.tsx`, toggle `/inventory` ↔ `/inventory?sezione=banco`.
 - La scheda risposta dice fonte e orario di ogni lettura (`components/ui/SourceStamp.tsx`, `lib/source-status.ts`).
 
 
-## Magazzino a due blocchi (F0b-2) — presentazione
+## Magazzino e viste operative
 
-- `app/(main)/inventory/page.tsx` usa «Quanto ho?» per ricerca e riepilogo e «Le scorte» / «A banco oggi» per l’elenco.
-  Materie usa tre letture: `getInventoryStockFull`, `listOpenOrderLines`, `listTodayCounts('materia')`. Banco usa
-  `getTodayFinishedGoodsTheoreticalSummary` e `listTodayCounts('banco')`. Gli errori di lettura restano espliciti nella fonte interessata.
-- `lib/inventory-row-state.ts` decide lo stato operativo lato server. Saldo negativo → **Da verificare**.
-  Saldo non negativo sotto una soglia positiva → **Da fare**. Le altre righe sono **Registrato**, compreso lo zero
-  con soglia zero. Le eccezioni sono sempre visibili. Le righe registrate si aprono con `?vista=tutti`
-  e i disattivati regolari con giacenza hanno un dettaglio dedicato. Una sola azione per riga.
-- `components/inventory/InventorySections.tsx` tiene il timbro di «Contati oggi» visibile a dettaglio chiuso.
+- In `app/(main)/inventory/page.tsx` la lettura delle rettifiche del giorno procede separatamente dalle scorte.
+  `getInventoryStockOverview` carica le eccezioni e i totali per «Da fare» e «Riordino». Legge la pagina
+  di scorte regolari o di conta solo nelle rispettive viste. In «Riordino» la modalità `reorder` legge insieme
+  scorte, bozze e arrivi. Se la relazione manca o raggiunge `SUPPLY_PREVIEW_LIMIT`, scarta le righe
+  di quell’ingrediente e le rilegge tutte con `listReplenishmentLines` prima di abilitare l’anteprima.
+  Il salvataggio verifica di nuovo quantità e ordini sul server. Nelle altre viste la conta è disponibile
+  durante la lettura degli ordini.
+  Le viste principali sono «Scorte», «Ordini» e «Documenti». «Ordini» → «Da ricevere»
+  (`/orders?stato=da-ricevere`) sostituisce `/inventory?vista=ricevi`. Le consegne e «Lotti»
+  hanno letture dedicate in `components/inventory/StockTasks.tsx`. Banco usa
+  `getTodayFinishedGoodsTheoreticalSummary` e `listTodayCounts('banco')`. Ogni fonte segnala i propri errori.
+- `lib/inventory-row-state.ts` decide lo stato operativo. Saldo negativo → **Da verificare**.
+  Saldo non negativo sotto una soglia positiva → **Sotto soglia**. Le altre righe sono regolari, compreso lo zero
+  con soglia zero. `components/inventory/StockQueue.tsx` filtra le eccezioni in memoria. `?vista=regolari`
+  apre direttamente le scorte regolari, `?vista=tutti` mostra anche le eccezioni. I disattivati regolari
+  con giacenza hanno un dettaglio dedicato. Una sola azione per riga.
+- La scheda ingrediente abilita la soglia dopo il primo movimento. `updateThreshold` confronta il valore
+  atteso e verifica quello restituito. «Conta» ordina gli ingredienti attivi per nome e id, così un cambio di
+  stato lascia la riga nella stessa pagina. In «Da ricevere» la pratica aperta ha precedenza sull’ordine condiviso,
+  che a sua volta ha precedenza sull’ordine locale collegato.
+- Le schede di dettaglio calcolano fabbisogno e resa su `batch_count - posted_batch_count`,
+  comprese le frazioni di dose. Il lotto cercato si legge anche a residuo zero.
+- `components/inventory/InventorySections.tsx` tiene il timbro dei riepiloghi visibile a dettaglio chiuso.
   «Atteso» mantiene le regole di `lib/fact-state.ts` e resta separato dal saldo. Test in
   `lib/__tests__/inventory-row-state.test.ts` e `e2e/tests/96-f0b2-inventory.spec.ts`.
 

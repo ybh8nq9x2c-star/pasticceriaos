@@ -17,8 +17,9 @@ import { CLOSED_ORDER_STATUSES, OPEN_ORDER_STATUSES, ORDER_LIST_STATES, type Ord
 import { normalizeSearch, supplierSearchFilter } from '@/lib/supabase/paging';
 import * as reportingRepo from '@/modules/reporting/repository';
 import { aggregateShortage, incomingByIngredient } from './plan-shortage';
-import { createOrderSchema, updateOrderSchema, changeStatusSchema } from './schemas';
+import { createOrderSchema, updateOrderSchema, changeStatusSchema, replenishmentIdsSchema } from './schemas';
 import type {
+  PendingDeliveryOrder,
   PurchaseOrder,
   PurchaseOrderListItem,
   OrderStatusEvent,
@@ -68,6 +69,17 @@ export async function listOrders(): Promise<PurchaseOrderListItem[]> {
   return repo.listOrders(orgId);
 }
 
+const documentOrdersSchema = z.object({
+  supplierId: z.string().uuid().optional(),
+  limit: z.union([z.literal(30), z.literal(50)]),
+});
+
+export async function listDocumentOrders(raw: z.input<typeof documentOrdersSchema>) {
+  const orgId = await requireOrgId();
+  const { supplierId, limit } = documentOrdersSchema.parse(raw);
+  return repo.listDocumentOrders(orgId, limit, supplierId);
+}
+
 const ORDER_PAGE_SIZE = 50;
 const orderPageSchema = z.object({
   state: z.enum(ORDER_LIST_STATES.map((s) => s.key) as [OrderListStateKey, ...OrderListStateKey[]]).nullable().catch(null),
@@ -78,7 +90,7 @@ const orderPageSchema = z.object({
 /**
  * Pagina dell'elenco ordini (/orders): stato, ricerca per fornitore (senza accenti né maiuscole,
  * nomi risolti qui in id) e pagina nel DB. Senza filtro di stato prima gli ordini da gestire, poi
- * lo storico. Conteggi dei filtri sull'intero archivio.
+ * lo storico. I conteggi per stato seguono la ricerca anche oltre la pagina visibile.
  */
 export async function listOrdersPage(raw: { state: string | null; q: string; page: number | string }): Promise<
   repo.OrderPage & { pageSize: number; supplierSearchTooBroad: boolean; segments: 'open-closed' | 'state' }
@@ -88,17 +100,15 @@ export async function listOrdersPage(raw: { state: string | null; q: string; pag
   const view = ORDER_LIST_STATES.find((s) => s.key === state) ?? null;
   const suppliers = q ? supplierSearchFilter(await repo.listSupplierNames(orgId), normalizeSearch(q)) : null;
   const supplierSearchTooBroad = q !== '' && suppliers === null;
-  const countGroups = Object.fromEntries(ORDER_LIST_STATES.map((s) => [s.key, s.statuses]));
   if (supplierSearchTooBroad) {
     // La ricerca non si può esprimere sotto il limite dell'URL: nessun elenco (né falso vuoto, né
     // tutto l'archivio spacciato per risultato); la pagina chiede di affinare. Conteggi sì.
-    const empty = await repo.listOrdersPage(orgId, { segments: [], suppliers: null, countGroups, page: 1, pageSize: ORDER_PAGE_SIZE });
+    const empty = await repo.listOrdersPage(orgId, { segments: [], suppliers: null, page: 1, pageSize: ORDER_PAGE_SIZE });
     return { ...empty, pageSize: ORDER_PAGE_SIZE, supplierSearchTooBroad, segments: view ? 'state' : 'open-closed' };
   }
   const result = await repo.listOrdersPage(orgId, {
     segments: view ? [view.statuses] : [OPEN_ORDER_STATUSES, CLOSED_ORDER_STATUSES],
     suppliers,
-    countGroups,
     page,
     pageSize: ORDER_PAGE_SIZE,
   });
@@ -111,6 +121,26 @@ export async function lastSentOrder() {
 
 export async function incomingOrders() {
   return repo.incomingOrders(await requireOrgId());
+}
+
+/** Una sola voce per ordine locale che ha ancora merce da ricevere. */
+export async function listPendingDeliveryOrders(): Promise<PendingDeliveryOrder[]> {
+  const orgId = await requireOrgId();
+  const candidates = await repo.listDeliveryCandidates(orgId);
+  const pending = new Set<string>();
+  const check: string[] = [];
+  const outstanding = (line: { quantity_ordered: number; quantity_received: number | null }) =>
+    line.quantity_ordered > (line.quantity_received ?? 0);
+  for (const { header, preview } of candidates) {
+    if (preview.some(outstanding)) pending.add(header.orderId);
+    else if (preview.length === repo.DELIVERY_PREVIEW_SIZE) check.push(header.orderId);
+  }
+  if (check.length) {
+    for (const line of await repo.listDeliveryQuantities(orgId, check)) {
+      if (outstanding(line)) pending.add(line.purchase_order_id);
+    }
+  }
+  return candidates.filter(({ header }) => pending.has(header.orderId)).map(({ header }) => header);
 }
 
 export async function getOrder(id: string): Promise<PurchaseOrder> {
@@ -399,8 +429,11 @@ async function countConnectedSuppliers(orgId: string, supplierIds: string[]): Pr
   return (sups ?? []).filter((s) => connected.has(s.supplier_org_id as string)).length;
 }
 
-export async function listReplenishmentLines() {
-  return repo.listOpenOrderLines(await requireOrgId(), undefined, true);
+export async function listReplenishmentLines(ingredientIds?: string[]) {
+  const orgId = await requireOrgId();
+  const ids = replenishmentIdsSchema.parse(ingredientIds);
+  if (ids?.length === 0) return [];
+  return repo.listOpenOrderLines(orgId, ids, true);
 }
 
 const drafting = new Set<string>();
@@ -421,7 +454,7 @@ export async function createDraftOrdersFromLowStock(raw: unknown) {
   drafting.add(orgId);
   try {
     const [overview, lines] = await Promise.all([
-      reportingRepo.getInventoryStockOverview(orgId, { page: 1, pageSize: 1 }),
+      reportingRepo.getInventoryStockOverview(orgId, { page: 1, pageSize: 1, mode: 'tasks' }),
       repo.listOpenOrderLines(orgId, input.ingredient ?? undefined, true),
     ]);
     const stocks = overview.exceptions.filter(s => !input.ingredient || s.ingredientProductId === input.ingredient);

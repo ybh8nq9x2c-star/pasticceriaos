@@ -140,7 +140,7 @@ export default async function ConsumptionPage(props: {
       {planId ? <ButtonLink href={path}>Confronta tutti i consumi</ButtonLink> : <PeriodPicker period={period} />}
       <p className="text-sm text-ink-muted">
         Qui trovi solo le produzioni registrate da quando BakeryOS salva la versione della ricetta e i consumi.
-        {' '}<Link href="/inventory/movements?tipo=production_usage" className="link inline-flex min-h-11 items-center">Vedi tutti gli scarichi</Link>
+        {' '}<Link href="/inventory/cerca?pannello=movimenti&tipo=production_usage" className="link inline-flex min-h-11 items-center">Vedi gli scarichi per ingrediente</Link>
       </p>
       {period && (
         <section>

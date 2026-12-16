@@ -6,7 +6,7 @@
 import { test, expect } from '@playwright/test';
 import { SUPPLIER_STATE } from '../helpers/accounts';
 import { SUPPLIER_CATALOG } from '../helpers/dataset';
-import { gotoTimed, loadState, logFinding, note, snap } from '../helpers/audit';
+import { gotoTimed, loadState, logFinding, note, saveState, snap } from '../helpers/audit';
 
 test.use({ storageState: SUPPLIER_STATE });
 test.describe.configure({ mode: 'serial' });
@@ -76,7 +76,8 @@ test('C15 · invio DDT al cliente col file originale (P-06 chiuso)', async ({ pa
   await page.goto(`/supplier/orders/${mktOrderId}`);
   const box = page.getByTestId('supplier-document-upload');
   await box.getByLabel('Tipo').selectOption('delivery_note');
-  await box.getByLabel('Numero').fill(`DDT-2026-${String(Date.now()).slice(-4)}`);
+  const ddtNumber = `DDT-2026-${String(Date.now()).slice(-4)}`;
+  await box.getByLabel('Numero').fill(ddtNumber);
   await box.getByLabel('Data del documento').fill(new Date().toISOString().slice(0, 10));
   await box.getByLabel(/^File/).setInputFiles({
     name: 'ddt-c15.pdf', mimeType: 'application/pdf',
@@ -84,6 +85,7 @@ test('C15 · invio DDT al cliente col file originale (P-06 chiuso)', async ({ pa
   });
   await box.getByRole('button', { name: 'Invia il DDT' }).click();
   await expect(box.getByTestId('supplier-document-sent')).toBeVisible({ timeout: 30_000 });
+  saveState({ ddtNumber });
   await snap(page, 'C-ddt-inviato');
 });
 

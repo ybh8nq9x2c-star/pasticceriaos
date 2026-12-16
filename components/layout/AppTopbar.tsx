@@ -26,11 +26,12 @@ import {
 
 interface AppTopbarProps {
   variant?: 'customer' | 'supplier';
+  canCreateOrder?: boolean;
   /** Avvisi non letti, separati dalle proposte che si possono confermare. */
   activityUnread?: number;
 }
 
-export function AppTopbar({ variant = 'customer', activityUnread = 0 }: AppTopbarProps) {
+export function AppTopbar({ variant = 'customer', activityUnread = 0, canCreateOrder = false }: AppTopbarProps) {
   const pathname = useNavigationPath();
   const sections = variant === 'customer' ? CUSTOMER_CONTEXT_NAV : SUPPLIER_NAV;
   const item = activeNavItem(pathname, sections);
@@ -61,7 +62,7 @@ export function AppTopbar({ variant = 'customer', activityUnread = 0 }: AppTopba
       {/* Azioni */}
       <div className="flex items-center gap-1.5 shrink-0">
         {/* Redesign D1: azione globale SECONDARIA (contorno). L'azione principale è quella della pagina. */}
-        {variant === 'customer' && (
+        {variant === 'customer' && canCreateOrder && pathname !== '/orders' && pathname !== '/orders/new' && (
           <Link
             href="/orders/new"
             className="mr-1 inline-flex items-center gap-1.5 h-10 coarse:h-11 px-3 rounded-lg border border-border bg-surface-2 text-ink text-sm font-semibold hover:bg-surface-offset transition-colors"

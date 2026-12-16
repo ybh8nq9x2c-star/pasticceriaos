@@ -257,7 +257,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(mimo.calls).toBe(1);
 
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
-    // Un DDT archiviato sta sotto «Archiviati»; la pagina ha anche la copia per telefono, nascosta su desktop.
+    // Un DDT archiviato sta sotto «Archiviati».
     await page.goto('/documents?stato=archived');
     const archived = page.locator('table tbody tr', { hasText: 'DDT-2026-0886' });
     await expect(archived).toHaveCount(1);
@@ -466,11 +466,11 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     expect(documentPath).toBeTruthy();
     await docs.evaluate(() => window.dispatchEvent(new Event('focus')));
     const card = main.getByTestId('document-card');
-    await expect(card).toHaveAttribute('href', documentPath!);
+    await expect(card).toHaveAttribute('href', documentPath! + '?ritorno=' + encodeURIComponent('/documents?q=7790'));
     await snap(docs, 'T9-documenti-prima-del-carico');
     await docs.goto('/documents?stato=archived&q=7790');
     await docs.getByRole('link', { name: 'Cerca nei DDT attivi' }).click();
-    await expect(card).toHaveAttribute('href', documentPath!);
+    await expect(card).toHaveAttribute('href', documentPath! + '?ritorno=' + encodeURIComponent('/documents?tipo=delivery_note&q=7790'));
     await card.click();
     await expect(main.getByAltText('Documento allegato')).toBeVisible();
     await expect(main.getByTestId('doc-link-receipt')).toBeVisible();
@@ -986,7 +986,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
     await page.goto('/documents?stato=archived&q=' + num);
     const row = page.getByTestId('document-row').filter({
-      has: page.locator('a[href="/documents/' + id + '"]'), visible: true,
+      has: page.locator('a[href^="/documents/' + id + '?ritorno="]'), visible: true,
     });
     await expect(row).toHaveCount(1);
     await expect(row).toContainText(num);

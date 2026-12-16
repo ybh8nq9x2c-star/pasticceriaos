@@ -1,16 +1,19 @@
 import Link from 'next/link';
-import { requireSession } from '@/modules/identity/service';
+import { RotateCcw } from 'lucide-react';
+import { LinkPending } from '@/components/ui/LinkPending';
 import { lastSentOrder } from '@/modules/ordering/service';
 
 export async function RepeatOrderLink() {
-  const session = await requireSession();
-  if (session.role === 'viewer') return null;
   const order = await lastSentOrder().catch(() => null);
   if (!order) return null;
   return (
-    <Link href={`/orders/new?repeat=${order.id}`} className="flex min-h-11 flex-wrap items-center gap-x-2 py-2 text-sm text-primary">
-      <strong>Ripeti ultimo ordine</strong>
-      <span>{order.supplierName} · {order.orderDate.split('-').reverse().join('/')}</span>
+    <Link href={`/orders/new?repeat=${order.id}`} prefetch={false}
+      className="relative flex min-h-11 min-w-0 flex-wrap items-center gap-x-2 py-1 text-sm text-ink hover:underline">
+      <span className="inline-flex items-center gap-1.5 font-semibold">
+        <RotateCcw size={15} aria-hidden />Ripeti ultimo ordine
+      </span>
+      <span className="text-xs text-ink-muted [overflow-wrap:anywhere]">{order.supplierName} · {order.orderDate.split('-').reverse().join('/')}</span>
+      <LinkPending />
     </Link>
   );
 }

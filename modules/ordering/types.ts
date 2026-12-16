@@ -13,6 +13,15 @@ export type OrderStatus = 'draft' | 'sent' | 'confirmed' | 'partial' | 'received
  */
 export type DispatchOutcome = DbDispatchOutcome | 'pending';
 
+export interface PendingDeliveryOrder {
+  orderId: string;
+  marketplaceOrderId?: string;
+  orderStatus: 'sent' | 'confirmed' | 'partial';
+  dispatchOutcome: DispatchOutcome | null;
+  expectedDate: string | null;
+  supplierName: string | null;
+}
+
 export interface OrderLineItem {
   id: string;
   orderId: string;

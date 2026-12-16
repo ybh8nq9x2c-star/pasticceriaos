@@ -105,10 +105,10 @@ describe('decisionQueue', () => {
       { ingredientProductId: 'i3', ingredientName: 'Zucchero', unit: 'kg', expiredQuantity: 0, lotsExcessQuantity: 0 },
     ] });
     expect(groups.map((g) => [g.kind, g.count])).toEqual([['lots_expired', 1], ['lots_excess', 1]]);
-    expect(groups[0].items[0]).toEqual({ label: 'Burro: 2,5 kg in lotti scaduti', href: '/inventory/movement?tipo=waste&ingrediente=i1' });
+    expect(groups[0].items[0]).toEqual({ label: 'Burro: 2,5 kg in lotti scaduti', href: '/inventory/scheda/materia/i1?pannello=nuovo-movimento&tipo=waste#movimenti' });
     expect(groups[0].channel).toEqual({ where: 'chat', say: 'Butto 2,5 kg di burro, scaduto' });
     expect(groups[1].items[0]).toEqual({ label: 'Farina: 4 kg nei lotti oltre il registro', href: '/inventory/scheda/materia/i2' });
-    expect(movementHref()).toBe('/inventory/movement?tipo=waste');
+    expect(movementHref()).toBe('/inventory/cerca?pannello=nuovo-movimento&tipo=waste');
   });
 
   it('ordine fisso per urgenza: cassa, banco, documenti, lotti', () => {

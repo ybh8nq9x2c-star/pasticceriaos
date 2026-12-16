@@ -11,9 +11,9 @@ import { usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
-import { READ_PAGE, chunked, readAllPages } from '@/lib/supabase/paging';
+import { READ_PAGE, chunked, exactCount, readAllPages } from '@/lib/supabase/paging';
 import type { DocumentType, DocumentStatus, AnomalyType, UnitOfMeasure, DocumentLineSource, ReadingCoverage, Json } from '@/lib/database.types';
-import type { CommercialDocument, DocumentComparison, DocumentListItem } from './types';
+import type { CommercialDocument, DocumentComparison, DocumentListItem, ListedDocument } from './types';
 
 const num = (v: unknown): number => (v === null || v === undefined ? 0 : Number(v));
 const numOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : Number(v));
@@ -342,13 +342,14 @@ export interface DocumentPageFilter {
 }
 
 export interface DocumentPage {
-  items: (DocumentListItem & { supplierNameRead: string | null; readingAmount?: DisplayAmount | null })[];
+  items: ListedDocument[];
   /** Totale dei documenti che rispettano i filtri (non della pagina). */
   total: number;
   /** Pagina mostrata (l'ultima, se quella chiesta era oltre la fine). */
   page: number;
-  /** Conteggi dell'intero archivio della pasticceria, per i filtri di stato. */
-  counts: { all: number; active: number; received: number; anomaly: number };
+  /** Conteggi per stato relativi al tipo e al testo cercato. */
+  counts: Record<DocumentStatus | 'all' | 'active', number>;
+  attention: number;
 }
 
 /**
@@ -366,64 +367,80 @@ function unlinkedNameCondition(filter: DocumentPageFilter['unlinkedDocuments']) 
   return `and(${clauses.join(',')})`;
 }
 
-/**
- * Una pagina dell'elenco documenti: filtri, ordinamento stabile e conteggi nel DB. Le righe e le
- * anomalie si leggono solo per i documenti della pagina. I conteggi sono `count=exact` in HEAD:
- * nessuna riga scaricata per contare.
- */
+/** Le quattro viste contano sempre lo stesso insieme di fornitori e tipi.
+ * L'attività della scheda Magazzino, invece, riguarda tutta la pasticceria. */
 export async function listDocumentsPage(orgId: string, f: DocumentPageFilter): Promise<DocumentPage> {
-  const supabase = await createClient<Generated>();
-  const head = () => supabase.from('commercial_documents').select('id', { count: 'exact', head: true }).eq('organization_id', orgId);
+  const db = await createClient<Generated>();
+  const head = () => db.from('commercial_documents').select('id', { count: 'exact', head: true }).eq('organization_id', orgId);
+  const search = f.numberLike === null ? null : [
+    f.numberLike.trim() ? `document_number.ilike.${quoted(`*${f.numberLike.trim()}*`)}` : null,
+    f.suppliers && (f.suppliers.negate || f.suppliers.ids.length)
+      ? (f.suppliers.ids.length ? `supplier_id.${f.suppliers.negate ? 'not.in' : 'in'}.(${f.suppliers.ids.join(',')})` : 'supplier_id.not.is.null')
+      : null,
+    unlinkedNameCondition(f.unlinkedDocuments),
+    f.types.length ? `document_type.in.(${f.types.join(',')})` : null,
+  ].filter(Boolean).join(',') || 'id.eq.00000000-0000-0000-0000-000000000000';
 
-  const filtered = () => {
-    let list = supabase.from('commercial_documents').select(`${LIST_COLUMNS}, supplier_name_read:supplier_read->>name`, { count: 'exact' }).eq('organization_id', orgId);
-    list = f.status ? list.eq('document_status', f.status) : list.neq('document_status', 'archived');
-    if (f.type) list = list.eq('document_type', f.type);
-    if (f.numberLike !== null) {
-      const needle = f.numberLike.trim();
-      const alternatives = [
-        needle ? `document_number.ilike.${quoted(`*${needle}*`)}` : null,
-        f.suppliers && (f.suppliers.negate || f.suppliers.ids.length)
-          ? (f.suppliers.ids.length ? `supplier_id.${f.suppliers.negate ? 'not.in' : 'in'}.(${f.suppliers.ids.join(',')})` : 'supplier_id.not.is.null')
-          : null,
-        unlinkedNameCondition(f.unlinkedDocuments),
-        f.types.length ? `document_type.in.(${f.types.join(',')})` : null,
-      ].filter((x): x is string => x !== null);
-      // Nessuna alternativa possibile: la ricerca non trova nulla (mai «tutto»).
-      if (alternatives.length === 0) list = list.eq('id', '00000000-0000-0000-0000-000000000000');
-      else list = list.or(alternatives.join(','));
-    }
-    return list.order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false });
+  const count = async (status: DocumentStatus) => {
+    let query = head().eq('document_status', status);
+    if (f.type) query = query.eq('document_type', f.type);
+    if (search) query = query.or(search);
+    const response = await query;
+    if (response.error) throw mapSupabaseError(response.error);
+    return exactCount(response, 'documenti');
   };
-  const rangeOf = (n: number) => [(n - 1) * f.pageSize, n * f.pageSize - 1] as const;
-  const [first, all, active, received, anomaly] = await Promise.all([
-    filtered().range(...rangeOf(f.page)),
-    head(),
-    head().neq('document_status', 'archived'),
-    head().eq('document_status', 'received'),
-    head().eq('document_status', 'anomaly'),
+
+  const rows = (n: number) => {
+    // Prima gli ID della pagina. Un join prima dell'ordinamento può
+    // contare le righe dell'intero archivio anche con un limite di 50.
+    let query = db.from('commercial_documents').select('id').eq('organization_id', orgId);
+    query = f.status ? query.eq('document_status', f.status) : query.neq('document_status', 'archived');
+    if (f.type) query = query.eq('document_type', f.type);
+    if (search) query = query.or(search);
+    return query.order('document_date', { ascending: false }).order('created_at', { ascending: false })
+      .order('id', { ascending: false }).range((n - 1) * f.pageSize, n * f.pageSize - 1);
+  };
+
+  const [first, received, anomaly, matched, archived, attention] = await Promise.all([
+    rows(f.page), count('received'), count('anomaly'), count('matched'), count('archived'),
+    f.type || search ? head().in('document_status', ['received', 'anomaly']) : null,
   ]);
-  for (const r of [all, active, received, anomaly]) if (r.error) throw mapSupabaseError(r.error);
-  let page = first;
-  let pageNumber = f.page;
-  // Pagina oltre la fine (indirizzo vecchio, documenti archiviati nel frattempo): PostgREST
-  // risponde 416 (PGRST103) o una pagina vuota. Si mostra l'ultima pagina, mai un falso vuoto.
-  if (f.page > 1 && (first.error?.code === 'PGRST103' || (!first.error && (first.data ?? []).length === 0))) {
-    const total = first.count ?? (await filtered().range(0, 0)).count ?? 0;
-    pageNumber = Math.max(1, Math.ceil(total / f.pageSize));
-    page = await filtered().range(...rangeOf(pageNumber));
-  }
-  if (page.error) throw mapSupabaseError(page.error);
-  const docs = page.data ?? [];
-  const [items, amounts] = await Promise.all([
-    enrichDocuments(orgId, docs),
-    invoiceAmountsOnPage(orgId, docs.filter(d => d.document_type === 'invoice' && d.total_amount === null).map(d => d.id)),
+  if (attention?.error) throw mapSupabaseError(attention.error);
+  const active = received + anomaly + matched;
+  const counts = { received, anomaly, matched, archived, active, all: active + archived };
+  const total = f.status ? counts[f.status] : active;
+  const page = Math.min(f.page, Math.max(1, Math.ceil(total / f.pageSize)));
+  if (first.error && first.error.code !== 'PGRST103') throw mapSupabaseError(first.error);
+  const result = page === f.page ? first : await rows(page);
+  if (result.error) throw mapSupabaseError(result.error);
+  const ids = (result.data ?? []).map(row => row.id);
+  const details = ids.length ? await db.from('commercial_documents')
+    .select(`${LIST_COLUMNS}, supplier_name_read:supplier_read->>name, suppliers(name), document_line_items(count), document_anomalies(anomaly_type)`)
+    .eq('organization_id', orgId).in('id', ids).eq('document_anomalies.resolved', false)
+    .order('document_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false })
+    : null;
+  if (details?.error) throw mapSupabaseError(details.error);
+  const docs = details?.data ?? [];
+  // Se una singola relazione raggiunge max_rows, rileggi con il percorso
+  // paginato: non si può dedurre il numero di differenze da un elenco troncato.
+  const items = docs.some(row => row.document_anomalies.length >= READ_PAGE)
+    ? enrichDocuments(orgId, docs)
+    : docs.map(row => {
+      const byType: DocumentListItem['openAnomalyTypes'] = {};
+      for (const anomaly of row.document_anomalies) {
+        const type = anomaly.anomaly_type as AnomalyType;
+        byType[type] = (byType[type] ?? 0) + 1;
+      }
+      return toDocumentListItem(row, row.suppliers?.name ?? null, row.document_line_items[0]?.count ?? 0,
+        row.document_anomalies.length, byType);
+    });
+  const [pageItems, amounts] = await Promise.all([
+    items, invoiceAmountsOnPage(orgId, docs.filter(d => d.document_type === 'invoice' && d.total_amount === null).map(d => d.id)),
   ]);
   return {
-    items: items.map(item => ({ ...item, readingAmount: amounts.get(item.id) ?? null })),
-    total: page.count ?? 0,
-    page: pageNumber,
-    counts: { all: all.count ?? 0, active: active.count ?? 0, received: received.count ?? 0, anomaly: anomaly.count ?? 0 },
+    items: pageItems.map(item => ({ ...item, readingAmount: amounts.get(item.id) ?? null })),
+    total, page, counts,
+    attention: attention ? exactCount(attention, 'documenti da verificare') : received + anomaly,
   };
 }
 
@@ -455,14 +472,13 @@ async function invoiceAmountsOnPage(orgId: string, ids: string[]) {
 }
 
 /** Solo i nomi sul foglio, mai i recapiti. Si escludono i DDT già collegati a un fornitore. */
-export async function listUnlinkedDdtNames(orgId: string, status: DocumentStatus | null) {
+export async function listUnlinkedDdtNames(orgId: string) {
   const supabase = await createClient<Generated>();
   const result = await readAllPages<{ id: string; name: string | null }>((from, to) => {
     const docs = supabase.from('commercial_documents').select('id, name:supplier_read->>name')
       .eq('organization_id', orgId).eq('document_type', 'delivery_note')
       .is('supplier_id', null).not('supplier_read->>name', 'is', null);
-    return (status ? docs.eq('document_status', status) : docs.neq('document_status', 'archived'))
-      .order('id').range(from, to);
+    return docs.order('id').range(from, to);
   });
   if (result.error) throw mapSupabaseError(result.error);
   return result.data.map(({ id, name }) => ({ id, name: usableSupplierName(name) ?? '' }));
@@ -473,6 +489,16 @@ export async function listSupplierNames(orgId: string): Promise<{ id: string; na
   const supabase = await createClient();
   const r = await readAllPages<{ id: string; name: string }>((from, to) =>
     supabase.from('suppliers').select('id, name').eq('organization_id', orgId).order('id').range(from, to));
+  if (r.error) throw mapSupabaseError(r.error);
+  return r.data;
+}
+
+/** Un solo elenco per il riconoscimento della fattura e la scelta manuale. */
+export async function listInvoiceSuppliers(orgId: string) {
+  const db = await createClient<Generated>();
+  const r = await readAllPages<{ id: string; name: string; vat_number: string | null }>((from, to) =>
+    db.from('suppliers').select('id, name, vat_number').eq('organization_id', orgId)
+      .eq('is_active', true).order('name').order('id').range(from, to));
   if (r.error) throw mapSupabaseError(r.error);
   return r.data;
 }
@@ -510,21 +536,25 @@ async function enrichDocuments(orgId: string, docs: DocumentListRow[]): Promise<
     openByType.set(a.document_id, types);
   }
 
-  return docs.map((d) => ({
+  return docs.map(d => toDocumentListItem(d, d.supplier_id ? supplierName.get(d.supplier_id) ?? null : null,
+    linesCount.get(d.id) ?? 0, openAnomalies.get(d.id) ?? 0, openByType.get(d.id) ?? {}));
+}
+
+function toDocumentListItem(d: DocumentListRow, supplierName: string | null, linesCount: number,
+  openAnomalies: number, openAnomalyTypes: DocumentListItem['openAnomalyTypes']): DocumentPage['items'][number] {
+  return {
     id:              d.id,
     documentType:    d.document_type,
     documentStatus:  d.document_status,
     documentNumber:  d.document_number,
     documentDate:    d.document_date,
     totalAmount:     numOrNull(d.total_amount),
-    supplierName:    d.supplier_id ? supplierName.get(d.supplier_id) ?? null : null,
+    supplierName,
     supplierNameRead: d.document_type === 'delivery_note' && !d.supplier_id ? usableSupplierName(d.supplier_name_read) : null,
     purchaseOrderId: d.purchase_order_id,
-    openAnomalies:   openAnomalies.get(d.id) ?? 0,
-    openAnomalyTypes: openByType.get(d.id) ?? {},
-    linesCount:      linesCount.get(d.id) ?? 0,
+    openAnomalies, openAnomalyTypes, linesCount,
     verificationLimit: toComparison(d.comparison)?.limit ?? null,
-  }));
+  };
 }
 
 export async function getDocumentById(id: string): Promise<CommercialDocument> {

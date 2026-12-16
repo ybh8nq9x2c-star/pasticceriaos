@@ -115,13 +115,13 @@ export function MobileChrome({ variant, orgName, userEmail, lowStockCount = 0, a
             rimane nella stessa posizione. Con testo grande le azioni vanno a capo. */}
         <div className={cn(
           'flex items-center px-3',
-          variant === 'customer' ? 'min-h-[52px] gap-1 tabwrap:flex-wrap tabwrap:px-2' : 'gap-2 h-[52px] bigtext:h-auto bigtext:min-h-[52px]',
+          variant === 'customer' ? 'min-h-[52px] gap-1 max-[390px]:px-2 tabwrap:flex-wrap' : 'gap-2 h-[52px] bigtext:h-auto bigtext:min-h-[52px]',
         )}>
           {variant === 'supplier' && homeLink}
           <h2 className={cn(
             'flex-1 min-w-0 text-md font-bold leading-tight text-ink bigtext:sr-only',
             compactTitle ? 'sr-only' : 'line-clamp-2',
-            variant === 'customer' && 'tabwrap:sr-only',
+            variant === 'customer' && 'max-[390px]:text-sm max-[390px]:tracking-tight tabwrap:sr-only',
           )}>{title}</h2>
           {variant === 'supplier' && <span aria-hidden="true" className="hidden flex-1 bigtext:block" />}
           {variant === 'customer' && (

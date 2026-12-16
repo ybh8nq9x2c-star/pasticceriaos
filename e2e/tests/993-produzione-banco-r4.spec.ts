@@ -19,6 +19,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { S3_PROFILES } from '../helpers/accounts';
 import { hasHorizontalOverflow, snap } from '../helpers/audit';
 import { login } from '../helpers/flows';
+import { openPage } from '../helpers/open-page';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 test.describe.configure({ mode: 'serial' });
@@ -85,18 +86,18 @@ test.afterAll(() => {
 
 test('Q1 · «Scarica per ricetta» non è più un ingresso: il vecchio indirizzo porta dentro Produzione, con la ricetta conservata', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto(`/production/quick?recipe=${brioche}`);
+  await openPage(page, `/production/quick?recipe=${brioche}`);
   await expect(page).toHaveURL(new RegExp(`/production\\?registra=1&recipe=${brioche}`));
   await expect(page.getByRole('heading', { level: 1, name: /Produzione/ })).toBeVisible();
-  const section = page.getByTestId('produced-section');
+  const section = page.getByRole('main').getByTestId('produced-section');
   await expect(section).toBeVisible();
   await expect(section.getByLabel('Ricetta prodotta')).toHaveValue(brioche);
   // Senza ricetta: stessa sezione, niente pagina a parte.
-  await page.goto('/production/quick');
+  await openPage(page, '/production/quick');
   await expect(page).toHaveURL(/\/production\?registra=1/);
-  await expect(page.getByTestId('produced-section')).toBeVisible();
+  await expect(section).toBeVisible();
   // Da Produzione la sezione si apre con un pulsante, e nessun menu ha la vecchia voce.
-  await page.goto('/production');
+  await openPage(page, '/production');
   await expect(page.getByTestId('produced-section')).toHaveCount(0);
   await page.getByTestId('produced-open').click();
   await expect(page.getByTestId('produced-section')).toBeVisible();
@@ -106,7 +107,7 @@ test('Q1 · «Scarica per ricetta» non è più un ingresso: il vecchio indirizz
 
 test('Q2 · produzione fatta: 5 dosi, ottenuti 92 su 100 → a banco 92, ingredienti per 5 dosi intere', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto(`/production?registra=1&recipe=${brioche}`);
+  await openPage(page, `/production?registra=1&recipe=${brioche}`);
   const section = page.getByTestId('produced-section');
   await section.getByLabel('Dosi fatte').fill('5');
   await expect(section.getByTestId('produced-expected')).toHaveText('100');
@@ -141,7 +142,7 @@ test('Q3 · completamento del piano con pezzi ottenuti diversi: a banco quelli v
   expect(planId).toMatch(/^[0-9a-f-]{36}$/);
   db(`insert into public.production_plan_items (production_plan_id, recipe_id, batch_count, sort_order) values ('${planId}', '${crostata}', 2, 5)`);
   const page = await ownerPage(browser);
-  await page.goto(`/production/${planId}`);
+  await openPage(page, `/production/${planId}`);
   await page.getByTestId('complete-production').click();
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
@@ -168,7 +169,7 @@ test('Q4 · chiusura del banco: contati, conservati e scartati sono tre numeri; 
   expect(banco(bigne)).toBe(-3);
   const sales = db(`select count(*) from public.sales where organization_id = '${orgId}'`);
   const page = await ownerPage(browser, { width: 390, height: 844 });
-  await page.goto('/banco/chiusura');
+  await openPage(page, '/banco/chiusura');
   await expect(page.getByTestId('counter-close')).toBeVisible();
   const row = (recipe: string) => page.locator(`[data-testid="counter-row"][data-recipe="${recipe}"]`);
 
@@ -223,9 +224,18 @@ test('Q4 · chiusura del banco: contati, conservati e scartati sono tre numeri; 
 
 test('Q5 · reso e scarto di materia prima: il lotto si sceglie, registro e lotto scendono insieme, la merce senza lotto è dichiarata', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/inventory/movement');
-  await page.locator('#movement-movementType').selectOption('return_to_supplier');
-  await page.locator('#movement-ingredientProductId').selectOption(burro);
+  const cardHref = `/inventory/scheda/materia/${burro}`;
+  const form = page.locator('form:has(#movement-ingredientProductId)');
+  const startExit = async (type: 'return_to_supplier' | 'waste') => {
+    await openPage(page, cardHref);
+    await page.getByRole('button', { name: type === 'waste' ? 'Scarto rapido' : 'Reso rapido' }).click();
+    await expect(page).toHaveURL(cardHref);
+    await expect(form.locator('#movement-ingredientProductId')).toHaveAttribute('type', 'hidden');
+    await expect(form.locator('#movement-ingredientProductId')).toHaveValue(burro);
+    await expect(page.getByRole('dialog').getByRole('heading')).toContainText('Burro R4');
+    await expect(form.locator('#movement-movementType')).toHaveValue(type);
+  };
+  await startExit('return_to_supplier');
   const lots = page.getByTestId('stock-exit-lots');
   await expect(lots).toBeVisible();
   // Due lotti aperti: per un reso va indicato quale. Registro 7,5 kg, lotti 4,5 kg: 3 kg senza lotto, dichiarati.
@@ -243,6 +253,13 @@ test('Q5 · reso e scarto di materia prima: il lotto si sceglie, registro e lott
   await expect(outcome).toContainText('Reso registrato: 2 kg');
   await expect(outcome).toContainText('lotto BUR-B');
   await expect(outcome).toContainText('Adesso in magazzino: 5,5 kg');
+  await expect(page).toHaveURL(cardHref);
+  await expect(page.getByTestId('stock-answer').locator('[data-answer-state]')).toContainText('5,5');
+  await expect(form.locator('#movement-quantityDelta')).toHaveValue('');
+  await expect(form.locator('#movement-notes')).toHaveValue('');
+  await form.getByRole('button', { name: 'Torna alla scheda' }).click();
+  await expect(page.getByRole('dialog')).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'Reso rapido' })).toBeFocused();
   expect(stock(burro)).toBe(5.5);
   expect(lot(lotB)).toBe(1);
   expect(lot(lotA)).toBe(1.5);
@@ -250,21 +267,18 @@ test('Q5 · reso e scarto di materia prima: il lotto si sceglie, registro e lott
   expect(db(`select count(*) from public.inventory_movement_lots l join public.inventory_movements m on m.id = l.inventory_movement_id where m.organization_id = '${orgId}' and m.movement_type = 'return_to_supplier' and l.ingredient_batch_id = '${lotB}'`)).toBe('1');
 
   // Più del residuo del lotto: rifiutato, niente cambia.
-  await page.goto('/inventory/movement');
-  await page.locator('#movement-movementType').selectOption('return_to_supplier');
-  await page.locator('#movement-ingredientProductId').selectOption(burro);
+  await startExit('return_to_supplier');
   await page.locator('#movement-batchId').selectOption(lotB);
   await page.locator('#movement-quantityDelta').fill('4');
   await page.locator('#movement-unit').selectOption('kg');
   await page.getByRole('button', { name: 'Registra reso' }).click();
   await expect(page.getByTestId('stock-exit-error')).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator('#movement-batchId')).toHaveValue(lotB);
   expect(stock(burro)).toBe(5.5);
   expect(lot(lotB)).toBe(1);
 
   // Scarto senza scegliere il lotto: esce da quello che scade prima.
-  await page.goto('/inventory/movement');
-  await page.locator('#movement-movementType').selectOption('waste');
-  await page.locator('#movement-ingredientProductId').selectOption(burro);
+  await startExit('waste');
   await expect(page.locator('#movement-batchId')).not.toHaveAttribute('required', '');
   await page.locator('#movement-quantityDelta').fill('1');
   await page.locator('#movement-unit').selectOption('kg');
@@ -274,5 +288,77 @@ test('Q5 · reso e scarto di materia prima: il lotto si sceglie, registro e lott
   expect(stock(burro)).toBe(4.5);
   expect(lot(lotA)).toBe(0.5);
   await snap(page, 'Q5-scarto-con-lotto');
+
+  // B ha 1 kg. Dopo un rifiuto correggo solo la quantità. Lo scarto deve restare su B
+  // anche se A scade prima.
+  await startExit('waste');
+  await page.locator('#movement-batchId').selectOption(lotB);
+  await page.locator('#movement-quantityDelta').fill('2');
+  await page.getByRole('button', { name: 'Registra scarto' }).click();
+  await expect(page.getByTestId('stock-exit-error')).toBeVisible({ timeout: 45_000 });
+  await expect(page.locator('#movement-batchId')).toHaveValue(lotB);
+  await page.locator('#movement-quantityDelta').fill('1');
+  await page.getByRole('button', { name: 'Registra scarto' }).click();
+  await expect(page.getByTestId('stock-exit-outcome')).toContainText('lotto BUR-B', { timeout: 45_000 });
+  expect(stock(burro)).toBe(3.5);
+  expect(lot(lotA)).toBe(0.5);
+  expect(lot(lotB)).toBe(0);
+  await expect(page.locator('#movement-batchId')).toHaveValue('');
+  await expect(page.locator(`#movement-batchId option[value="${lotB}"]`)).toHaveCount(0);
+
+  // Il codice esaurito si può ancora cercare. La scheda distingue il residuo dal saldo del burro.
+  await openPage(page, '/inventory/cerca?q=BUR-B');
+  await expect(page).toHaveURL(new RegExp(`/inventory/scheda/materia/${burro}/dettaglio.*lotto=${lotB}`));
+  const card = page.getByRole('main');
+  const selected = card.getByTestId('stock-answer-selected-lot');
+  await expect(selected).toContainText('BUR-B');
+  await expect(selected).toContainText('Esaurito');
+  await expect(card.getByTestId('stock-answer')).toContainText('3,5');
+  await expect(card.getByTestId('stock-answer-lots')).not.toContainText('BUR-B');
+  await expect(card.getByTestId('stock-answer-lots')).toContainText('BUR-A');
+  await card.getByRole('link', { name: 'Torna alla scheda' }).click();
+  await expect(page).toHaveURL(cardHref + '?q=BUR-B');
+  await expect(card.getByTestId('stock-answer-selected-lot')).toHaveCount(0);
+  await page.context().close();
+});
+
+test('Q6 · uno scarto rifiutato richiede di ricontrollare il residuo se un collega ha usato il lotto', async ({ browser }) => {
+  const page = await ownerPage(browser);
+  const other = await page.context().newPage();
+  const prepare = async (target: Page, amount: string) => {
+    // Anche i vecchi indirizzi arrivano alla scheda con ingrediente e scarto già scelti.
+    await openPage(target, `/inventory/movement?tipo=waste&ingrediente=${burro}`);
+    await expect(target).toHaveURL(url => url.pathname === `/inventory/scheda/materia/${burro}`
+      && url.searchParams.get('pannello') === 'nuovo-movimento' && url.searchParams.get('tipo') === 'waste');
+    await expect(target.locator('#movement-ingredientProductId')).toHaveValue(burro);
+    await expect(target.locator('#movement-movementType')).toHaveValue('waste');
+    await target.locator('#movement-batchId').selectOption(lotA);
+    await target.locator('#movement-quantityDelta').fill(amount);
+  };
+  const submit = (target: Page) => target.getByRole('button', { name: 'Registra scarto' });
+  const useQuarter = async () => {
+    await prepare(other, '0.25');
+    await submit(other).click();
+    await expect(other.getByTestId('stock-exit-outcome')).toContainText('lotto BUR-A');
+  };
+
+  expect(lot(lotA)).toBe(0.5);
+  await prepare(page, '0.5');
+  await useQuarter();
+  await submit(page).click();
+  const check = page.getByRole('button', { name: 'Ho verificato il nuovo residuo' });
+  await expect(check).toBeVisible();
+  await expect(page.locator('#movement-batchId')).toHaveValue(lotA);
+  await expect(submit(page)).toBeDisabled();
+  await check.click();
+  await page.locator('#movement-quantityDelta').fill('0.25');
+  await expect(submit(page)).toBeEnabled();
+
+  await useQuarter();
+  await submit(page).click();
+  await expect(page.getByText(/Il lotto scelto non è più disponibile/u)).toBeVisible();
+  await expect(submit(page)).toBeDisabled();
+  expect(lot(lotA)).toBe(0);
+  expect(stock(burro)).toBe(3);
   await page.context().close();
 });

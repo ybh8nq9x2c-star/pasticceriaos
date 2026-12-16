@@ -119,24 +119,21 @@ function vatCheckOf(b: EInvoiceBody): VatCheck {
   return checkDocumentVat({ lines: b.lines, summary: b.summary, totalCents: b.totalCents, documentRoundingCents: b.roundingCents });
 }
 
-async function findSupplier(orgId: string, parsed: EInvoiceFile): Promise<EInvoicePreview['supplierMatch']> {
-  const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.from('suppliers').select('id, name, vat_number').eq('organization_id', orgId).eq('is_active', true);
-  if (error) throw mapSupabaseError(error);
+function findSupplier(data: Awaited<ReturnType<typeof repo.listInvoiceSuppliers>>, parsed: EInvoiceFile): EInvoicePreview['supplierMatch'] {
   const vat = parsed.supplier.vatCountry === 'IT' || parsed.supplier.vatCountry === null ? parsed.supplier.vatNumber : null;
-  const byVat = vat ? (data ?? []).filter((s) => s.vat_number === vat) : [];
+  const byVat = vat ? data.filter((s) => s.vat_number === vat) : [];
   if (byVat.length === 1) return { id: byVat[0].id, name: byVat[0].name, by: 'vat' };
   const name = normalizeName(parsed.supplier.name);
-  const byName = name ? (data ?? []).filter((s) => normalizeName(s.name) === name) : [];
+  const byName = name ? data.filter((s) => normalizeName(s.name) === name) : [];
   return byName.length === 1 ? { id: byName[0].id, name: byName[0].name, by: 'name' } : null;
 }
 
 /** Legge il file e dice che cosa contiene e che cosa succederebbe importandolo. Non scrive nulla. */
-export async function previewEInvoice(file: File): Promise<EInvoicePreview> {
+export async function previewEInvoice(file: File): Promise<EInvoicePreview & { suppliers: { id: string; name: string }[] }> {
   const orgId = await writerOrg();
   const { parsed, sha } = await readFile(file);
-  await assertAddressedToUs(parsed);
-  const supplierMatch = await findSupplier(orgId, parsed);
+  const [, suppliers] = await Promise.all([assertAddressedToUs(parsed), repo.listInvoiceSuppliers(orgId)]);
+  const supplierMatch = findSupplier(suppliers, parsed);
   const bodies: EInvoicePreviewBody[] = [];
   for (const [index, b] of parsed.bodies.entries()) {
     const documentType = documentTypeOf(b.docType);
@@ -151,7 +148,10 @@ export async function previewEInvoice(file: File): Promise<EInvoicePreview> {
       blocked: blockedReason(b),
     });
   }
-  return { fileName: file.name, signed: parsed.signed, supplier: { name: parsed.supplier.name, vatNumber: parsed.supplier.vatNumber }, supplierMatch, bodies };
+  return {
+    fileName: file.name, signed: parsed.signed, supplier: { name: parsed.supplier.name, vatNumber: parsed.supplier.vatNumber },
+    supplierMatch, bodies, suppliers: suppliers.map(({ id, name }) => ({ id, name })),
+  };
 }
 
 export interface EInvoiceImportOutcome {

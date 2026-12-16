@@ -39,8 +39,6 @@ import { listSharedReceiptOrders } from '@/modules/marketplace/receiving';
 import { SharedOrdersForReceipt } from '@/components/marketplace/SharedOrdersForReceipt';
 import { notFound, redirect } from 'next/navigation';
 import { NotFoundError } from '@/lib/errors';
-import { WarehouseTabs } from '@/components/warehouse/WarehouseTabs';
-import { filtersQuery } from '@/lib/warehouse-views';
 
 function basePath(mode: ReceiptMode): string {
   return mode === 'supplier' ? '/supplier/receipts' : '/receipts';
@@ -86,24 +84,25 @@ export async function ReceiptsIndexView({
 
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-5xl mx-auto">
-      <PageHeader
-        title="Ricevimenti merce"
-        subtitle="Scan, DDT e conferme: l'unico ingresso a magazzino."
-        actions={session.role !== 'viewer' &&
-          <ButtonLink href={`${base}/new`} variant="secondary" size="sm">
-            <PackagePlus size={16} aria-hidden="true" />
-            <span className="hidden sm:inline">Da ordine o a mano</span>
-          </ButtonLink>
-        }
-      />
-
-      {/* R3: i ricevimenti sono una vista dell'area Magazzino (solo console bakery). */}
-      {mode === 'bakery' && <WarehouseTabs active="ricevimenti" query={filtersQuery('ricevimenti', searchParams)} />}
-
-      {/* V2: i tre ingressi direttamente dalla lista (T3: un tap in meno). */}
-      {session.role !== 'viewer' && <div className="mb-5">
-        <CaptureEntries mode={mode} compact />
-      </div>}
+      {mode === 'bakery' ? (
+        <PageHeader title="Storico consegne" backHref="/orders" backLabel="Torna agli ordini" />
+      ) : (
+        <>
+          <PageHeader
+            title="Ricevimenti merce"
+            subtitle="Scan, DDT e conferme: l'unico ingresso a magazzino."
+            actions={session.role !== 'viewer' &&
+              <ButtonLink href={`${base}/new`} variant="secondary" size="sm">
+                <PackagePlus size={16} aria-hidden="true" />
+                <span className="hidden sm:inline">Da ordine o a mano</span>
+              </ButtonLink>
+            }
+          />
+          {session.role !== 'viewer' && <div className="mb-5">
+            <CaptureEntries mode={mode} compact />
+          </div>}
+        </>
+      )}
 
       {/* Tabs + filtri */}
       <div className="flex flex-wrap items-center gap-2 mb-4">
@@ -149,7 +148,9 @@ export async function ReceiptsIndexView({
         </form>
       </div>
 
-      {receipts.length === 0 ? (
+      {receipts.length === 0 && mode === 'bakery' ? (
+        <EmptyState icon={Inbox} title="Nessuna consegna con questi filtri" />
+      ) : receipts.length === 0 ? (
         <EmptyState
           icon={Inbox}
           title={
@@ -246,8 +247,8 @@ export async function ReceiptNewView({
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto">
       <div className="mb-4">
-        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
-          ← Ricevimenti
+        <Link href={mode === 'bakery' ? '/orders?stato=da-ricevere' : base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
+          ← {mode === 'bakery' ? 'Da ricevere' : 'Ricevimenti'}
         </Link>
       </div>
       <PageHeader
@@ -378,7 +379,6 @@ export async function ReceiptDetailView({
       postedAt: posting?.at ?? null,
       ordersHref: mode === 'bakery' ? (id) => `/orders/${id}` : undefined,
       homeHref: mode === 'bakery' ? '/dashboard' : undefined,
-      movementsHref: mode === 'bakery' ? '/inventory/movements?tipo=purchase_receipt' : undefined,
       receiptHref: `${base}/${receipt.id}`,
     },
     new Date(),
@@ -420,8 +420,8 @@ export async function ReceiptDetailView({
 
       <div className="space-y-4 min-w-0">
       <div>
-        <Link href={base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
-          ← Ricevimenti
+        <Link href={mode === 'bakery' ? '/receipts?tab=all' : base} className="inline-flex items-center text-sm text-ink-muted transition-colors hover:text-ink coarse:min-h-[44px]">
+          ← {mode === 'bakery' ? 'Storico consegne' : 'Ricevimenti'}
         </Link>
       </div>
 

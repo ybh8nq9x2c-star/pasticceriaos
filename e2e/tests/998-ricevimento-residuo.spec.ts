@@ -59,7 +59,7 @@ test.afterAll(() => {
 });
 
 async function writeReceived(page: Page, quantity: string): Promise<void> {
-  const field = page.locator('section[aria-label="Righe del ricevimento"] li').first().getByLabel(/^Ricevuto/u);
+  const field = page.getByRole('region', { name: 'Righe del ricevimento' }).getByLabel(/^(Ricevuto|Arrivati ora)/u);
   await field.fill(quantity);
   await field.blur();
 }
@@ -70,21 +70,21 @@ test('R1 · 10 kg con 8 ancora attesi dopo un parziale: la frase prima del tap, 
   await page.goto(`/orders/${orderId}`);
   await page.getByRole('button', { name: /Ricevi merce/u }).first().click();
   await page.waitForURL(/\/receipts\/[0-9a-f-]{36}/u, { timeout: 45_000 });
-  const box = page.locator('#conferma');
+  const box = page.getByRole('main').locator('#conferma').filter({ visible: true });
   const confirm = page.getByRole('button', { name: 'Conferma e aggiorna magazzino' });
 
   // 1) Parziale vero: 12 di 20.
   await writeReceived(page, '12');
   await expect(box).toContainText('Alla conferma entrano 1 riga · carico parziale', { timeout: 30_000 });
   await confirm.click();
-  await expect(page.locator('[data-testid="passage-receipt"][data-kind="receipt"]')).toContainText('carico parziale', { timeout: 45_000 });
+  await expect(page.getByRole('main').locator('[data-testid="passage-receipt"][data-kind="receipt"]').filter({ visible: true })).toContainText('carico parziale', { timeout: 45_000 });
   await expect.poll(() => facts().orderReceived, { timeout: 15_000 }).toBe(12);
   const afterPartial = facts();
   expect(afterPartial).toMatchObject({ orderReceived: 12, posted: 12, stock: 12 });
 
-  // 2) Seconda consegna: 10 kg, 8 ancora attesi. Il campo è cumulativo: 12 a magazzino + 10 = 22.
+  // 2) Seconda consegna: 10 kg, 8 ancora attesi. Il campo chiede solo la nuova consegna. A magazzino ci sono già 12 kg.
   await page.reload();
-  await writeReceived(page, '22');
+  await writeReceived(page, '10');
   const over = box.getByTestId('receipt-over-residual');
   await expect(over).toContainText('Ricevuti 10 kg, 2 kg oltre il residuo dell\'ordine', { timeout: 30_000 });
   await expect(over).toContainText('Farina Residuo');
@@ -95,7 +95,7 @@ test('R1 · 10 kg con 8 ancora attesi dopo un parziale: la frase prima del tap, 
   expect(facts()).toEqual(afterPartial);
 
   // 3) 8 kg su 8: nessuna frase oltre il residuo, la conferma chiude l'ordine.
-  await writeReceived(page, '20');
+  await writeReceived(page, '8');
   await expect(box).toContainText('Alla conferma entrano 1 riga · tutto come atteso', { timeout: 30_000 });
   await expect(over).toHaveCount(0);
   await confirm.click();

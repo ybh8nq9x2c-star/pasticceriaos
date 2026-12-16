@@ -64,7 +64,7 @@ const TARGETS: Record<Dest, Target> = {
   banco: { path: '/banco', all: ['#vendita', '[data-testid="banco-close-card"] a[href="/banco/chiusura"]'] },
   magazzino: { path: '/inventory', not: 'sezione=banco', all: ['#stock-search-q', '[data-testid="inventory-block-scorte"] #inventory-scorte'] },
 };
-const TAB_PATH: Record<string, string> = { scorte: '/inventory', ordini: '/orders', ricevimenti: '/receipts', documenti: '/documents', movimenti: '/inventory/movements' };
+const TAB_PATH: Record<string, string> = { scorte: '/inventory', ordini: '/orders', documenti: '/documents' };
 const tab = (key: string): Target => ({ path: TAB_PATH[key], all: [`[data-testid="warehouse-tab-${key}"][aria-current="page"]`] });
 
 interface Net { doc: number; rsc: number; prefetch: number; static: number; other: number; bytes: number; prefetchBytes: number }
@@ -355,7 +355,7 @@ test('D · filtri e ricerca del magazzino', async ({ browser }) => {
 test('E · schede principali', async ({ browser }) => {
   test.skip(!want('E'), 'escluso da PERF_ONLY');
   const c = await open(browser);
-  const tabs = ['ordini', 'ricevimenti', 'documenti', 'movimenti', 'scorte'];
+  const tabs = ['ordini', 'documenti', 'scorte'];
   for (let i = 0; i < RUNS; i++) {
     await settleOn(c, 'magazzino');
     let prev = 'scorte';

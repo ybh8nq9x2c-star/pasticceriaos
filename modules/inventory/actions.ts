@@ -24,7 +24,7 @@ export async function reconcileLotsAction(_prev: ActionState, form: FormData): P
         lot: form.get('lot'), expiry: form.get('expiry'), quantity: form.get('quantity'),
       } : undefined,
     });
-    for (const path of ['/inventory/lotti', '/inventory/batches', '/inventory/movement', '/inventory',
+    for (const path of ['/inventory/lotti', '/inventory/batches', '/inventory',
       `/inventory/scheda/materia/${product}`, `/ingredients/${product}`, '/production']) revalidatePath(path);
     return {
       status: 'success',
@@ -66,9 +66,23 @@ export async function recordMovementAction(
   }
 
   revalidatePath('/inventory');
+  revalidatePath(`/inventory/scheda/materia/${formField(formData, 'ingredientProductId')}`);
   revalidatePath(`/ingredients/${formField(formData, 'ingredientProductId')}`);
   revalidatePath('/inventory/lotti');
   return { status: 'success', message: 'Movimento registrato.' };
+}
+
+/** Sola lettura. Un errore non equivale a un ingrediente privo di lotti. */
+export async function loadStockExitLotsAction(ingredientId: string) {
+  try {
+    return { status: 'ready' as const, ...await service.getOpenBatches(ingredientId) };
+  } catch (error) {
+    if (systemErrorKind(error)) {
+      logSystemError('loadStockExitLotsAction', error);
+      return { status: 'error' as const, error: 'I lotti e le giacenze non sono disponibili. Riprova.' };
+    }
+    return { status: 'error' as const, error: getErrorMessage(error) };
+  }
 }
 
 /**
@@ -90,7 +104,8 @@ export async function recordStockExitAction(
       requestKey:          formField(formData, 'requestKey') || undefined,
     });
     revalidatePath('/inventory');
-    revalidatePath('/inventory/movements');
+    revalidatePath(`/inventory/scheda/materia/${formField(formData, 'ingredientProductId')}`);
+    revalidatePath(`/ingredients/${formField(formData, 'ingredientProductId')}`);
     revalidatePath('/inventory/batches');
     revalidatePath('/inventory/lotti');
     // Per intero: uno scarto di 0,0004 kg e il saldo che lascia non si leggono «0».
@@ -123,7 +138,7 @@ export async function adjustStockAction(
       requestKey:          formField(formData, 'requestKey') || undefined,
     });
     revalidatePath('/inventory');
-    revalidatePath('/inventory/movements');
+    revalidatePath(`/inventory/scheda/materia/${formField(formData, 'ingredientProductId')}`);
     revalidatePath('/inventory/lotti');
     revalidatePath(`/ingredients/${formField(formData, 'ingredientProductId')}`);
     revalidatePath('/dashboard');
@@ -185,15 +200,19 @@ export async function updateThresholdAction(
   formData: FormData,
 ): Promise<ActionState> {
   try {
+    const id = formField(formData, 'ingredientProductId');
     await service.updateThreshold({
-      ingredientProductId: formField(formData, 'ingredientProductId'),
+      ingredientProductId: id,
       minThreshold:        formField(formData, 'minThreshold'),
+      expectedThreshold:   formField(formData, 'expectedThreshold'),
     });
+    for (const path of [`/ingredients/${id}`, '/inventory', '/dashboard', '/dashboard/dettaglio']) {
+      revalidatePath(path);
+    }
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }
 
-  revalidatePath('/inventory');
   return { status: 'success', message: 'Soglia minima aggiornata.' };
 }
 
@@ -231,7 +250,7 @@ export type CloseCounterState =
   | { status: 'idle' }
   /** `unchanged`: certo che il banco non è cambiato (false = esito non noto, si dice di controllare). */
   | { status: 'error'; error: string; unchanged: boolean }
-  | { status: 'done'; outcomes: service.CounterCloseOutcome[] };
+  | Awaited<ReturnType<typeof service.closeCounterFromForm>>;
 
 const COUNTER_CLOSE_REJECTED =
   'Chiusura non registrata per un problema tecnico del gestionale. I conteggi restano qui: riprova tra qualche minuto e, se si ripete, avvisa chi gestisce BakeryOs.';
@@ -246,15 +265,17 @@ export async function closeCounterAction(formData: FormData): Promise<CloseCount
     return { status: 'error', error: 'Righe della chiusura non valide.', unchanged: true };
   }
   try {
-    const outcomes = await service.closeCounter({ lines });
+    const result = await service.closeCounterFromForm({
+      lines, day: formField(formData, 'day'), confirmed: formField(formData, 'confirmed'),
+    });
+    if (result.status === 'confirm') return result;
     revalidatePath('/dashboard');
     revalidatePath('/banco');
     revalidatePath('/banco/chiusura');
     revalidatePath('/inventory');
     revalidatePath('/sales');
     revalidatePath('/analytics');
-  revalidatePath('/analytics');
-    return { status: 'done', outcomes };
+    return result;
   } catch (err) {
     // Il testo tecnico del database (es. «permission denied for function …») resta nel log del server.
     const kind = systemErrorKind(err);

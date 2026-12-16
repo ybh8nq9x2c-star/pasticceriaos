@@ -21,7 +21,7 @@ const PAGINE_BAKERY = [
   ['/analytics', 'analisi'],
   ['/inventory/cerca?q=burro', 'quanto ho adesso'],
   ['/inventory/ritiri', 'ritiri per giorno'],
-  ['/inventory/movements?tipo=purchase_receipt', 'movimenti filtrati con fonte'],
+  ['/inventory/cerca?q=burro&pannello=movimenti&tipo=purchase_receipt', 'movimenti filtrati con fonte'],
 ] as const;
 
 test.describe('mobile bakery', () => {
@@ -30,6 +30,14 @@ test.describe('mobile bakery', () => {
   for (const [path, label] of PAGINE_BAKERY) {
     test(`F · ${label} senza overflow, tap target ≥40px`, async ({ page }) => {
       await gotoTimed(page, path, `mobile ${label}`);
+      if (label === 'movimenti filtrati con fonte') {
+        const results = page.getByTestId('stock-search-results');
+        const filters = page.getByTestId('movements-filter');
+        await expect(results.or(filters).first()).toBeVisible();
+        if (await results.isVisible()) await results.getByRole('link', { name: /burro/i }).first().click();
+        await expect(filters.locator('select[name=tipo]')).toHaveValue('purchase_receipt');
+        await expect(page.getByTestId('movements-export')).toBeVisible();
+      }
       await snap(page, `F-mobile-${label.replace(/\s+/g, '-')}`);
       const overflow = await hasHorizontalOverflow(page);
       expect.soft(overflow, `overflow orizzontale su ${path}`).toBe(false);
@@ -69,7 +77,7 @@ test.describe('mobile bakery', () => {
   test('F0 · navigazione rapida e percorsi operativi dal menu di servizio', async ({ page }) => {
     await page.goto('/dashboard');
     const quick = page.getByRole('navigation', { name: 'Navigazione rapida' });
-    // R3 (ADR 015): i ricevimenti sono una vista di Magazzino; al loro posto nella barra c'è Produzione.
+    // Le consegne si gestiscono da Ordini. Nella barra resta Produzione.
     await expect(quick.getByRole('link')).toHaveText(['Oggi', 'Produzione', 'Banco', /Magazzino/]);
     await quick.getByRole('button', { name: 'Apri il menu di servizio' }).click();
     const service = page.getByRole('navigation', { name: 'Menu di servizio' });
@@ -80,7 +88,7 @@ test.describe('mobile bakery', () => {
     const operations = service.locator('details');
     await expect(operations).toHaveJSProperty('open', false);
     await operations.locator('summary').click();
-    // R3: una voce sola per scorte, ordini, ricevimenti, documenti e movimenti («Da confermare» è nella barra in alto).
+    // R3: una voce sola per scorte, ordini e documenti («Da confermare» è nella barra in alto).
     await expect(operations.getByRole('link')).toHaveText(['Produzione', /Magazzino/, 'Ingredienti', 'Fornitori']);
     await expect(operations.getByRole('link', { name: /Magazzino/ })).toHaveAttribute('href', '/inventory');
     // ADR 015: nessuna voce «Vendite» né «Scarica per ricetta», in nessun punto del menu.
@@ -93,10 +101,10 @@ test.describe('mobile bakery', () => {
     await quick.getByRole('link', { name: /Magazzino/ }).click();
     await expect(page).toHaveURL(/\/inventory$/);
     const tabs = page.getByTestId('warehouse-tabs');
-    await expect(tabs.getByRole('link')).toHaveText([/Scorte/, /Ordini/, /Ricevimenti/, /Documenti/, /Movimenti/]);
-    await expect(page.getByTestId('warehouse-tab-movimenti')).toHaveAttribute('href', '/inventory/movements');
+    await expect(tabs.getByRole('link')).toHaveText([/Scorte/, /Ordini/, /Documenti/]);
+    await expect(page.getByTestId('warehouse-tab-movimenti')).toHaveCount(0);
     await expect(page.getByTestId('warehouse-tab-ordini')).toHaveAttribute('href', '/orders');
-    await expect(page.getByTestId('warehouse-tab-ricevimenti')).toHaveAttribute('href', '/receipts');
+    await expect(page.getByTestId('warehouse-tab-ricevimenti')).toHaveCount(0);
     await expect(page.getByTestId('warehouse-tab-documenti')).toHaveAttribute('href', '/documents');
     // Il collegamento della barra porta alla coda, anche senza proposte.
     const queue = page.getByTestId('mobile-decisions-link');

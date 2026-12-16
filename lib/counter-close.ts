@@ -9,8 +9,40 @@
 // =============================================================================
 
 import { FACT_LABELS } from '@/lib/fact-state';
+import type { PickupSummary } from '@/modules/customers/pickup-summary';
+import type { CloseCounterInput } from '@/modules/inventory/schemas';
 
 export type CounterOutcomeStatus = 'recorded' | 'none' | 'replayed' | 'failed';
+
+/** Solo i ritiri ancora aperti. Il conteggio fisico comprende anche i pezzi messi da parte. */
+export function counterClosePickups(summary: PickupSummary) {
+  const reserved: Record<string, { name: string; needed: number; ready: number }> = {};
+  const unlinked: { name: string; needed: number }[] = [];
+  for (const p of summary.products) {
+    if (p.toDeliver <= 0) continue;
+    if (p.recipeId) {
+      reserved[p.recipeId] = { name: p.name, needed: p.toDeliver, ready: p.byStatus.ready ?? 0 };
+    } else {
+      unlinked.push({ name: p.name, needed: p.toDeliver });
+    }
+  }
+  return { reserved, unlinked };
+}
+
+export type CounterClosePickups = ReturnType<typeof counterClosePickups>;
+
+/** La chiusura lascia a banco i conservati. Anche una rettifica senza scarto può scoprire un ritiro. */
+export function counterPickupConflicts(lines: CloseCounterInput['lines'], pickups: CounterClosePickups) {
+  const short = lines.flatMap(({ recipeId, counted, waste }) => {
+    const pickup = pickups.reserved[recipeId];
+    const kept = Math.round((counted - waste) * 1000) / 1000;
+    if (!pickup || kept >= pickup.needed) return [];
+    return [{ recipeId, ...pickup, kept, missing: Math.round((pickup.needed - kept) * 1000) / 1000 }];
+  });
+  const reducing = lines.some(l => l.waste > 0 || l.counted < l.expectedBalance);
+  const unlinked = reducing ? pickups.unlinked : [];
+  return short.length || unlinked.length ? { short, unlinked } : null;
+}
 
 /** «6», «0», « 2 » ⇒ numero intero ≥ 0; vuoto, negativo, decimale, testo ⇒ null. */
 export function parseCount(raw: string): number | null {

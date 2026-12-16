@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Locator } from '@playwright/test';
 import { S3_PROFILES } from '../helpers/accounts';
 import { login } from '../helpers/flows';
+import { openPage } from '../helpers/open-page';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 const owner = S3_PROFILES.titolare2;
@@ -40,13 +41,13 @@ for (const width of [390, 1440]) {
       const page = await ctx.newPage();
       await login(page, owner!.email, owner!.password);
       const button = (name: string) => page.getByRole('button', { name, exact: true });
-      await page.goto('/production');
+      await openPage(page, '/production');
       await page.getByText('Scegli le ricette preferite').click();
       await page.getByLabel('Panino Turno', { exact: true }).check();
       await button('Salva preferite').click();
       await expect(page.getByTestId('favorite-recipe')).toBeVisible();
 
-      await page.goto('/orders/new');
+      await openPage(page, '/orders/new');
       await page.locator('#order-new-supplierId').selectOption(supplier);
       await page.getByLabel('Ingrediente riga 1').selectOption(flour);
       await page.getByLabel('Quantità riga 1').fill('10');
@@ -55,7 +56,7 @@ for (const width of [390, 1440]) {
       await button('Invia ordine').click();
       await expect(button('Ricevi merce')).toBeVisible();
       const arrivals = page.getByRole('region', { name: 'Ordini ai fornitori' });
-      await page.goto('/dashboard');
+      await openPage(page, '/dashboard');
       await arrivals.getByRole('button', { name: 'Ricevuto' }).click();
       await button('Conferma ricezione').click();
       await expect(arrivals.getByRole('link', { name: 'Vai in produzione' })).toBeVisible();
@@ -70,7 +71,7 @@ for (const width of [390, 1440]) {
       await tap(button('Crea bozza'));
       await tap(button('Invia ordine'));
       await expect(button('Ricevi merce')).toBeVisible();
-      await page.goto('/dashboard');
+      await openPage(page, '/dashboard');
       await tap(arrivals.getByRole('button', { name: 'Ricevuto' }));
       await tap(button('Conferma ricezione'));
       await tap(arrivals.getByRole('link', { name: 'Vai in produzione' }));
@@ -93,7 +94,7 @@ for (const width of [390, 1440]) {
       expect(Number(db(`select current_quantity from public.finished_goods_levels where recipe_id='${bread}'`))).toBe(9);
       expect(Number(db(`select sum(total_amount) from public.sales where organization_id='${org}'`))).toBe(76.5);
 
-      await page.goto('/sales/new');
+      await openPage(page, '/sales/new');
       await page.locator('form select').last().selectOption(bread);
       await page.getByLabel('Quantità', { exact: true }).fill('2');
       await page.getByLabel('Prezzo unitario').fill('1.75');

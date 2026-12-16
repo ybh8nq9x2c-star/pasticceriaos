@@ -1,5 +1,6 @@
 // Verifiche per causa (ADR 015). Il dettaglio si apre sul posto, senza ricaricare la coda.
 import Link from 'next/link';
+import { DocumentQueueFocus } from './DocumentQueueFocus';
 import { FACT_LABELS } from '@/lib/fact-state';
 import { ChevronDown } from 'lucide-react';
 import { SourceStamp } from '@/components/ui/SourceStamp';
@@ -145,6 +146,7 @@ export function CauseQueue({ groups, source, canWrite, primary = true, ritorno }
         </ol>
       )}
       {!groups.length && <p className="text-ink-muted">{source.state === 'ok' ? 'Nessuna eccezione aperta.' : 'Verifiche incomplete. Riprova a leggere le fonti mancanti.'}</p>}
+      {returning && ritorno?.documento && <DocumentQueueFocus key={ritorno.documento} />}
       <SourceStamp source={source} retryHref="/activity?coda=oggi#cause" section="eccezioni-per-causa" />
     </section>
   );

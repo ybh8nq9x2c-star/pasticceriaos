@@ -8,12 +8,13 @@
 // =============================================================================
 
 import { useActionState, useState } from 'react';
+import { ChevronDown, Plus, Trash2 } from 'lucide-react';
 import { IDLE_STATE, type ActionState } from '@/lib/utils';
 import { setDocumentVatSummaryAction } from '@/modules/documents/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
 
 interface Row { vatRate: string; taxable: string; tax: string }
-const field = 'min-h-[44px] w-full rounded-lg border border-border bg-surface-2 px-2 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring';
+const field = 'mt-1 min-h-11 w-full min-w-0 rounded-lg border border-border bg-surface-2 px-2 py-2 text-base text-ink focus:outline-none focus:ring-2 focus:ring-focus-ring sm:text-sm';
 const money = (v: number) => v.toFixed(2).replace('.', ',');
 
 export function VatSummaryEditor({ documentId, initial, hasSummary, estimated = false }: {
@@ -32,9 +33,10 @@ export function VatSummaryEditor({ documentId, initial, hasSummary, estimated = 
   const set = (i: number, key: keyof Row, value: string) => update((p) => p.map((r, k) => (k === i ? { ...r, [key]: value } : r)));
 
   return (
-    <details className="border-t border-divider pt-3" data-testid="doc-vat-editor">
-      <summary className="inline-flex min-h-[44px] cursor-pointer items-center text-sm font-semibold text-primary">
+    <details className="group border-t border-divider pt-1" data-testid="doc-vat-editor">
+      <summary className="flex min-h-11 cursor-pointer items-center justify-between gap-2 text-sm font-semibold text-primary">
         {estimated ? 'Verifica la stima IVA' : hasSummary ? 'Correggi il riepilogo IVA' : 'Scrivi il riepilogo IVA'}
+        <ChevronDown aria-hidden size={18} className="group-open:rotate-180" />
       </summary>
       <form action={formAction} className="mt-2 space-y-3">
         <p className="text-sm text-ink-muted">
@@ -42,7 +44,7 @@ export function VatSummaryEditor({ documentId, initial, hasSummary, estimated = 
             : 'Copia dal riepilogo in fondo al documento l’imponibile e l’imposta di ogni aliquota.'}
         </p>
         {rows.map((r, i) => (
-          <div key={i} className="grid grid-cols-2 items-end gap-2 sm:grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)_minmax(0,1fr)_auto]">
+          <div key={i} className="grid grid-cols-2 items-end gap-2 border-t border-divider pt-3 sm:grid-cols-[minmax(0,5.5rem)_minmax(0,1fr)_minmax(0,1fr)_auto]">
             <label className="block text-xs text-ink-muted">Aliquota
               <select name={`vatRate-${i}`} value={r.vatRate} onChange={(e) => set(i, 'vatRate', e.target.value)} className={field} data-testid="doc-vat-editor-rate">
                 <option value="">—</option>
@@ -56,12 +58,14 @@ export function VatSummaryEditor({ documentId, initial, hasSummary, estimated = 
               <input name={`tax-${i}`} inputMode="decimal" value={r.tax} onChange={(e) => set(i, 'tax', e.target.value)} className={`${field} font-mono`} data-testid="doc-vat-editor-tax" />
             </label>
             <button type="button" aria-label={`Togli la riga ${i + 1}`} onClick={() => update((p) => (p.length > 1 ? p.filter((_, k) => k !== i) : [{ vatRate: '', taxable: '', tax: '' }]))}
-              className="col-start-2 row-start-1 min-h-[44px] min-w-[44px] justify-self-end rounded-lg text-lg text-ink-muted hover:text-danger sm:col-auto sm:row-auto">×</button>
+              className="col-start-2 row-start-1 inline-flex min-h-11 min-w-11 items-center justify-center justify-self-end rounded-lg text-ink-muted hover:bg-surface-offset hover:text-danger sm:col-auto sm:row-auto">
+              <Trash2 size={17} aria-hidden />
+            </button>
           </div>
         ))}
         {rows.length < 8 && (
           <button type="button" onClick={() => update((p) => [...p, { vatRate: '', taxable: '', tax: '' }])} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary">
-            + Aggiungi un’aliquota
+            <Plus aria-hidden size={17} className="mr-1" /> Aggiungi un’aliquota
           </button>
         )}
         {state.status === 'error' && <p className="text-sm text-danger" role="alert" data-testid="doc-vat-editor-error">{state.error}</p>}
@@ -73,7 +77,7 @@ export function VatSummaryEditor({ documentId, initial, hasSummary, estimated = 
             Ho verificato le aliquote e gli importi sulla fattura.
           </label>
         )}
-        <SubmitButton pendingLabel="Salvo…" disabled={estimated && !verified} className="inline-flex min-h-[44px] items-center justify-center rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover">
+        <SubmitButton pendingLabel="Salvo…" disabled={estimated && !verified} className="min-h-11 rounded-lg bg-primary px-4 text-sm font-semibold text-primary-fg hover:bg-primary-hover max-sm:w-full">
           Salva il riepilogo IVA
         </SubmitButton>
       </form>

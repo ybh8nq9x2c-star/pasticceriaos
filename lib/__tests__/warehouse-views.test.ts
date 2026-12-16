@@ -3,17 +3,15 @@ import { describe, expect, it } from 'vitest';
 import { WAREHOUSE_VIEWS, filterCookieName, filtersQuery, rememberedQuery, viewHref } from '@/lib/warehouse-views';
 
 describe('viste di Magazzino', () => {
-  it('sono cinque, riconoscibili, ognuna con il suo indirizzo', () => {
+  it('sono tre, riconoscibili, ognuna con il suo indirizzo', () => {
     expect(WAREHOUSE_VIEWS.map((v) => [v.label, v.href])).toEqual([
-      ['Scorte', '/inventory'], ['Ordini', '/orders'], ['Ricevimenti', '/receipts'], ['Documenti', '/documents'], ['Movimenti', '/inventory/movements'],
+      ['Scorte', '/inventory'], ['Ordini', '/orders'], ['Documenti', '/documents'],
     ]);
   });
 
   it('il filtro corrente tiene solo le chiavi della vista e i valori ben formati', () => {
     expect(filtersQuery('documenti', { stato: 'anomaly', q: 'Molino Rossi', pagina: '3', tipo: '' })).toBe('stato=anomaly&q=Molino+Rossi');
-    expect(filtersQuery('ricevimenti', { tab: 'aperti', supplier: '0b0f3c1e-0000-4000-8000-000000000000' })).toBe('tab=aperti&supplier=0b0f3c1e-0000-4000-8000-000000000000');
-    // Il prodotto non è un filtro della vista Movimenti: è il contesto di una scheda.
-    expect(filtersQuery('movimenti', { ingredient: '0b0f3c1e-0000-4000-8000-000000000000', tipo: 'waste', dal: '2026-11-01' })).toBe('tipo=waste&dal=2026-11-01');
+    expect(rememberedQuery('scorte', encodeURIComponent('vista=ricevi'))).toBe('');
     expect(filtersQuery('ordini', { q: ['burro', 'farina'] })).toBe('q=burro');
   });
 
@@ -39,6 +37,6 @@ describe('viste di Magazzino', () => {
   });
 
   it('un cookie per vista', () => {
-    expect(new Set(WAREHOUSE_VIEWS.map((v) => filterCookieName(v.key))).size).toBe(5);
+    expect(new Set(WAREHOUSE_VIEWS.map((v) => filterCookieName(v.key))).size).toBe(3);
   });
 });

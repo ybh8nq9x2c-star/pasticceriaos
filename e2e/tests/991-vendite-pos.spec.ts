@@ -86,7 +86,7 @@ test('P1 · navigazione: Analytics nella Console, nessuna voce Vendite o Scarica
     await expect(service.getByRole('link', { name: label }).first()).toHaveAttribute('href', href);
   }
   await openPage(page, '/inventory');
-  for (const [key, href] of [['documenti', '/documents'], ['ricevimenti', '/receipts']] as const) {
+  for (const [key, href] of [['documenti', '/documents'], ['ordini', '/orders']] as const) {
     await expect(page.getByTestId(`warehouse-tab-${key}`)).toHaveAttribute('href', href);
   }
   await openPage(page, '/dashboard');

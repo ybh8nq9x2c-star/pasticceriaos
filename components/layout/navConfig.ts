@@ -53,9 +53,7 @@ export const CUSTOMER_NAV: NavSection[] = [
   },
 ];
 
-// Reduction System R3: UNA voce «Magazzino» per scorte, ordini d'acquisto,
-// ricevimenti, documenti e movimenti. Le viste interne (components/warehouse/
-// WarehouseTabs) tengono distinti i fatti; qui si riunisce solo l'accesso.
+// Magazzino riunisce Scorte, Ordini e Documenti. Le consegne si gestiscono dagli ordini.
 // «Da confermare» sta nella Console: non si ripete qui.
 const customerOperations: NavSection = {
   title: 'Operativo',
@@ -94,7 +92,6 @@ export const CUSTOMER_CONTEXT_NAV = [
 ];
 
 // Destinazioni primarie bottom nav mobile (la quinta è il drawer "Altro").
-// R3: i ricevimenti sono una vista di Magazzino, quindi la barra non li ripete:
 // Oggi · Produzione · Banco · Magazzino. Una sola voce accesa per pagina.
 export const CUSTOMER_BOTTOM: NavItem[] = [
   { href: '/dashboard',  label: 'Oggi',       icon: Home },
@@ -147,7 +144,7 @@ export function isActivePath(pathname: string, href: string): boolean {
   if (href === '/supplier') return pathname === href; // home: exact match only
   // Lo storico delle vendite, gli scontrini e la cassa (/sales/…) si leggono in Analytics.
   if (href === '/analytics' && (pathname === '/sales' || pathname.startsWith('/sales/'))) return true;
-  // Ordini d'acquisto, ricevimenti e documenti sono viste dell'area Magazzino.
+  // Anche le consegne collegate agli ordini appartengono a Magazzino.
   if (href === '/inventory' && WAREHOUSE_PATHS.some((p) => pathname === p || pathname.startsWith(p + '/'))) return true;
   // Prenotazioni e ritiri (/customers) si raggiungono dal Banco.
   if (href === '/banco' && (pathname === '/customers' || pathname.startsWith('/customers/'))) return true;

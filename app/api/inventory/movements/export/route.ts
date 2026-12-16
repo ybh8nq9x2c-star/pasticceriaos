@@ -38,13 +38,15 @@ function plain(status: number, message: string) {
 }
 
 export async function GET(req: Request) {
-  try {
-    await requireSession();
-  } catch (err) {
-    if (err instanceof AuthError) return plain(401, 'Accedi per scaricare i movimenti.');
-    throw err;
+  // Le due verifiche usano i cookie della richiesta. La sessione ha la precedenza anche se falliscono entrambe.
+  const [session, account] = await Promise.allSettled([requireSession(), getAccountType()]);
+  if (session.status === 'rejected' && session.reason instanceof AuthError) {
+    return plain(401, 'Accedi per scaricare i movimenti.');
   }
-  if ((await getAccountType()) !== 'customer') {
+  if (session.status === 'rejected' || account.status === 'rejected') {
+    return plain(500, 'Verifica dell’accesso non riuscita. Riprova tra poco.');
+  }
+  if (account.value !== 'customer') {
     return plain(403, 'L\'export dei movimenti è disponibile solo per le pasticcerie.');
   }
 

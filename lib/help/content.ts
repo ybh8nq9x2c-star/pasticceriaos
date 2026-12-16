@@ -147,7 +147,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
         { label: 'Un codice non è riconosciuto → associalo: il barcode viene imparato per le volte dopo' },
       ] },
       { kind: 'never', lines: [
-        'Non usare "Registra movimento → Acquisto ricevuto" per una consegna vera: passa da Ricevimenti (lotti, ordine, documento).',
+        'Per una consegna evita la rettifica manuale. Apri «Da ricevere» in Ordini per registrare anche lotti e documento.',
       ] },
       { kind: 'links', pairs: [
         { label: 'Controlla i lotti e le operazioni in sospeso', href: '/inventory/lotti' },
@@ -293,7 +293,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
       ] },
       { kind: 'ifthen', pairs: [
         { label: 'Un ingrediente non entra nel riordino automatico → assegnagli un fornitore dalla sua scheda' },
-        { label: 'Arriva la consegna → "Ricevuto" dall\'ordine, oppure apri Ricevimenti' },
+        { label: 'Quando arriva la merce, apri «Da ricevere» in Ordini.' },
       ] },
       { kind: 'links', pairs: [
         { label: 'Ricevi la consegna', href: '/help/ricevimenti' },
@@ -307,7 +307,7 @@ export const HELP_ARTICLES: Record<string, HelpArticle> = {
     lede: 'Il magazzino è la somma dei movimenti, non un numero che si modifica. Ci sono due magazzini distinti: materie prime e prodotti finiti.',
     blocks: [
       { kind: 'what', lines: [
-        'Nel menu c\'è una voce sola, "Magazzino". In alto le schede: Scorte, Ordini, Ricevimenti, Documenti, Movimenti.',
+        'In Magazzino trovi Scorte, Ordini e Documenti. Apri la scheda di una materia prima per registrare un movimento o consultare lo storico.',
         'Ogni scheda ricorda i filtri dell\'ultima volta: tornando da un\'altra ritrovi la stessa selezione.',
         'Da un ordine arrivi ai suoi ricevimenti e documenti; da un documento al ricevimento, all\'ordine e alle differenze.',
       ] },

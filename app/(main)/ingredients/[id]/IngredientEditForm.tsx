@@ -16,6 +16,7 @@ import { VatRateSelect } from '@/components/ui/VatRateSelect';
 import { Button } from '@/components/ui/Button';
 import { useIngredientForm } from '@/components/ingredients/useIngredientForm';
 import { StockAdjustPanel } from '@/components/inventory/StockAdjustPanel';
+import { ThresholdForm } from '@/components/inventory/ThresholdForm';
 import type { IngredientProduct } from '@/modules/catalog/types';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import type { ExpectedStock } from '@/lib/fact-state';
@@ -32,6 +33,7 @@ export function IngredientEditForm({
   suppliers,
   currentQuantity,
   hasLevel,
+  minThreshold,
   expected,
   canAdjust,
 }: {
@@ -39,6 +41,7 @@ export function IngredientEditForm({
   suppliers: SupplierOption[];
   currentQuantity: number;
   hasLevel: boolean;
+  minThreshold: number | null;
   expected: ExpectedStock | null;
   canAdjust: boolean;
 }) {
@@ -233,6 +236,9 @@ export function IngredientEditForm({
         />
       </div>
 
+      {ingredient.isActive && (
+        <ThresholdForm ingredientId={ingredient.id} unit={ingredient.unit} threshold={minThreshold} canEdit={canAdjust} />
+      )}
       {canAdjust && ingredient.isActive && (
         <div className="mt-8 border border-danger-soft rounded-xl p-5">
           <h3 className="text-sm font-semibold text-danger mb-1">Disattiva ingrediente</h3>

@@ -94,6 +94,21 @@ export async function listIngredients(orgId: string, activeOnly = true): Promise
   return data.map(row => ({ ...toIngredient(row), isPreparation: !!row.preparations }));
 }
 
+/** Per gli acquisti bastano unità, prezzo e riferimenti per la ricerca.
+ * Escludi i prodotti preparati in laboratorio senza caricare ricette o lotti. */
+export async function listOrderIngredients(orgId: string) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data, error } = await readAllPages((start, end) => db.from('ingredient_products')
+    .select('id, name, sku, unit, unit_price, supplier_id, preparations(product_id)')
+    .eq('organization_id', orgId).eq('is_active', true)
+    .order('name').order('id').range(start, end));
+  if (error) throw mapSupabaseError(error);
+  return data.filter(item => !item.preparations).map(item => ({
+    id: item.id, name: item.name, sku: item.sku, unit: item.unit,
+    supplierId: item.supplier_id, unitPrice: item.unit_price, isActive: true,
+  }));
+}
+
 export async function listSupplierTargets(orgId: string, ids: string[]) {
   const db = await createClient<GeneratedDatabase>();
   const { data, error } = await db.from('ingredient_products')

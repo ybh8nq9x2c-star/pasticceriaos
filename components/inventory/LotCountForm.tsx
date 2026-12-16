@@ -81,7 +81,7 @@ export function LotCountForm({ row, today, canEdit }: { row: LotReviewRow; today
             <div className="space-y-3">
               <p className="text-sm text-ink-muted">
                 Leggi numero e scadenza sull’etichetta. Indica solo la quantità già compresa nella giacenza.
-                Se la merce è appena arrivata, usa Ricevimenti.
+                Se la merce è appena arrivata, apri «Da ricevere» in Ordini.
               </p>
               <div className="grid gap-3 sm:grid-cols-3">
                 <Input label="Numero del lotto" required maxLength={100} {...field('lot')} />

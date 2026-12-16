@@ -20,6 +20,7 @@
 // =============================================================================
 
 import { unitConversionFactor } from '@/lib/units';
+import { doseSum } from '@/modules/production/doses';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { recordedStockFact, type FactLabel } from '@/lib/fact-state';
 import { savedLabel } from '@/lib/resume-queue';
@@ -196,12 +197,16 @@ export function splitBatches<T extends BatchInput>(batches: ReadonlyArray<T>, to
 
 // ── 2. Futuro separato dal saldo: «Previsto in uso» ─────────────────────────
 
-/** Una riga di piano futuro che usa l'ingrediente (dalla BOM della ricetta). */
-export interface PlannedUseLine {
+export interface PlannedBatches {
   planId: string;
   planDate: string;   // YYYY-MM-DD
   planStatus: string; // draft | in_progress | completed | cancelled
   batchCount: number;
+  postedBatchCount: number;
+}
+
+/** Una riga di piano futuro che usa l'ingrediente (dalla BOM della ricetta). */
+export interface PlannedUseLine extends PlannedBatches {
   /** Quantità dell'ingrediente per UN impasto della ricetta. */
   quantityPerBatch: number;
   unit: UnitOfMeasure;
@@ -220,6 +225,12 @@ export interface PlannedUse {
 
 const OPEN_PLAN = new Set(['draft', 'in_progress']);
 
+/** La produzione rapida può consumare anche tutte le dosi di un piano ancora aperto. */
+function remainingBatches(line: PlannedBatches, today: string): number {
+  if (!OPEN_PLAN.has(line.planStatus) || line.planDate < today) return 0;
+  return Math.max(0, doseSum(line.batchCount - line.postedBatchCount));
+}
+
 /**
  * Fabbisogno dei piani da oggi in poi non ancora completati né annullati, nella
  * stessa matematica della chiusura piano (quantità × impasti × fattore unità).
@@ -231,14 +242,14 @@ export function plannedUse(lines: ReadonlyArray<PlannedUseLine>, stockUnit: Unit
   const plans = new Set<string>();
   let firstDate: string | null = null;
   for (const l of lines) {
-    if (!OPEN_PLAN.has(l.planStatus) || l.planDate < today) continue;
-    if (l.batchCount <= 0 || l.quantityPerBatch <= 0) continue;
+    const remaining = remainingBatches(l, today);
+    if (remaining <= 0 || l.quantityPerBatch <= 0) continue;
     const factor = unitConversionFactor(l.unit, stockUnit);
     if (factor === null) {
       otherUnitLines += 1;
       continue;
     }
-    quantity += l.quantityPerBatch * l.batchCount * factor;
+    quantity += l.quantityPerBatch * remaining * factor;
     plans.add(l.planId);
     if (firstDate === null || l.planDate < firstDate) firstDate = l.planDate;
   }
@@ -254,11 +265,7 @@ export interface FinishedReservationLine {
   quantity: number;
 }
 
-export interface FinishedPlannedLine {
-  planId: string;
-  planDate: string;
-  planStatus: string;
-  batchCount: number;
+export interface FinishedPlannedLine extends PlannedBatches {
   /** Pezzi per impasto: `yield_quantity` con fallback `base_portions` (come 050). */
   piecesPerBatch: number;
 }
@@ -289,9 +296,9 @@ export function finishedFuture(
   let plannedOutput = 0;
   const plans = new Set<string>();
   for (const p of planned) {
-    if (!OPEN_PLAN.has(p.planStatus) || p.planDate < today) continue;
-    if (p.batchCount <= 0 || p.piecesPerBatch <= 0) continue;
-    plannedOutput += p.batchCount * p.piecesPerBatch;
+    const remaining = remainingBatches(p, today);
+    if (remaining <= 0 || p.piecesPerBatch <= 0) continue;
+    plannedOutput += remaining * p.piecesPerBatch;
     plans.add(p.planId);
   }
   return {

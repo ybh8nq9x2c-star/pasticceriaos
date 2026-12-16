@@ -1,0 +1,59 @@
+/* Le celle cambiano posizione in base allo spazio. La scheda e la
+   tabella condividono dati, ordine di lettura e un solo link al documento. */
+.row {
+  @apply relative grid grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-3 text-sm [overflow-wrap:anywhere];
+  @apply scroll-mt-20 scroll-mb-24 hover:bg-surface-offset focus-within:bg-surface-offset bigtext:grid-cols-1 md:table-row;
+}
+
+.document {
+  @apply col-start-1 row-start-1 min-w-0 md:py-3 md:pl-4 md:pr-3;
+}
+
+.detail {
+  @apply block min-h-11 content-center font-bold leading-snug text-ink;
+}
+
+.detail::after {
+  content: '';
+  @apply absolute inset-0;
+}
+
+.detail:focus-visible::after {
+  @apply ring-2 ring-inset ring-primary;
+}
+
+.supplier {
+  @apply col-start-1 row-start-2 text-sm font-medium text-ink bigtext:row-auto md:pr-3;
+}
+
+.state {
+  @apply contents md:table-cell md:py-3 md:pr-3;
+}
+
+.label {
+  @apply col-start-2 row-start-1 justify-self-end bigtext:col-start-1 bigtext:row-auto bigtext:justify-self-start;
+}
+
+.row .cause {
+  @apply col-span-full row-start-3 mt-1 text-xs leading-snug text-ink-muted bigtext:row-auto;
+}
+
+.amount {
+  @apply col-start-2 row-start-2 text-right font-semibold text-ink bigtext:col-start-1 bigtext:row-auto bigtext:text-left md:pr-3;
+}
+
+.actions {
+  @apply col-span-full row-start-4 flex flex-wrap items-center justify-between gap-x-2 text-xs bigtext:row-auto md:table-cell md:pr-4 md:text-right;
+}
+
+.order {
+  @apply relative inline-flex min-h-11 items-center gap-1 font-semibold text-ink-muted underline-offset-4 hover:underline;
+}
+
+.open {
+  @apply ml-auto inline-flex items-center gap-1 text-sm font-semibold text-ink md:flex md:justify-end;
+}
+
+.row:hover .open {
+  @apply underline underline-offset-4;
+}

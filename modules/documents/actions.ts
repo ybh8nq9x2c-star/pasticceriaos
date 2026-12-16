@@ -11,6 +11,7 @@ import { setOperatorVatSummary } from './vat';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
 import { getErrorMessage } from '@/lib/errors';
+import { documentDetailHref } from '@/lib/documents-links';
 import { formField, type ActionState } from '@/lib/utils';
 import * as service from './service';
 
@@ -50,11 +51,11 @@ export async function createDocumentAction(
   revalidatePath('/documents');
   revalidatePath('/orders');
   revalidatePath('/dashboard');
-  redirect(`/documents/${documentId}`);
+  redirect(documentDetailHref(documentId, formField(formData, 'ritorno') ?? '/documents'));
 }
 
 /** 091: «Ho controllato le righe sul documento» — le righe copiate dall'ordine diventano una dichiarazione dell'operatore. */
-export async function confirmCopiedLinesAction(documentId: string, _prev: ActionState, _formData: FormData): Promise<ActionState> {
+export async function confirmCopiedLinesAction(documentId: string): Promise<ActionState> {
   try {
     const result = await service.confirmCopiedLines(documentId);
     revalidatePath(`/documents/${documentId}`);

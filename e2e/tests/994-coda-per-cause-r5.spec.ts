@@ -18,6 +18,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test, type Browser, type Page } from '@playwright/test';
 import { S3_PROFILES } from '../helpers/accounts';
 import { hasHorizontalOverflow, snap } from '../helpers/audit';
+import { openPage } from '../helpers/open-page';
 import { login } from '../helpers/flows';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
@@ -28,6 +29,8 @@ const HOME_ORG = 'Pasticceria Due E2E';
 const orgId = randomUUID();
 const supplierId = randomUUID();
 const latte = randomUUID();
+const latteCard = `/inventory/scheda/materia/${latte}`;
+const wasteHref = latteCard + '?pannello=nuovo-movimento&tipo=waste#movimenti';
 const farina = randomUUID();
 const bigne = randomUUID();
 const lotExpired = randomUUID();
@@ -91,7 +94,7 @@ test.afterAll(() => {
 test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, con la sua correzione', async ({ browser }) => {
   const page = await ownerPage(browser);
   // Si arriva dal menu, non da un indirizzo scritto a mano.
-  await page.goto('/dashboard');
+  await openPage(page, '/dashboard');
   await page.getByRole('link', { name: /Da confermare/i }).filter({ visible: true }).first().click();
   await expect(page).toHaveURL(/\/activity\?coda=oggi/);
   await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
@@ -125,7 +128,7 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
   await expect(group(page, 'counter_negative').getByTestId('cause-fix')).toHaveAttribute('href', `/production?registra=1&recipe=${bigne}#registra`);
   const lots = group(page, 'lots_expired');
   await expect(lots).toContainText('Latte R5: 2 l in lotti scaduti');
-  await expect(lots.getByTestId('cause-fix')).toHaveAttribute('href', `/inventory/movement?tipo=waste&ingrediente=${latte}`);
+  await expect(lots.getByTestId('cause-fix')).toHaveAttribute('href', wasteHref);
   await expect(lots.getByTestId('cause-channel')).toHaveAttribute('data-where', 'chat');
   await expect(lots.getByTestId('cause-channel')).toContainText('«Butto 2 l di latte r5, scaduto»');
   // Le attività del turno restano in Oggi, raggiungibili senza duplicare il lotto scaduto.
@@ -141,7 +144,7 @@ test('C1 · sedici eccezioni, quattro voci: la stessa causa compare una volta, c
 for (const [label, viewport] of [['telefono', { width: 390, height: 844 }], ['tablet-768', { width: 768, height: 1024 }]] as const) {
   test(`C2 · ${label}: la coda sta nello schermo e ogni correzione si tocca (≥ 44 px)`, async ({ browser }) => {
     const page = await ownerPage(browser, viewport);
-    await page.goto('/activity?coda=oggi');
+    await openPage(page, '/activity?coda=oggi');
     const queue = page.getByTestId('cause-queue');
     // La pagina arriva in streaming: si misura quando la coda è a schermo, non mentre c'è lo scheletro.
     await expect(queue).toBeVisible();
@@ -171,7 +174,7 @@ for (const [label, viewport] of [['telefono', { width: 390, height: 844 }], ['ta
 
 test('C3 · tastiera: si arriva alla correzione con Tab, il fuoco si vede, Invio apre lo scarto con ingrediente e tipo già scelti', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/activity?coda=oggi');
+  await openPage(page, '/activity?coda=oggi');
   await expect(page.getByTestId('cause-queue')).toBeVisible();
   // Con il solo Tab si raggiunge la prima correzione della coda.
   let reached = false;
@@ -189,22 +192,38 @@ test('C3 · tastiera: si arriva alla correzione con Tab, il fuoco si vede, Invio
   // Lotto scaduto: Invio sulla correzione apre il movimento con il contesto, niente da ricopiare.
   await group(page, 'lots_expired').getByTestId('cause-fix').focus();
   await page.keyboard.press('Enter');
-  await expect(page).toHaveURL(new RegExp(`/inventory/movement\\?tipo=waste&ingrediente=${latte}`));
+  await expect(page).toHaveURL(wasteHref);
   await expect(page.locator('#movement-movementType')).toHaveValue('waste');
   await expect(page.locator('#movement-ingredientProductId')).toHaveValue(latte);
+  await expect(page.locator('#movement-ingredientProductId')).toHaveAttribute('type', 'hidden');
   await expect(page.locator('#movement-unit')).toHaveValue('l');
   await expect(page.getByTestId('stock-exit-coverage')).toContainText('2 l sono in lotti scaduti');
   await snap(page, 'C3-scarto-con-contesto');
-  // Un indirizzo con valori non ammessi non preseleziona nulla (nessun tipo arbitrario dall'URL).
-  await page.goto(`/inventory/movement?tipo=initial_stock&ingrediente=${randomUUID()}`);
-  await expect(page.locator('#movement-movementType')).not.toHaveValue('initial_stock');
-  await expect(page.locator('#movement-ingredientProductId')).toHaveValue('');
+  // Annullando si torna allo stesso prodotto, con il testo cercato.
+  await openPage(page, latteCard + '?q=Latte&pannello=nuovo-movimento#movimenti');
+  await page.getByRole('button', { name: 'Rettifica manuale', exact: true }).click();
+  await expect(page.locator('#movement-notes')).toHaveAttribute('required', '');
+  await page.getByRole('link', { name: 'Annulla', exact: true }).click();
+  await expect(page).toHaveURL(latteCard + '?q=Latte#movimenti');
+  await expect(page.locator('#movement-ingredientProductId')).toHaveCount(0);
+  // Il vecchio indirizzo conserva solo i tipi ammessi e richiede una materia prima esistente.
+  await openPage(page, `/inventory/movement?tipo=initial_stock&ingrediente=${latte}`);
+  await expect(page.locator('#movement-ingredientProductId')).toHaveValue(latte);
+  await expect(page.locator('#movement-movementType')).toHaveValue('');
+  await openPage(page, '/inventory/movement?tipo=initial_stock&ingrediente=non-valido');
+  await expect(page).toHaveURL('/inventory/cerca?pannello=nuovo-movimento');
+  await expect(page.locator('#movement-ingredientProductId')).toHaveCount(0);
+  const unknown = randomUUID();
+  await openPage(page, `/inventory/movement?tipo=initial_stock&ingrediente=${unknown}`);
+  await expect(page).toHaveURL(url => url.pathname === `/inventory/scheda/materia/${unknown}`);
+  await expect(page.locator('#movement-ingredientProductId')).toHaveCount(0);
+  await expect(page.getByTestId('stock-answer')).toHaveCount(0);
   await page.context().close();
 });
 
 test('C4 · una correzione, una voce in meno: scartato il lotto scaduto, la causa esce dalla coda e le altre restano', async ({ browser }) => {
   const page = await ownerPage(browser);
-  await page.goto('/activity?coda=oggi');
+  await openPage(page, '/activity?coda=oggi');
   await group(page, 'lots_expired').getByTestId('cause-fix').click();
   await expect(page.locator('#movement-ingredientProductId')).toHaveValue(latte);
   // L'unità è quella dell'ingrediente (prima era sempre «g» e il primo invio veniva rifiutato).
@@ -223,6 +242,8 @@ test('C4 · una correzione, una voce in meno: scartato il lotto scaduto, la caus
   await page.locator('#movement-quantityDelta').fill('2');
   await page.getByRole('button', { name: 'Registra scarto' }).click();
   await expect(page.getByTestId('stock-exit-outcome')).toBeVisible({ timeout: 45_000 });
+  await expect(page).toHaveURL(wasteHref);
+  await expect(page.getByTestId('stock-answer').locator('[data-answer-state]')).toContainText('8');
   await expect.poll(() => lot(lotExpired), { timeout: 45_000 }).toBe(0);
   expect(stock(latte)).toBe(8);
   await page.getByRole('link', { name: /Da confermare/i }).filter({ visible: true }).first().click();

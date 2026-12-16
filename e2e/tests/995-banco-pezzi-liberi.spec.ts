@@ -562,3 +562,58 @@ test('L7 · regime POS: nessuna vendita dal Banco, ma i pezzi liberi restano da 
   db(`update public.organizations set sales_regime = 'manual', sales_regime_since = null where id = '${orgId}'`);
   await page.context().close();
 });
+
+test('L8 · chiusura con ritiri aperti e due conteggi, uno a saldo invariato', async ({ browser }) => {
+  const tart = randomUUID();
+  const biscuit = randomUUID();
+  db(`insert into public.recipes (id, organization_id, name, category, base_portions, yield_quantity, yield_unit) values
+        ('${tart}', '${orgId}', 'Tartelletta L8', 'Fixture L8', 5, 5, 'pz'),
+        ('${biscuit}', '${orgId}', 'Biscotto L8', 'Fixture L8', 6, 6, 'pz')`);
+  load(tart, 5);
+  load(biscuit, 6);
+  book('Cliente L8', '18:00', tart, 3, 'ready');
+  const counts = () => Number(db(`select count(*) from public.counter_counts
+    where organization_id = '${orgId}' and business_date = ${TODAY}`));
+  const page = await ownerPage(browser);
+  await openPage(page, '/banco/chiusura');
+  const row = (id: string) => page.locator(`[data-testid="counter-row"][data-recipe="${id}"]`);
+  await page.getByRole('checkbox', { name: /Seleziona tutti/ }).uncheck();
+  await row(tart).getByRole('checkbox').check();
+  await row(biscuit).getByRole('checkbox').check();
+  await row(biscuit).getByTestId('counter-row-keep').fill('6');
+  const pickup = row(tart).getByTestId('counter-row-pickups');
+  await expect(pickup).toContainText('3 pz');
+  await expect(pickup).toContainText('Verifica quanti ne conservi');
+  await row(tart).getByTestId('counter-row-keep').fill('3');
+  await expect(pickup).not.toContainText('Verifica quanti ne conservi');
+  await row(tart).getByLabel('Contati', { exact: true }).fill('4');
+  await row(tart).getByTestId('counter-row-keep').fill('1');
+  await expect(pickup).toContainText('Verifica quanti ne conservi');
+  await page.getByTestId('counter-close-submit').click();
+  const warning = page.getByTestId('counter-pickup-warning');
+  await expect(warning).toContainText('Mancheranno 2 pezzi');
+  expect(counts()).toBe(0);
+  expect(banco(tart)).toBe(5);
+
+  // Il consenso sui tre pezzi non copre il nuovo ritiro arrivato mentre si decide.
+  book('Secondo cliente L8', '18:30', tart, 1);
+  await warning.getByRole('button', { name: 'Chiudi comunque' }).click();
+  await expect(warning).toContainText('Mancheranno 3 pezzi');
+  expect(counts()).toBe(0);
+  await warning.getByRole('button', { name: 'Chiudi comunque' }).click();
+  await expect(page.getByTestId('counter-close-done')).toBeVisible({ timeout: 45_000 });
+  expect(counts()).toBe(2);
+  expect(banco(tart)).toBe(1);
+  expect(moves(tart, 'manual_adjustment')).toBe('-1');
+  expect(moves(tart, 'waste')).toBe('-3');
+  expect(banco(biscuit)).toBe(6);
+
+  await openPage(page, '/inventory?sezione=banco');
+  const today = page.getByTestId('today-counts');
+  await expect(today.locator('summary')).toHaveText('Contati oggi · 2 conteggi');
+  await today.locator('summary').click();
+  await expect(today.getByRole('listitem')).toHaveCount(2);
+  await expect(today.getByRole('listitem').filter({ hasText: 'Tartelletta L8' })).toContainText('Contati 4 · scartati 3 · conservati 1');
+  await expect(today.getByRole('listitem').filter({ hasText: 'Biscotto L8' })).toContainText('Contati 6 · scartati 0 · conservati 6');
+  await page.context().close();
+});

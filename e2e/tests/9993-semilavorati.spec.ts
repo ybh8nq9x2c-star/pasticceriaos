@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import { expect, test } from '@playwright/test';
 import { S3_PROFILES } from '../helpers/accounts';
 import { login } from '../helpers/flows';
+import { openPage } from '../helpers/open-page';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 
 const owner = S3_PROFILES.titolare2;
@@ -49,7 +50,7 @@ test('Con 10 kg di crema e 100 cornetti restano 7 kg di crema. Il latte si scari
 
     const page = await ctx.newPage();
     await login(page, owner!.email, owner!.password);
-    await page.goto(`/recipes/${cream}`);
+    await openPage(page, `/recipes/${cream}`);
     const config = page.getByTestId('configure-preparation');
     await config.locator('summary').tap();
     await config.getByLabel('Resa per dose').fill('10');
@@ -58,7 +59,7 @@ test('Con 10 kg di crema e 100 cornetti restano 7 kg di crema. Il latte si scari
     await config.getByRole('button', { name: 'Salva semilavorato' }).tap();
     await expect(config.getByRole('status')).toContainText('Semilavorato salvato');
 
-    await page.goto(`/recipes/${roll}/edit`);
+    await openPage(page, `/recipes/${roll}/edit`);
     const unit = page.locator('select').filter({ has: page.locator('option[value="kg"]') });
     await expect(unit).toHaveValue('l');
     await page.locator('select').filter({ hasText: 'Base · Crema prova' }).selectOption({ label: 'Base · Crema prova' });
@@ -77,16 +78,16 @@ test('Con 10 kg di crema e 100 cornetti restano 7 kg di crema. Il latte si scari
         values ('${plan}','${roll}',1,0), ('${future}','${roll}',21,0);
       commit;`);
     // Tra quattro giorni servono 63 kg di crema, quindi sette dosi. Dei 50 l di latte solo 42 saranno validi.
-    await page.goto(`/production/${future}`);
+    await openPage(page, `/production/${future}`);
     const later = page.getByTestId('plan-preparations');
     await expect(later).toContainText('Prepara 7 dosi dal');
     await expect(later).toContainText('Latte prova · 56 l · mancano 14 l');
     await expect(later.getByRole('link')).toHaveCount(0);
-    await page.goto(`/orders/new?plan=${future}`);
+    await openPage(page, `/orders/new?plan=${future}`);
     await expect(page.getByLabel('Ingrediente riga 1')).toHaveValue(milk);
     await expect(page.getByLabel('Quantità riga 1')).toHaveValue('14');
     await expect(page.getByLabel('Ingrediente riga 1').locator('option', { hasText: 'Base · Crema prova' })).toHaveCount(0);
-    await page.goto(`/production/${plan}`);
+    await openPage(page, `/production/${plan}`);
     const suggestion = page.getByTestId('plan-preparations');
     await expect(page.getByRole('link', { name: 'Verifica i semilavorati mancanti' })).toBeVisible();
     await expect(suggestion).toContainText('Crema prova');
@@ -114,7 +115,7 @@ test('Con 10 kg di crema e 100 cornetti restano 7 kg di crema. Il latte si scari
     await expect(page.getByText('Non posso verificare i semilavorati.', { exact: false })).toHaveCount(0);
     await expect(suggestion).toHaveCount(0);
 
-    await page.goto(`/production?registra=1&recipe=${roll}`);
+    await openPage(page, `/production?registra=1&recipe=${roll}`);
     await page.getByTestId('produced-submit').tap();
     await expect(page.getByTestId('produced-outcome')).toContainText('100 pz a banco');
     await expect(page.getByTestId('produced-outcome')).toContainText('4,80');
@@ -129,16 +130,16 @@ test('Con 10 kg di crema e 100 cornetti restano 7 kg di crema. Il latte si scari
       from public.preparation_runs r join public.ingredient_batches b on b.id=r.batch_id
       join public.production_batch_ingredients c on c.ingredient_batch_id=b.id
       where r.organization_id='${org}' and r.recipe_id='${cream}' and c.production_plan_id ='${plan}'`)).toBe('3|7|t');
-    await page.goto('/production');
+    await openPage(page, '/production');
     await expect(page.locator('#semilavorati')).toContainText('7 kg disponibili');
     await page.getByText('Ingredienti e lotti usati per questa preparazione').tap();
     await expect(page.locator('#semilavorati')).toContainText('LATTE-B');
-    await page.goto(`/ingredients/${base}`);
+    await openPage(page, `/ingredients/${base}`);
     await expect(page.getByRole('heading', { name: 'Semilavorato del laboratorio' })).toBeVisible();
     await expect(page.getByText('7 kg disponibili', { exact: false })).toBeVisible();
-    await page.goto(`/recipes/${roll}`);
+    await openPage(page, `/recipes/${roll}`);
     await expect(page.getByTestId('recipe-batch-total')).toContainText('4,80');
-    await page.goto('/sales/new');
+    await openPage(page, '/sales/new');
     await page.locator('form select').last().selectOption(roll);
     await page.getByLabel('Quantità', { exact: true }).fill('1');
     await page.getByLabel('Prezzo unitario').fill('1.50');

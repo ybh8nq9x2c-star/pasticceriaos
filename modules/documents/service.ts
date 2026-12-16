@@ -4,6 +4,7 @@
 // anomalie, PROPOSTA dei prezzi da fattura verificata (ADR 007: l'utente applica).
 // =============================================================================
 
+import { cache } from 'react';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { createClient } from '@/lib/supabase/server';
@@ -55,7 +56,7 @@ export { supplierSearchFilter };
 /**
  * Pagina dell'elenco documenti (/documents). Stessa ricerca di prima — numero, nome del fornitore
  * o tipo, senza accenti né maiuscole — ma eseguita nel DB: i nomi dei fornitori e le etichette dei
- * tipi si risolvono qui in id e codici. Totali e conteggi sono dell'intero archivio.
+ * tipi si risolvono qui in id e codici. Il filtro di stato conserva la ricerca e il tipo.
  */
 const documentPageSchema = z.object({
   status: z.enum(['received', 'matched', 'anomaly', 'archived']).nullable(),
@@ -77,7 +78,7 @@ export async function listDocumentsPage(raw: {
   const searchReadNames = !!needle && (!input.type || input.type === 'delivery_note');
   const [suppliers, unlinked] = await Promise.all([
     q ? repo.listSupplierNames(orgId) : [],
-    searchReadNames ? repo.listUnlinkedDdtNames(orgId, input.status) : [],
+    searchReadNames ? repo.listUnlinkedDdtNames(orgId) : [],
   ]);
   const supplierFilter = q ? supplierSearchFilter(suppliers, needle) : null;
   // I due elenchi di id viaggiano nella stessa richiesta. Il testo letto dalla foto non entra nel filtro.
@@ -483,6 +484,19 @@ export async function confirmCopiedLines(documentId: string): Promise<MatchOutco
   return doc.purchaseOrderId || doc.marketplaceOrderId ? matchDocumentToOrder(documentId) : null;
 }
 
+// La scheda condivide la stessa lettura autorizzata tra i suoi pannelli.
+// React la scarta al termine del render. Le scritture usano sempre getDocument.
+export const getDocumentForView = cache(getDocument);
+
+export async function getDocumentLinksForView(documentId: string) {
+  const doc = await getDocumentForView(documentId);
+  return { receipts: await repo.listReceiptsOfDocument(doc.id) };
+}
+
+export async function getInvoicePriceProposalForView(documentId: string) {
+  return invoicePricesFor(await getDocumentForView(documentId));
+}
+
 /** Collegamenti di un documento: i ricevimenti che ne sono nati. */
 export async function getDocumentLinks(documentId: string): Promise<{ receipts: repo.DocumentReceiptLink[] }> {
   const orgId = await requireOrgId();
@@ -502,7 +516,10 @@ export async function listDocumentsForOrder(orderId: string): Promise<DocumentLi
 // ---------------------------------------------------------------------------
 
 export async function getInvoicePriceProposal(documentId: string): Promise<InvoicePriceProposal> {
-  const doc = await getDocument(documentId);
+  return invoicePricesFor(await getDocument(documentId));
+}
+
+async function invoicePricesFor(doc: CommercialDocument): Promise<InvoicePriceProposal> {
   if (!isPriceProposalEligible(doc.documentType, doc.documentStatus)) {
     return { eligible: false, rows: [], toApply: 0, late: 0 };
   }

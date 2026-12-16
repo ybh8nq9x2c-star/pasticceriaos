@@ -144,12 +144,13 @@ export default async function SettingsPage() {
       <SectionCard title="Soglie magazzino">
         <div className="py-4 space-y-2">
           <p className="text-sm text-ink-muted">
-            Le soglie di allerta scorte sono configurate per ogni ingrediente dalla scheda ingrediente
-            (campo <span className="font-mono text-ink text-xs bg-bg px-1.5 py-0.5 rounded">Soglia minima</span>).
+            Dopo il primo movimento, apri la scheda in <Link className="link" href="/ingredients">Ingredienti</Link>
+            {' '}e imposta la «Soglia minima» nella sezione Riordino. Con zero disattivi l’avviso.
           </p>
           <p className="text-sm text-ink-muted">
-            Quando la quantità scende sotto la soglia, l'ingrediente appare nella sezione{' '}
-            <span className="text-primary font-medium">Sotto soglia</span> del magazzino.
+            Quando la giacenza scende sotto la soglia, controlla il
+            {' '}<Link className="link" href="/inventory?vista=riordino">riordino in Magazzino</Link>.
+            Se il saldo è negativo, verifica prima la quantità.
           </p>
         </div>
       </SectionCard>

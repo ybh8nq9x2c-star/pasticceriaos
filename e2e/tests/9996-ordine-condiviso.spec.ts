@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { expect, test, type Page } from '@playwright/test';
 import { login } from '../helpers/flows';
+import { openPage } from '../helpers/open-page';
 import { db, homeFixturesAvailable } from '../helpers/home-fixtures';
 import { createSupplierWorld, rest, userToken, worldAvailable } from '../helpers/supplier-world';
 
@@ -27,7 +28,7 @@ async function prepareOrder(page: Page, name: 'Farina del laboratorio' | 'Farina
         ('${productId}', '${w.A.orgId}', '${supplierId}', '${name}', 'kg');`);
   await page.setViewportSize({ width: 390, height: 844 });
   await login(page, w.A.owner.email, w.A.owner.password);
-  await page.goto(`/marketplace/orders/new?connection=${w.A.connectionId}`);
+  await openPage(page, `/marketplace/orders/new?connection=${w.A.connectionId}`);
   await page.getByRole('textbox', { name: 'Quantità Farina 00 Rilascio' }).fill('10');
   await page.getByRole('button', { name: 'Invia ordine' }).click();
   await page.waitForURL(/\/marketplace\/orders\/[0-9a-f-]{36}/u);
@@ -48,7 +49,17 @@ async function prepareOrder(page: Page, name: 'Farina del laboratorio' | 'Farina
 test('Ordine condiviso · 7 kg su 10 prima della risposta del fornitore e 3 kg residui dopo la consegna', async ({ page }) => {
   // Il nome diverso richiede un abbinamento esplicito, senza creare un altro ingrediente.
   const { w, productId, orderId, facts } = await prepareOrder(page, 'Farina del laboratorio');
-  await page.goto('/receipts/new');
+  const shared = page.locator(`a[href="/marketplace/orders/${orderId}#ricevimento"]`);
+  // Anche senza ordini locali, l’ordine condiviso si trova fra le consegne.
+  await openPage(page, '/orders');
+  await page.getByRole('link', { name: 'Da ricevere', exact: true }).click();
+  await expect(page).toHaveURL(/\/orders\?stato=da-ricevere$/u);
+  await expect(page.getByTestId('warehouse-tab-ordini')).toHaveAttribute('aria-current', 'page');
+  await expect(page.getByRole('link', { name: 'Tutti gli ordini', exact: true })).toHaveAttribute('href', '/orders');
+  await expect(shared).toBeVisible();
+  await expect(page.getByText('Nessun ricevimento aperto o ordine in attesa.')).toHaveCount(0);
+  await page.getByRole('link', { name: 'Nuova consegna' }).click();
+  await expect(page).toHaveURL(/\/receipts\/new$/u);
   await page.getByRole('link', { name: new RegExp(w.S.name, 'u') }).click();
   const panel = page.locator('#ricevimento');
   await expect(panel).toContainText('Residuo 10 kg');
@@ -59,6 +70,11 @@ test('Ordine condiviso · 7 kg su 10 prima della risposta del fornitore e 3 kg r
   await panel.getByRole('button', { name: 'Apri il ricevimento' }).click();
   await page.waitForURL(/\/receipts\/[0-9a-f-]{36}/u);
   expect(facts()).toMatch(/^submitted\|(confirmed|sent)\|0\|0\|1\|0$/u);
+  const receipt = new URL(page.url()).pathname;
+  await openPage(page, '/inventory?vista=ricevi');
+  await expect(page).toHaveURL(/\/orders\?stato=da-ricevere$/u);
+  await expect(shared).toHaveCount(0);
+  await page.locator(`a[href="${receipt}"]`).click();
   const field = page.locator('section[aria-label="Righe del ricevimento"] li').first().getByLabel(/^Ricevuto/u);
   await field.fill('7');
   await field.blur();
@@ -76,7 +92,11 @@ test('Ordine condiviso · 7 kg su 10 prima della risposta del fornitore e 3 kg r
     expect(response.status, JSON.stringify(response.body)).toBe(200);
   }
   expect(facts()).toBe('delivered|partial|7|1|1|7');
-  await page.goto(`/marketplace/orders/${orderId}`);
+  await openPage(page, '/orders?stato=da-ricevere');
+  await expect(page.locator(`a[href="${receipt}"]`)).toHaveText('Riprendi');
+  await expect(shared).toHaveCount(0);
+  await expect(page.getByText('Ordini con merce ancora da ricevere')).toHaveCount(0);
+  await openPage(page, `/marketplace/orders/${orderId}`);
   await expect(panel).toContainText('Ricevuto 7 kg');
   await expect(panel).toContainText('Residuo 3 kg');
   await capturePanel(page, 'ordine-condiviso-residuo.png');
@@ -86,7 +106,14 @@ test('Ordine condiviso · 7 kg su 10 prima della risposta del fornitore e 3 kg r
   await expect(page.locator('#conferma')).toContainText('tutto come atteso');
   await confirm.click();
   await expect.poll(facts, { timeout: 30_000 }).toBe('delivered|received|10|2|1|10');
-  await page.goto(`/marketplace/orders/${orderId}`);
+  await openPage(page, '/orders?stato=da-ricevere');
+  await expect(page.getByText('Nessun ricevimento aperto o ordine in attesa.')).toBeVisible();
+  await page.getByRole('link', { name: 'Storico consegne' }).click();
+  await expect(page.getByRole('heading', { name: 'Storico consegne', level: 1 })).toBeVisible();
+  await expect(page.getByTestId('warehouse-tabs')).toHaveCount(0);
+  await expect(page.locator(`a[href="${receipt}"]`)).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Torna agli ordini' })).toHaveAttribute('href', '/orders');
+  await openPage(page, `/marketplace/orders/${orderId}`);
   await expect(panel).toContainText('Residuo 0 kg');
   await expect(panel.getByRole('button')).toHaveCount(0);
 });
@@ -103,7 +130,7 @@ test('Ordine condiviso · collegare un carico libero già confermato lascia un s
   });
   expect(result.status, JSON.stringify(result.body)).toBe(200);
   expect(facts()).toBe('submitted||0|1|1|7');
-  await page.goto(`/marketplace/orders/${orderId}`);
+  await openPage(page, `/marketplace/orders/${orderId}`);
   const panel = page.locator('#ricevimento');
   await expect(panel).toContainText('DDT 9996');
   await expect(panel.getByRole('button', { name: 'Apri il ricevimento' })).toBeDisabled();

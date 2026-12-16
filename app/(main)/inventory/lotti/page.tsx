@@ -1,3 +1,4 @@
+import { productHistoryHref, productMovementHref } from '@/lib/inventory-links';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { LotCountForm } from '@/components/inventory/LotCountForm';
@@ -38,7 +39,7 @@ function LotSummary({ row, today }: { row: LotReviewRow; today: string }) {
         <p className="text-sm text-warning-strong">
           Consumi di produzione senza lotto · {q(row.missing)} su {row.missingCount} {row.missingCount === 1 ? 'scarico' : 'scarichi'}
           {row.lastMissingAt && ` · Ultimo il ${when(row.lastMissingAt)}`}.{' '}
-          <Link className="link" href={`/inventory/movements?ingredient=${row.id}&tipo=production_usage&dal=${addDays(today,-29)}&al=${today}`}>
+          <Link className="link" href={productHistoryHref(row.id, { tipo: 'production_usage', dal: addDays(today, -29), al: today })}>
             Vedi gli scarichi
           </Link>
         </p>
@@ -79,8 +80,8 @@ export default async function LotReviewPage({ searchParams }: {
           <h2 className="font-semibold">Prima del conteggio</h2>
           <p>Controlla le registrazioni del laboratorio fino a oggi. Conferma solo la merce arrivata e le dosi già prodotte.</p>
           <div className="flex flex-wrap gap-x-5 gap-y-1">
-            {!!values.open && <Link className="link" href="/receipts?tab=open">Ricevimenti in corso ({values.open})</Link>}
-            {!!values.expected && <Link className="link" href="/receipts?tab=expected">Ricevimenti attesi ({values.expected})</Link>}
+            {!!values.open && <Link className="link" href="/receipts?tab=open">Consegne in corso ({values.open})</Link>}
+            {!!values.expected && <Link className="link" href="/receipts?tab=expected">Consegne attese ({values.expected})</Link>}
           </div>
           {!!values.plans?.length && (
             <details>
@@ -114,7 +115,7 @@ export default async function LotReviewPage({ searchParams }: {
               <div className="flex flex-wrap gap-x-5 text-sm">
                 <Link className="link inline-flex min-h-[44px] items-center" href={`/inventory/scheda/materia/${row.id}`}>Scheda e movimenti</Link>
                 {canEdit && !row.isPreparation && <Link className="link inline-flex min-h-[44px] items-center" href={`/ingredients/${row.id}#rettifica`}>Rettifica la giacenza</Link>}
-                {canEdit && row.balance > 0 && <Link className="link inline-flex min-h-[44px] items-center" href={`/inventory/movement?tipo=waste&ingrediente=${row.id}`}>Registra uno scarto</Link>}
+                {canEdit && row.balance > 0 && <Link className="link inline-flex min-h-[44px] items-center" href={productMovementHref(row.id, 'waste')}>Registra uno scarto</Link>}
               </div>
               <LotCountForm row={row} today={today} canEdit={canEdit} />
               <details className="border-t border-divider">

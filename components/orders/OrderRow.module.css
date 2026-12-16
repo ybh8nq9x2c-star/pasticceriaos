@@ -1,0 +1,51 @@
+/* Una sola riga per ordine. Su telefono i cinque campi si dispongono
+   su due colonne, da tablet tornano celle della stessa tabella. */
+.row {
+  @apply relative grid grid-cols-[minmax(0,1fr)_8rem] items-center gap-x-2 gap-y-1 px-3 py-3 text-sm [overflow-wrap:anywhere];
+  @apply hover:bg-surface-offset focus-within:bg-surface-offset bigtext:grid-cols-1 md:table-row;
+}
+
+.supplier {
+  @apply col-start-1 row-start-1 md:py-3 md:pl-4 md:pr-2;
+}
+
+.select {
+  @apply relative z-10 -ml-3 grid min-h-11 w-11 shrink-0 cursor-pointer place-items-center;
+}
+
+.detail {
+  @apply block min-h-11 min-w-0 content-center;
+}
+
+.detail::after {
+  content: '';
+  @apply absolute inset-0;
+}
+
+.detail:focus-visible::after {
+  @apply ring-2 ring-inset ring-primary;
+}
+
+.status {
+  @apply col-start-2 row-start-1 text-right bigtext:col-start-1 bigtext:row-auto bigtext:text-left md:py-2 md:text-left;
+}
+
+.delivery {
+  @apply col-start-1 row-start-3 text-xs text-ink-muted bigtext:row-auto md:table-cell md:text-sm;
+}
+
+.amount {
+  @apply col-start-1 row-start-2 bigtext:row-auto md:pr-4 md:text-right;
+}
+
+.action {
+  @apply col-start-2 row-span-2 row-start-2 bigtext:col-start-1 bigtext:row-auto md:py-2 md:pr-4;
+}
+
+.open {
+  @apply flex min-h-11 items-center justify-center text-sm font-semibold text-ink;
+}
+
+.row:hover .open {
+  @apply underline;
+}

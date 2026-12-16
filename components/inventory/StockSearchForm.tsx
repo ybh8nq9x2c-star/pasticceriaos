@@ -18,24 +18,30 @@ export function StockSearchForm({
   defaultValue,
   autoFocus = false,
   showPickupsLink = true,
+  context,
+  placeholder = 'Quanto ho? Burro, Sacher, lotto…',
   className,
 }: {
   defaultValue?: string;
   autoFocus?: boolean;
   /** Mostra la scorciatoia «Ritiri per giorno» accanto al campo. */
   showPickupsLink?: boolean;
+  context?: Record<string, string>;
+  placeholder?: string;
   className?: string;
 }) {
   return (
     <div className={cn('flex flex-col gap-2 sm:flex-row sm:items-center', className)}>
-      <Form action="/inventory/cerca" role="search" className="flex flex-1 gap-2" data-testid="stock-search">
+      <Form action="/inventory/cerca" role="search" className="flex min-w-0 flex-1 gap-2" data-testid="stock-search">
+        {Object.entries(context ?? {}).map(([name, value]) => <input key={name} type="hidden" name={name} value={value} />)}
         <label htmlFor="stock-search-q" className="sr-only">
-          Cerca prodotto, ricetta o lotto
+          {context?.pannello ? 'Cerca una materia prima' : 'Cerca prodotto, ricetta o lotto'}
         </label>
-        <div className="relative flex-1">
-          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted" aria-hidden="true" />
+        <div className="relative min-w-0 flex-1">
+          <Search className="pointer-events-none absolute left-3 top-1/2 size-4 -translate-y-1/2 text-ink-muted tabwrap:hidden" aria-hidden="true" />
           <input
             id="stock-search-q"
+            data-dialog-focus
             name="q"
             type="search"
             inputMode="search"
@@ -46,8 +52,8 @@ export function StockSearchForm({
             minLength={2}
             maxLength={60}
             required
-            placeholder="Quanto ho? Burro, Sacher, lotto…"
-            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30"
+            placeholder={placeholder}
+            className="h-11 w-full rounded-xl border border-border bg-surface-2 pl-9 pr-3 text-sm text-ink placeholder:text-ink-muted focus:border-focus focus:outline-none focus:ring-2 focus:ring-focus/30 tabwrap:px-2"
           />
         </div>
         <button

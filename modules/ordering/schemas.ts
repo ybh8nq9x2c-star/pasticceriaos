@@ -8,6 +8,9 @@ import { z } from 'zod';
 const UNITS = ['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio'] as const;
 const ORDER_STATUSES = ['draft', 'sent', 'confirmed', 'received', 'cancelled'] as const;
 
+/** Ricevi omette il filtro. Una selezione vuota esclude tutte le righe. */
+export const replenishmentIdsSchema = z.array(z.string().uuid('ID ingrediente non valido')).optional();
+
 // ---------------------------------------------------------------------------
 // Line Item
 // ---------------------------------------------------------------------------

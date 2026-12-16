@@ -4,10 +4,12 @@ import { revalidatePath } from 'next/cache';
 import { getErrorMessage } from '@/lib/errors';
 import { importEInvoice, previewEInvoice, type EInvoiceImportOutcome, type EInvoicePreview } from '@/modules/documents/einvoice';
 
+export type InvoiceSupplier = { id: string; name: string };
+
 export type EInvoicePreviewState =
   | { status: 'idle' }
   | { status: 'error'; error: string }
-  | { status: 'preview'; preview: EInvoicePreview };
+  | { status: 'preview'; preview: EInvoicePreview; suppliers: InvoiceSupplier[] };
 
 export type EInvoiceImportState =
   | { status: 'idle' }
@@ -18,7 +20,9 @@ export async function previewEInvoiceAction(formData: FormData): Promise<EInvoic
   try {
     const file = formData.get('file');
     if (!(file instanceof File)) return { status: 'error', error: 'Scegli il file XML della fattura.' };
-    return { status: 'preview', preview: await previewEInvoice(file) };
+    const { suppliers, ...preview } = await previewEInvoice(file);
+    const canImport = preview.bodies.some(body => !body.blocked && body.twin !== 'same_file');
+    return { status: 'preview', preview, suppliers: canImport ? suppliers : [] };
   } catch (err) {
     return { status: 'error', error: getErrorMessage(err) };
   }

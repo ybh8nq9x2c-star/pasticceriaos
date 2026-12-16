@@ -54,7 +54,7 @@ export default async function MainLayout({
             channel={channel}
           />
           <main className="flex-1 flex flex-col min-h-screen overflow-y-auto min-w-0">
-            <AppTopbar activityUnread={activityUnread} />
+            <AppTopbar activityUnread={activityUnread} canCreateOrder={session.role !== 'viewer'} />
             <MobileChrome
               variant="customer"
               orgName={session.organizationName}

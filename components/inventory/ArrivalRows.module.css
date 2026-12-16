@@ -1,0 +1,18 @@
+/* La stessa griglia serve per le pratiche aperte e per gli ordini in attesa. */
+.row {
+  @apply grid min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-1 px-3 py-2.5;
+  @apply hover:bg-surface-offset focus-within:bg-surface-offset bigtext:grid-cols-1 sm:px-4 md:grid-cols-[minmax(0,1fr)_minmax(0,15rem)_auto];
+}
+
+.row .action {
+  @apply relative col-start-2 row-start-1 min-h-11 min-w-24 bigtext:col-start-1 bigtext:row-auto bigtext:w-full md:col-start-3 md:min-w-28;
+}
+
+.info {
+  @apply col-span-full flex min-w-0 flex-wrap items-center gap-x-2 gap-y-1 text-xs text-ink-muted;
+  @apply md:col-span-1 md:col-start-2 md:row-start-1 md:justify-end;
+}
+
+.detail {
+  @apply relative inline-flex min-h-11 min-w-0 items-center gap-1 font-semibold [overflow-wrap:anywhere];
+}

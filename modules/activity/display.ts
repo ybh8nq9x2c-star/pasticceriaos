@@ -23,7 +23,7 @@ export function activityCta(href: string | null): string | null {
   if (href.startsWith('/documents/')) return 'Apri il documento';
   if (href.startsWith('/inventory/batches#scaduti')) return 'Verifica i lotti scaduti';
   if (href.startsWith('/inventory/batches')) return 'Vedi i lotti';
-  if (href.startsWith('/inventory/movements')) return 'Vedi i movimenti';
+  if (href.startsWith('/inventory/movements') || href.includes('pannello=movimenti')) return 'Vedi i movimenti';
   return 'Apri';
 }
 

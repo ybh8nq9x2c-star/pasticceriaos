@@ -7,6 +7,7 @@ import { createClient } from '@/lib/supabase/server';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { formatQuantityFull } from '@/lib/units';
 import type {
+  PendingDeliveryOrder,
   PurchaseOrder,
   PurchaseOrderListItem,
   OrderLineItem,
@@ -14,14 +15,16 @@ import type {
   OrderStatus,
 } from './types';
 import type { CreateOrderInput, LineItemInput } from './schemas';
-import type { OpenOrderLine } from '@/lib/fact-state';
-import { exactCount, readAllPages } from '@/lib/supabase/paging';
+import type { SupplyLine } from './replenishment';
+import { SUPPLY_COLUMNS, SUPPLY_STATUSES, toSupplyLine } from './supply-read';
+import { chunked, exactCount, readAllPages } from '@/lib/supabase/paging';
+import { ORDER_LIST_STATES, type OrderListStateKey } from './list-views';
 
 // ---------------------------------------------------------------------------
 // Purchase Orders
 // ---------------------------------------------------------------------------
 
-const LIST_SELECT = '*, suppliers(name), order_line_items(id, quantity_ordered, unit_price_snapshot)';
+const LIST_SELECT = 'id, supplier_id, status, order_date, expected_date, sent_at, dispatch_outcome, marketplace_order_id, created_at, suppliers(name, is_active, supplier_org_id), order_line_items(quantity_ordered, unit_price_snapshot)';
 
 // eslint-disable-next-line @typescript-eslint/no-explicit-any
 function toListItem(r: any): PurchaseOrderListItem {
@@ -69,6 +72,23 @@ export async function listOrders(orgId: string): Promise<PurchaseOrderListItem[]
   return r.data.map(toListItem);
 }
 
+/** Selettore dei documenti. Limite e fornitore si applicano nel DB prima
+ * del trasferimento. Per l'etichetta serve il numero di righe, non i prezzi. */
+export async function listDocumentOrders(orgId: string, limit: 30 | 50, supplierId?: string) {
+  const db = await createClient();
+  let query = db.from('purchase_orders')
+    .select('id, supplier_id, order_date, suppliers(name), order_line_items(count)')
+    .eq('organization_id', orgId).in('status', ['sent', 'confirmed', 'partial', 'received']);
+  if (supplierId) query = query.eq('supplier_id', supplierId);
+  const { data, error } = await query.order('order_date', { ascending: false })
+    .order('created_at', { ascending: false }).order('id', { ascending: false }).limit(limit);
+  if (error) throw mapSupabaseError(error);
+  return data.map(row => ({
+    id: row.id, supplierId: row.supplier_id, supplierName: row.suppliers?.name ?? '',
+    orderDate: row.order_date, lineItemsCount: row.order_line_items[0]?.count ?? 0,
+  }));
+}
+
 export async function lastSentOrder(orgId: string) {
   const db = await createClient();
   const { data, error } = await db.from('purchase_orders')
@@ -80,6 +100,54 @@ export async function lastSentOrder(orgId: string) {
     .order('sent_at', { ascending: false }).order('id').limit(1).maybeSingle();
   if (error) throw mapSupabaseError(error);
   return data && { id: data.id, orderDate: data.order_date, supplierName: data.suppliers.name };
+}
+
+const deliveryStatuses = ['sent', 'confirmed', 'partial'] as const;
+
+export const DELIVERY_PREVIEW_SIZE = 25;
+
+/** Ricevi legge le prime quantità insieme alle testate, senza ripetere
+ * il fornitore né scaricare tutte le righe per scoprire un solo residuo.
+ * La copia locale resta accessibile se la lettura degli ordini condivisi fallisce. */
+export async function listDeliveryCandidates(orgId: string) {
+  const db = await createClient();
+  const orders = await readAllPages((from, to) => db.from('purchase_orders')
+    .select('id, status, dispatch_outcome, expected_date, marketplace_order_id, suppliers(name), order_line_items(quantity_ordered, quantity_received)')
+    .eq('organization_id', orgId)
+    .in('status', deliveryStatuses)
+    .order('expected_date', { nullsFirst: false }).order('id')
+    .limit(DELIVERY_PREVIEW_SIZE, { referencedTable: 'order_line_items' })
+    .range(from, to));
+  if (orders.error) throw mapSupabaseError(orders.error);
+  return orders.data.map(order => ({
+    preview: order.order_line_items,
+    header: {
+      orderId: order.id,
+      ...(order.marketplace_order_id && { marketplaceOrderId: order.marketplace_order_id }),
+      orderStatus: order.status as PendingDeliveryOrder['orderStatus'],
+      dispatchOutcome: order.dispatch_outcome,
+      expectedDate: order.expected_date,
+      supplierName: order.suppliers?.name ?? null,
+    } satisfies PendingDeliveryOrder,
+  }));
+}
+
+/** Per gli ordini dubbi rileggi dall'inizio. Nessuna dipendenza dall'ordine
+ * dell'anteprima, anche se la consegna supera le mille righe. */
+export async function listDeliveryQuantities(orgId: string, ids: string[]) {
+  const db = await createClient();
+  const lines = [];
+  for (const group of chunked(ids)) {
+    const result = await readAllPages((from, to) => db.from('order_line_items')
+      .select('purchase_order_id, quantity_ordered, quantity_received, purchase_orders!inner()')
+      .eq('purchase_orders.organization_id', orgId)
+      .in('purchase_orders.status', deliveryStatuses)
+      .in('purchase_order_id', group)
+      .order('id').range(from, to));
+    if (result.error) throw mapSupabaseError(result.error);
+    lines.push(...result.data);
+  }
+  return lines;
 }
 
 /** Anteprima dei primi tre arrivi. L'elenco completo resta in Ordini. */
@@ -112,22 +180,20 @@ export interface OrderPageFilter {
    * corrispondenti (`negate`: not.in). null = nessuna ricerca per fornitore.
    */
   suppliers: { ids: string[]; negate: boolean } | null;
-  /** Viste per stato da contare sull'intero archivio (senza ricerca), per i filtri. */
-  countGroups: Record<string, readonly OrderStatus[]>;
   page: number;
   pageSize: number;
 }
 
 export interface OrderPage {
-  items: PurchaseOrderListItem[];
+  items: (PurchaseOrderListItem & { supplierActive: boolean; supplierOrgId: string | null })[];
   /** Ordini che rispettano stato e ricerca (non della pagina). */
   total: number;
   /** Totali per gruppo di `segments`, nello stesso ordine. */
   segmentTotals: number[];
   /** Pagina mostrata (l'ultima, se quella chiesta era oltre la fine). */
   page: number;
-  /** Intero archivio della pasticceria: `all` e una voce per ciascun `countGroups`. */
-  counts: { all: number } & Record<string, number>;
+  /** Ogni filtro mostra quanti ordini troverà per il fornitore cercato. */
+  counts: Record<'all' | OrderListStateKey, number>;
 }
 
 /** Parte [from, to] (indici globali) che cade nel gruppo che inizia a `start` con `count` righe. */
@@ -158,17 +224,23 @@ export async function listOrdersPage(orgId: string, f: OrderPageFilter): Promise
     supabase.from('purchase_orders').select(LIST_SELECT).eq('organization_id', orgId).in('status', [...statuses]),
   ).order('order_date', { ascending: false }).order('created_at', { ascending: false }).order('id', { ascending: false }).range(lo, hi);
 
-  const groupKeys = Object.keys(f.countGroups);
   const rangeOf = (n: number) => [(n - 1) * f.pageSize, n * f.pageSize - 1] as const;
   const [from0, to0] = rangeOf(f.page);
-  const [firstRows, all, segmentRes, groupRes] = await Promise.all([
+  const [firstRows, groupRes] = await Promise.all([
     f.segments.length ? rows(f.segments[0], from0, to0) : Promise.resolve({ data: [], error: null }),
-    head(),
-    Promise.all(f.segments.map(segmentCount)),
-    Promise.all(groupKeys.map((k) => head().in('status', [...f.countGroups[k]]))),
+    Promise.all(ORDER_LIST_STATES.map(view => segmentCount(view.statuses))),
   ]);
-  for (const r of [all, ...segmentRes, ...groupRes]) if (r.error) throw mapSupabaseError(r.error);
-  const segmentTotals = segmentRes.map((r) => exactCount(r, 'ordini'));
+  // Le viste sono disgiunte ed esaustive. Riusiamo le quattro letture anche
+  // per il totale e per il confine tra ordini da gestire e storico.
+  const counts = { all: 0 } as OrderPage['counts'];
+  ORDER_LIST_STATES.forEach(({ key }, i) => {
+    const r = groupRes[i];
+    if (r.error) throw mapSupabaseError(r.error);
+    counts[key] = exactCount(r, 'ordini');
+    counts.all += counts[key];
+  });
+  const segmentTotals = f.segments.map(statuses => ORDER_LIST_STATES.reduce((sum, view) =>
+    view.statuses.every(status => statuses.includes(status)) ? sum + counts[view.key] : sum, 0));
   const total = segmentTotals.reduce((a, b) => a + b, 0);
   const page = Math.min(f.page, Math.max(1, Math.ceil(total / f.pageSize)));
   const [from, to] = rangeOf(page);
@@ -184,9 +256,12 @@ export async function listOrdersPage(orgId: string, f: OrderPageFilter): Promise
     return r.data ?? [];
   }));
 
-  const counts: { all: number } & Record<string, number> = { all: exactCount(all, 'ordini') };
-  groupKeys.forEach((k, i) => { counts[k] = exactCount(groupRes[i], 'ordini'); });
-  return { items: parts.flat().map(toListItem), total, segmentTotals, page, counts };
+  const items = parts.flat().map(row => ({
+    ...toListItem(row),
+    supplierActive: row.suppliers?.is_active === true,
+    supplierOrgId: row.suppliers?.supplier_org_id ?? null,
+  }));
+  return { items, total, segmentTotals, page, counts };
 }
 
 /** Fornitori della pasticceria (anche disattivati: restano negli ordini), a pagine: la ricerca per nome si risolve in id. */
@@ -325,41 +400,36 @@ export async function insertOrderLineItems(
  */
 export async function listOpenOrderLines(
   orgId: string,
-  ingredientProductId?: string,
+  ingredientProductId?: string | string[],
   includeDrafts = false,
-): Promise<Array<OpenOrderLine & { ingredientProductId: string; expectedDate: string | null; supplierName: string | null }>> {
+): Promise<SupplyLine[]> {
+  // Ogni ingrediente appartiene a un solo gruppo. Così le sue righe mantengono
+  // l’ordine per id anche con pagine e gruppi diversi.
+  const scopes: (string | string[] | undefined)[] = Array.isArray(ingredientProductId)
+    ? chunked([...new Set(ingredientProductId.map(id => id.toLowerCase()))])
+    : [ingredientProductId];
+  if (!scopes.length) return [];
   const supabase = await createClient();
-  // A pagine con ordine stabile: oltre 1000 righe aperte il max_rows troncava in silenzio l'«atteso».
-  const { data, error } = await readAllPages((from, to) => {
-    let q = supabase
-      .from('order_line_items')
-      .select(
-        'id, ingredient_product_id, quantity_ordered, quantity_received, unit, purchase_order_id, purchase_orders!inner(organization_id, status, dispatch_outcome, expected_date, suppliers(name))',
-      )
-      .eq('purchase_orders.organization_id', orgId)
-      .in('purchase_orders.status', includeDrafts ? ['draft', 'sent', 'confirmed', 'partial'] : ['sent', 'confirmed', 'partial']);
-    if (ingredientProductId) q = q.eq('ingredient_product_id', ingredientProductId);
-    return q.order('id').range(from, to);
-  });
+  const read = async (scope: string | string[] | undefined) => {
+    const { data, error } = await readAllPages((from, to) => {
+      let q = supabase
+        .from('order_line_items')
+        .select(SUPPLY_COLUMNS)
+        .eq('purchase_orders.organization_id', orgId)
+        .in('purchase_orders.status', includeDrafts ? SUPPLY_STATUSES : ['sent', 'confirmed', 'partial']);
+      if (Array.isArray(scope)) q = q.in('ingredient_product_id', scope);
+      else if (scope) q = q.eq('ingredient_product_id', scope);
+      return q.order('id').range(from, to);
+    });
+    if (error) throw mapSupabaseError(error);
+    return data;
+  };
+  const groups: Awaited<ReturnType<typeof read>>[] = [];
+  for (const batch of chunked(scopes, 4)) {
+    groups.push(...await Promise.all(batch.map(read)));
+  }
 
-  if (error) throw mapSupabaseError(error);
-
-  // eslint-disable-next-line @typescript-eslint/no-explicit-any
-  return (data ?? []).map((r: any) => {
-    const po = Array.isArray(r.purchase_orders) ? r.purchase_orders[0] : r.purchase_orders;
-    return {
-      ingredientProductId: r.ingredient_product_id,
-      orderId:          r.purchase_order_id,
-      orderStatus:      po?.status ?? '',
-      dispatchOutcome:  po?.dispatch_outcome ?? null,
-      quantityOrdered:  Number(r.quantity_ordered),
-      quantityReceived: r.quantity_received === null ? null : Number(r.quantity_received),
-      unit:             r.unit,
-      // Consegna attesa e fornitore: solo per dirli (simulazione del piano), mai per sommare al saldo.
-      expectedDate:     po?.expected_date ?? null,
-      supplierName:     (Array.isArray(po?.suppliers) ? po?.suppliers[0]?.name : po?.suppliers?.name) ?? null,
-    };
-  });
+  return groups.flat().map(toSupplyLine);
 }
 
 export async function listStatusHistory(orderId: string): Promise<OrderStatusEvent[]> {

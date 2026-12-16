@@ -43,6 +43,16 @@ export interface InventoryMovement {
 
 export type AlertLevel = 'out_of_stock' | 'critical' | 'low';
 
+export type TodayCountRow = {
+  id: string;
+  itemId: string;
+  name: string;
+  at: string;
+} & (
+  | { kind: 'rettifica'; delta: number; unit: string; note: string | null }
+  | { kind: 'chiusura'; counted: number; wasted: number; kept: number; difference: number }
+);
+
 export interface LowStockAlert {
   ingredientProductId: string;
   ingredientName: string;
@@ -128,6 +138,8 @@ export interface IngredientAnswer {
   lastMovement: WithSource<LedgerRow> | null;
   /** null = lettura fallita (la UI dice «non disponibile», mai 0). */
   batches: { valid: AnswerBatch[]; expired: AnswerBatch[] } | null;
+  /** Il lotto cercato può essere esaurito. Assente se la scheda è stata aperta per prodotto. */
+  selectedLot?: AnswerBatch | null;
   incoming: ExpectedStock | null;
   plannedUse: PlannedUse | null;
 }

@@ -12,6 +12,7 @@ import type { Database as GeneratedDatabase } from '@/lib/database.generated';
 import { mapSupabaseError } from '@/lib/errors';
 import { exactCount, readAllPages } from '@/lib/supabase/paging';
 import { STOCK_EXCEPTION_FILTER, STOCK_RECORDED_FILTER, STOCK_SHOWN_FILTER } from '@/lib/inventory-row-filters';
+import { SUPPLY_COLUMNS, SUPPLY_PREVIEW_LIMIT, SUPPLY_STATUSES, supplyPreview, type SupplyPreview } from '@/modules/ordering/supply-read';
 import { toFinishedGoodTheoretical, type FinishedGoodViewRow } from './finished-goods';
 import {
   ordersOverviewFromRows, parseOrdersOverview, parseStockOverview, stockOverviewFromRows,
@@ -233,17 +234,22 @@ export async function listInventoryStockFull(
   return r.data.map(toStockFull);
 }
 
+export type InventoryStockMode = 'regular' | 'tasks' | 'count' | 'reorder';
+
 export interface InventoryStockOverview {
+  /** Solo in «Riordino». Il server completa la lettura prima di abilitare le proposte. */
+  supply?: SupplyPreview;
   /** Righe mostrate (attive, o disattivate con giacenza): il totale del riepilogo. */
   shownTotal: number;
-  /** Da verificare e da fare: tutte (sono poche e vanno viste), lette a pagine. */
+  /** Tutte le eccezioni. In «Conta» sono già nelle rispettive liste e questa è vuota. */
   exceptions: InventoryStockFull[];
-  /** Registrate attive: solo la pagina chiesta, con il loro totale. */
+  /** Pagina delle registrate attive, vuota in «Da fare». In «Conta» include anche le eccezioni attive. */
   recorded: InventoryStockFull[];
+  /** Totale per la paginazione. In «Da fare» indica tutte le regolari, disattivate comprese. */
   recordedTotal: number;
   /** Pagina delle registrate mostrata (l'ultima, se quella chiesta era oltre la fine). */
   recordedPage: number;
-  /** Disattivate con giacenza, registrate: tutte, lette a pagine. */
+  /** Disattivate con giacenza, anche irregolari in «Conta». Lista vuota in «Da fare». */
   inactive: InventoryStockFull[];
 }
 
@@ -254,40 +260,85 @@ export interface InventoryStockOverview {
  */
 export async function getInventoryStockOverview(
   orgId: string,
-  { page, pageSize }: { page: number; pageSize: number },
+  { page, pageSize, counting: legacyCount, mode = legacyCount ? 'count' : 'regular' }:
+    { page: number; pageSize: number; mode?: InventoryStockMode; counting?: boolean },
 ): Promise<InventoryStockOverview> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const view = (columns: string, opts?: { count: 'exact'; head?: boolean }) =>
     supabase.from('v_inventory_stock_full').select(columns, opts).eq('organization_id', orgId);
   const sorted = <Q extends { order: (c: string) => Q }>(q: Q) => q.order('ingredient_name').order('ingredient_product_id');
-  const recordedActive = () => view(STOCK_COLUMNS, { count: 'exact' })
-    .eq('is_active', true).gte('current_quantity', 0).or(STOCK_RECORDED_FILTER);
+  const taskSummary = async (withSupply = false) => {
+    // Il join esterno mantiene anche le scorte senza ordini. Se la relazione
+    // non è disponibile, separa le letture per mostrare comunque le giacenze.
+    const exceptionsRead = async () => {
+      if (withSupply) {
+        const joined = await readAllPages((from, to) => sorted(supabase.from('v_inventory_stock_full')
+          .select(`${STOCK_COLUMNS},product:ingredient_products(order_line_items(${SUPPLY_COLUMNS}))`)
+          .eq('organization_id', orgId).or(STOCK_EXCEPTION_FILTER)
+          .eq('product.organization_id', orgId)
+          .eq('product.order_line_items.purchase_orders.organization_id', orgId)
+          .in('product.order_line_items.purchase_orders.status', SUPPLY_STATUSES))
+          .order('id', { referencedTable: 'product.order_line_items' })
+          .limit(SUPPLY_PREVIEW_LIMIT, { referencedTable: 'product.order_line_items' })
+          .range(from, to));
+        if (!joined.error) return { exceptions: joined.data.map(toStockFull), supply: supplyPreview(joined.data) };
+      }
+      const plain = await readAllPages((from, to) => sorted(view(STOCK_COLUMNS).or(STOCK_EXCEPTION_FILTER)).range(from, to));
+      if (plain.error) throw mapSupabaseError(plain.error);
+      return { exceptions: plain.data.map(toStockFull) };
+    };
+    const [shown, result] = await Promise.all([
+      view('ingredient_product_id', { count: 'exact', head: true }).or(STOCK_SHOWN_FILTER),
+      exceptionsRead(),
+    ]);
+    if (shown.error) throw mapSupabaseError(shown.error);
+    return { shownTotal: exactCount(shown, 'scorte mostrate'), ...result };
+  };
+  if (mode === 'tasks' || mode === 'reorder') {
+    const summary = await taskSummary(mode === 'reorder');
+    return {
+      ...summary, recorded: [], inactive: [], recordedPage: 1,
+      recordedTotal: Math.max(0, summary.shownTotal - summary.exceptions.length),
+    };
+  }
+  const counting = mode === 'count';
+  // Durante la conta lo stato può cambiare dopo ogni salvataggio. La pagina dipende
+  // solo da nome e id, mai dal saldo. Le disattivate hanno una lista separata.
+  const activePage = () => {
+    const active = view(STOCK_COLUMNS, { count: 'exact' }).eq('is_active', true);
+    return counting ? active : active.gte('current_quantity', 0).or(STOCK_RECORDED_FILTER);
+  };
+  const inactiveRows = () => {
+    const inactive = view(STOCK_COLUMNS).eq('is_active', false);
+    return counting ? inactive.neq('current_quantity', 0) : inactive.gt('current_quantity', 0).or(STOCK_RECORDED_FILTER);
+  };
   const rangeOf = (n: number) => [(n - 1) * pageSize, n * pageSize - 1] as const;
 
-  const [shown, exceptions, inactive, first] = await Promise.all([
-    view('ingredient_product_id', { count: 'exact', head: true }).or(STOCK_SHOWN_FILTER),
-    readAllPages((from, to) => sorted(view(STOCK_COLUMNS).or(STOCK_EXCEPTION_FILTER)).range(from, to)),
-    readAllPages((from, to) => sorted(view(STOCK_COLUMNS).eq('is_active', false).gt('current_quantity', 0).or(STOCK_RECORDED_FILTER)).range(from, to)),
-    sorted(recordedActive()).range(...rangeOf(page)),
+  const [summary, inactive, first] = await Promise.all([
+    counting ? null : taskSummary(),
+    readAllPages((from, to) => sorted(inactiveRows()).range(from, to)),
+    sorted(activePage()).range(...rangeOf(page)),
   ]);
-  for (const r of [shown, exceptions, inactive]) if (r.error) throw mapSupabaseError(r.error);
+  if (inactive.error) throw mapSupabaseError(inactive.error);
   let rows = first;
   let recordedPage = page;
   if (page > 1 && (first.error?.code === 'PGRST103' || (!first.error && (first.data ?? []).length === 0))) {
     const total = typeof first.count === 'number' ? first.count : await (async () => {
-      const r = await recordedActive().range(0, 0);
+      const r = await activePage().range(0, 0);
       if (r.error) throw mapSupabaseError(r.error);
       return exactCount(r, 'scorte registrate');
     })();
     recordedPage = Math.max(1, Math.ceil(total / pageSize));
-    rows = await sorted(recordedActive()).range(...rangeOf(recordedPage));
+    rows = await sorted(activePage()).range(...rangeOf(recordedPage));
   }
   if (rows.error) throw mapSupabaseError(rows.error);
+  const recordedTotal = exactCount(rows, 'scorte registrate');
   return {
-    shownTotal: exactCount(shown, 'scorte mostrate'),
-    exceptions: exceptions.data.map(toStockFull),
+    // In «Conta» tutte le attive e le disattivate con giacenza coprono le scorte mostrate.
+    shownTotal: summary?.shownTotal ?? recordedTotal + inactive.data.length,
+    exceptions: summary?.exceptions ?? [],
     recorded: (rows.data ?? []).map(toStockFull),
-    recordedTotal: exactCount(rows, 'scorte registrate'),
+    recordedTotal,
     recordedPage,
     inactive: inactive.data.map(toStockFull),
   };

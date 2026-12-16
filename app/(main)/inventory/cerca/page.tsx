@@ -20,6 +20,7 @@ import { UNIT_SHORT } from '@/lib/utils';
 import { romeToday } from '@/modules/inventory/answer';
 import type { StockSearchResult } from '@/modules/inventory/types';
 import { FACT_LABELS } from '@/lib/fact-state';
+import { cardPanelHref, movementPanel, movementParams, type StockCardQuery } from '@/lib/inventory-links';
 
 export const metadata: Metadata = { title: 'Quanto ho adesso?' };
 
@@ -28,8 +29,15 @@ function dateIt(iso: string) {
   return `${d}/${m}/${y}`;
 }
 
-export default async function StockSearchPage(props: { searchParams: Promise<{ q?: string; elenco?: string }> }) {
-  const { q, elenco } = await props.searchParams;
+export default async function StockSearchPage(props: { searchParams: Promise<StockCardQuery> }) {
+  const params = await props.searchParams;
+  const q = typeof params.q === 'string' ? params.q : undefined;
+  const panel = movementPanel(params.pannello);
+  const context = panel ? Object.fromEntries(movementParams(panel, params)) : undefined;
+  const cardHref = (kind: string, id: string, term: string) => {
+    const href = `/inventory/scheda/${kind}/${id}?q=${encodeURIComponent(term)}`;
+    return panel ? cardPanelHref(href, panel, params) : href;
+  };
   const canWrite = (await requireSession()).role !== 'viewer';
   const now = new Date();
   const today = romeToday(now);
@@ -39,6 +47,9 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
   if (q !== undefined) {
     try {
       result = await searchStock({ q });
+      if (panel) {
+        result = { ...result, rows: result.rows.filter(r => r.kind === 'materia'), lots: [] };
+      }
     } catch (e) {
       if (e instanceof ZodError) invalid = e.issues[0]?.message ?? 'Ricerca non valida';
       else throw e;
@@ -46,9 +57,9 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
   }
 
   // Una sola corrispondenza: la risposta si apre subito (principio 5).
-  if (elenco !== '1' && result && result.rows.length + result.lots.length === 1 && !result.partial) {
+  if (params.elenco !== '1' && result && result.rows.length + result.lots.length === 1 && !result.partial) {
     const only = result.rows[0];
-    if (only) redirect(`/inventory/scheda/${only.kind}/${only.id}?q=${encodeURIComponent(result.q)}`);
+    if (only) redirect(cardHref(only.kind, only.id, result.q));
     const lot = result.lots[0];
     redirect(`/inventory/scheda/materia/${lot.ingredientProductId}?q=${encodeURIComponent(result.q)}&lotto=${lot.batchId}`);
   }
@@ -58,15 +69,18 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-6">
       <PageHeader
-        title="Quanto ho adesso?"
-        subtitle="Saldo registrato, ora e fonte dell'ultimo movimento. Quello che arriva o servirà resta a parte."
+        title={panel ? 'Scegli una materia prima' : 'Quanto ho adesso?'}
+        subtitle={panel === 'nuovo-movimento' ? 'Apri la scheda del prodotto per registrare il movimento.'
+          : panel ? 'Apri la scheda del prodotto per consultare lo storico e scaricare il CSV.'
+          : "Saldo registrato, ora e fonte dell'ultimo movimento. Quello che arriva o servirà resta a parte."}
         backHref="/inventory"
         backLabel="Magazzino"
       />
 
       {/* `key`: con la navigazione interna la pagina resta montata; il campo deve ripartire dal termine
           dell'indirizzo (nuova ricerca, indietro, avanti), non da quello della ricerca precedente. */}
-      <StockSearchForm key={q ?? ''} defaultValue={q} autoFocus={!q} />
+      <StockSearchForm key={q ?? ''} defaultValue={q} autoFocus={!q} context={context}
+        showPickupsLink={!panel} placeholder={panel ? 'Nome o codice ingrediente' : undefined} />
 
       {invalid && (
         <p role="alert" className="text-sm text-warning-strong">
@@ -82,7 +96,7 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
 
       {result && total === 0 && !result.partial && (
         <div className="rounded-xl border border-border bg-surface-2 p-5 text-sm text-ink-muted" data-testid="stock-search-empty">
-          Nessun prodotto, ricetta o lotto contiene «{result.q}». Controlla il nome.
+          {panel ? 'Nessuna materia prima contiene' : 'Nessun prodotto, ricetta o lotto contiene'} «{result.q}». Controlla il nome.
           {canWrite && <Link href="/ingredients/new" className="font-semibold text-primary link"> Aggiungi ingrediente</Link>}
         </div>
       )}
@@ -96,7 +110,7 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
             {result.rows.map((r) => (
               <li key={`${r.kind}-${r.id}`} className="flex flex-wrap items-center gap-1 pr-3 pb-2">
                 <Link
-                  href={`/inventory/scheda/${r.kind}/${r.id}?q=${encodeURIComponent(result.q)}`}
+                  href={cardHref(r.kind, r.id, result.q)}
                   className="flex min-w-0 grow basis-64 items-start gap-3 px-4 py-3.5 hover:bg-surface-offset transition-colors min-h-[56px]"
                 >
                   <div className="min-w-0 flex-1">
@@ -109,7 +123,7 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
                   </div>
                   <StockAnswerValue answer={r.answer} unit={r.unit === 'pz' ? 'pz' : UNIT_SHORT[r.unit]} />
                 </Link>
-                {canWrite && r.kind === 'materia' && r.answer.state !== 'unavailable' &&
+                {!panel && canWrite && r.kind === 'materia' && r.answer.state !== 'unavailable' &&
                   <div className="pl-4"><QuickCount item={{ ingredientProductId: r.id, ingredientName: r.name,
                     currentQuantity: r.answer.quantity ?? 0, unit: r.unit }} /></div>}
               </li>
@@ -136,7 +150,9 @@ export default async function StockSearchPage(props: { searchParams: Promise<{ q
                       <p className="truncate font-semibold text-ink">Lotto {l.lotNumber}</p>
                       <p className="text-xs text-ink-muted">
                         {l.ingredientName} ·{' '}
-                        {expired ? (
+                        {l.quantityRemaining === 0 ? (
+                          <>Esaurito · scadenza {dateIt(l.expiryDate)}</>
+                        ) : expired ? (
                           <span className="font-semibold text-danger">Scaduto il {dateIt(l.expiryDate)} · verifica</span>
                         ) : (
                           <>scade il {dateIt(l.expiryDate)}</>

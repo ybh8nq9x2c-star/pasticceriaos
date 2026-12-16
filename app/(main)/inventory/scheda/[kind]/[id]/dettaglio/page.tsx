@@ -1,422 +1,399 @@
-// =============================================================================
-// app/(main)/inventory/scheda/[kind]/[id]/page.tsx — scheda risposta (V3).
-// «Burro · 4,2 kg registrati · aggiornato oggi alle 07:43 · da ricevimento del 25/11».
-//
-// Regole visibili qui:
-//  - il SALDO è uno solo (registrato); «In arrivo» e «Previsto in uso» stanno in
-//    un blocco separato e non vengono mai sommati al saldo;
-//  - i tre stati onesti (zero / da inizializzare / non disponibile) hanno tre
-//    etichette diverse (`modules/inventory/answer.ts`);
-//  - lotti validi per scadenza, scaduti a parte come «Scaduto · verifica»;
-//  - V4: la fonte dell'ultimo movimento è un LINK alla sua origine (ricevimento,
-//    ordine, piano, vendita) se riletta nella stessa org; rettifica e scarto
-//    mostrano il motivo (`MovementSourceLink`).
-// =============================================================================
-
-import { QuickCount } from '@/components/inventory/QuickCount';
-import { requireSession } from '@/modules/identity/service';
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { SourceStamp } from '@/components/ui/SourceStamp';
-import { sectionSource } from '@/lib/source-status';
-import { answerKindSchema } from '@/modules/inventory/schemas';
-import { getFinishedAnswer, getIngredientAnswer } from '@/modules/inventory/service';
-import { lastMovementSource, movementTypeLabel, romeToday } from '@/modules/inventory/answer';
-import { expectedStockFact, unconfirmedExpectedFact } from '@/lib/fact-state';
-import { FactTag, QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
-import { formatQuantityFull } from '@/lib/units';
+import { ArrowLeft, CalendarClock, CalendarDays, ChevronRight, History, TrendingUp, TriangleAlert } from 'lucide-react';
+import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
+import { QuickCount } from '@/components/inventory/QuickCount';
 import { StockAnswerValue } from '@/components/inventory/StockAnswerLine';
 import { StockSearchForm } from '@/components/inventory/StockSearchForm';
-import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
-import type { MovementSource } from '@/modules/inventory/provenance';
-import { UNIT_SHORT } from '@/lib/utils';
-import { cn } from '@/lib/utils';
-import type { FinishedAnswer, IngredientAnswer } from '@/modules/inventory/types';
-import { FACT_LABELS } from '@/lib/fact-state';
+import { ButtonLink } from '@/components/ui/Button';
+import { Card } from '@/components/ui/Card';
+import { LinkPending } from '@/components/ui/LinkPending';
+import { FactTag, QuantityFact, formatQuantity } from '@/components/ui/QuantityFact';
+import { SourceStamp } from '@/components/ui/SourceStamp';
+import { FACT_LABELS, expectedStockFact, unconfirmedExpectedFact } from '@/lib/fact-state';
+import { cardPanelHref } from '@/lib/inventory-links';
+import { sectionSource } from '@/lib/source-status';
+import { formatQuantityFull } from '@/lib/units';
+import { cn, UNIT_SHORT } from '@/lib/utils';
+import { requireSession } from '@/modules/identity/service';
+import { lastMovementSource, movementTypeLabel, romeToday } from '@/modules/inventory/answer';
+import { answerTargetSchema } from '@/modules/inventory/schemas';
+import { getFinishedAnswer, getIngredientAnswer } from '@/modules/inventory/service';
+import type { AnswerBatch, FinishedAnswer, IngredientAnswer } from '@/modules/inventory/types';
 
-export const metadata: Metadata = { title: 'Quanto ho adesso?' };
+export const metadata: Metadata = { title: 'Dettaglio scorte' };
+
+type Answer = IngredientAnswer | FinishedAnswer;
+const dateTime = new Intl.DateTimeFormat('it-IT', {
+  timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit',
+});
+const heading = 'text-lg font-bold leading-tight text-ink';
+const muted = 'text-sm text-ink-muted';
+const link = 'link relative inline-flex min-h-11 items-center gap-1.5 text-xs font-semibold';
+const panel = 'min-w-0 scroll-mt-24 p-4 sm:p-5';
 
 function dateIt(iso: string) {
-  const [y, m, d] = iso.slice(0, 10).split('-');
-  return `${d}/${m}/${y}`;
+  return iso.slice(0, 10).split('-').reverse().join('/');
 }
 
-function dateTimeIt(iso: string) {
-  return new Intl.DateTimeFormat('it-IT', {
-    timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit',
-  }).format(new Date(iso));
+function MoreLink({ href, children }: { href: string; children: React.ReactNode }) {
+  return <Link href={href} prefetch={false} className={link}>
+    {children}<ChevronRight aria-hidden size={16} className="shrink-0" /><LinkPending />
+  </Link>;
 }
 
-function Block({ title, children, testId }: { title: string; children: React.ReactNode; testId?: string }) {
-  return (
-    <section className="rounded-xl border border-border bg-surface-2 p-4 sm:p-5" data-testid={testId}>
-      <h2 className="mb-3 text-sm font-semibold text-ink-muted">{title}</h2>
-      {children}
-    </section>
-  );
+function Unavailable({ children }: { children: React.ReactNode }) {
+  return <p className="flex items-start gap-2 text-sm text-warning-strong">
+    <TriangleAlert size={18} aria-hidden className="mt-0.5 shrink-0" />{children}
+  </p>;
 }
 
-function Unavailable({ what }: { what: string }) {
-  return <p className="text-sm text-warning-strong">Dato non disponibile · {what} non si legge in questo momento</p>;
-}
-
-// ---------------------------------------------------------------------------
-
-function AnswerHead({
-  name, subtitle, answer, unit, last, now,
-}: {
-  name: string;
-  subtitle: string;
-  answer: IngredientAnswer['answer'];
-  unit: string;
-  last: { movementType: string; createdAt: string; source?: MovementSource } | null;
-  now: Date;
+function Summary({ item, now, retryHref, showLot }: {
+  item: Answer; now: Date; retryHref: string; showLot: boolean;
 }) {
-  const src = answer.state === 'unavailable' ? null : lastMovementSource(last, now);
+  const { answer } = item;
+  const last = item.kind === 'materia' ? item.lastMovement : item.recent[0];
+  const source = answer.state === 'unavailable' ? null : lastMovementSource(last ?? null, now);
+  const at = now.toISOString();
+  const reads = item.kind === 'materia' ? [
+    { label: 'lotti', ok: item.batches !== null, at },
+    ...(showLot ? [{ label: 'lotto cercato', ok: !!item.selectedLot, at }] : []),
+    { label: 'ordini aperti', ok: item.incoming !== null, at },
+    { label: 'piani', ok: item.plannedUse !== null, at },
+  ] : [
+    { label: 'banco di oggi', ok: !item.todayReadFailed, at },
+    { label: 'prenotazioni e piani', ok: item.future !== null, at },
+  ];
   return (
-    <header className="rounded-xl border border-border bg-surface-2 p-5" data-testid="stock-answer">
-      <p className="text-xs font-semibold text-ink-muted">{subtitle}</p>
-      <div className="mt-1 flex items-start justify-between gap-4">
-        <h1 className="min-w-0 text-2xl font-bold leading-tight text-ink sm:text-3xl [overflow-wrap:anywhere]">{name}</h1>
-        <StockAnswerValue answer={answer} unit={unit} size="lg" />
+    <header data-testid="stock-answer" className="space-y-2">
+      <div className="flex flex-wrap items-center justify-between gap-x-4 gap-y-1">
+        <p className="text-xs font-semibold text-ink-muted">
+          {item.kind === 'materia' ? (item.isActive ? 'Materia prima' : 'Materia prima disattivata') : 'Prodotto finito · Banco'}
+        </p>
+        <SourceStamp retryHref={retryHref} source={sectionSource([
+          { label: 'saldo', ok: answer.state !== 'unavailable', at }, ...reads,
+        ])} />
       </div>
-      <p className="mt-2 text-sm text-ink-muted" data-testid="stock-answer-source">
-        {src ? (
-          <>
-            <span className="font-semibold text-ink">{answer.label}</span> · {src.updated} ·{' '}
-            {last?.source?.href ? (
-              <Link href={last.source.href} className="font-semibold text-primary link" data-testid="stock-answer-source-link">
-                {src.source}
-              </Link>
-            ) : (
-              src.source
-            )}
-          </>
-        ) : (
-          <>
-            <span className="font-semibold text-ink">{answer.label}</span> · {answer.detail}
-          </>
-        )}
-      </p>
+      <div className="flex flex-wrap items-start justify-between gap-x-6 gap-y-2">
+        <h1 className="min-w-0 grow basis-56 text-3xl font-bold leading-tight text-ink">{item.name}</h1>
+        <div className="min-w-0 max-w-full">
+          <StockAnswerValue answer={answer} unit={item.kind === 'materia' ? UNIT_SHORT[item.unit] : 'pz'} size="display" align="start" />
+        </div>
+      </div>
+      <div className="flex flex-wrap items-center gap-x-1 text-xs text-ink-muted" data-testid="stock-answer-source">
+        {source ? <>
+          <span>{source.updated} · </span>
+          {last?.source.href ? (
+            <Link href={last.source.href} prefetch={false} className={link} data-testid="stock-answer-source-link">
+              {source.source}<LinkPending />
+            </Link>
+          ) : source.source}
+        </> : answer.state === 'not_initialized' && item.kind === 'finito' ? 'Nessun movimento al banco.' : answer.detail}
+      </div>
     </header>
   );
 }
 
-// ---------------------------------------------------------------------------
-
-function IngredientCard({ a, now, highlightLot, canWrite }: { canWrite: boolean; a: IngredientAnswer; now: Date; highlightLot?: string }) {
-  const unit = UNIT_SHORT[a.unit];
-  const incomingFact = a.incoming ? expectedStockFact(a.incoming) : null;
-  const incomingCheck = a.incoming ? unconfirmedExpectedFact(a.incoming) : null;
-  const today = romeToday(now);
-
+function SelectedLot({ lot, today }: { lot: AnswerBatch | null | undefined; today: string }) {
+  const expired = lot && lot.quantityRemaining > 0 && lot.expiryDate < today;
   return (
-    <>
-      <AnswerHead
-        name={a.name}
-        subtitle={`Materia prima${a.isActive ? '' : ' · disattivata'}`}
-        answer={a.answer}
-        unit={unit}
-        last={a.lastMovement}
-        now={now}
-      />
-
-      <div className="flex flex-wrap gap-2">
-        <Link
-          href={`/inventory/movements?ingredient=${a.id}`}
-          className="inline-flex h-11 items-center rounded-lg border border-border bg-surface-2 px-4 text-sm font-semibold text-ink hover:bg-surface-offset"
-        >
-          Perché questo numero · Movimenti di {a.name} →
-        </Link>
-        {canWrite && a.answer.state !== 'unavailable' &&
-          <QuickCount item={{ ingredientProductId: a.id, ingredientName: a.name, unit: a.unit, currentQuantity: a.answer.quantity ?? 0 }} />}
-      </div>
-
-      {a.lastMovement && (
-        <Block title="Ultimo movimento">
-          <p className="text-sm text-ink">
-            <span className="font-semibold">{movementTypeLabel(a.lastMovement.movementType)}</span> del{' '}
-            {dateTimeIt(a.lastMovement.createdAt)} ·{' '}
-            <span className={cn('font-mono tnum', a.lastMovement.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
-              {a.lastMovement.quantityDelta > 0 ? '+' : ''}
-              {formatQuantityFull(a.lastMovement.quantityDelta)} {a.lastMovement.unit ? UNIT_SHORT[a.lastMovement.unit as keyof typeof UNIT_SHORT] ?? a.lastMovement.unit : unit}
-            </span>
+    <Card as="section" data-testid="stock-answer-selected-lot" aria-labelledby="lotto-cercato"
+      className={cn('flex flex-wrap items-center justify-between gap-x-4 gap-y-2 p-4', expired && 'border-danger-soft bg-danger-light')}>
+      <div className="min-w-0">
+        <h2 id="lotto-cercato" className={heading}>{lot ? lotTitle(lot) : 'Lotto cercato'}</h2>
+        {!lot ? <Unavailable>Il lotto richiesto non è disponibile per questo ingrediente.</Unavailable> : (
+          <p className={cn('mt-1 text-sm', expired ? 'font-semibold text-danger-hover' : 'text-ink-muted')}>
+            {lot.quantityRemaining === 0 ? `Esaurito · scadenza ${dateIt(lot.expiryDate)}` :
+              expired ? `Scaduto il ${dateIt(lot.expiryDate)}. Non usare la merce.` :
+              lot.expiryDate === today ? 'Scade oggi' : `Scade il ${dateIt(lot.expiryDate)}`}
           </p>
-          <MovementSourceLink source={a.lastMovement.source} className="mt-1" />
-        </Block>
-      )}
-
-      {/* FUTURO: separato dal saldo, mai sommato. */}
-      <Block title="Non incluso nel saldo" testId="stock-answer-future">
-        <p className="-mt-2 mb-3 text-xs text-ink-muted">Quantità future: non sono nel saldo e non si sommano al registrato.</p>
-        <div className="grid gap-4 sm:grid-cols-2">
-          <div>
-            <p className="text-xs font-semibold text-ink-muted">In arrivo</p>
-            {a.incoming === null ? (
-              <Unavailable what="gli ordini aperti" />
-            ) : incomingFact || incomingCheck ? (
-              <div className="mt-1 flex flex-col items-start gap-1">
-                {incomingFact && (
-                  <QuantityFact quantity={a.incoming.quantity} unit={unit} fact={incomingFact} align="start" />
-                )}
-                {incomingCheck && (
-                  <Link href="/orders" className="hover:underline">
-                    <FactTag fact={incomingCheck} />
-                  </Link>
-                )}
-              </div>
-            ) : (
-              <p className="mt-1 text-sm text-ink-muted">Nessun ordine d&apos;acquisto aperto</p>
-            )}
-          </div>
-          <div>
-            <p className="text-xs font-semibold text-ink-muted">Previsto in uso</p>
-            {a.plannedUse === null ? (
-              <Unavailable what="il fabbisogno dei piani" />
-            ) : a.plannedUse.quantity > 0 || a.plannedUse.otherUnitLines > 0 ? (
-              <div className="mt-1 flex flex-col items-start gap-1">
-                {a.plannedUse.quantity > 0 && (
-                  <QuantityFact
-                    quantity={a.plannedUse.quantity}
-                    unit={unit}
-                    align="start"
-                    fact={{
-                      state: 'expected',
-                      label: FACT_LABELS.expected,
-                      detail: `da ${a.plannedUse.planCount} pian${a.plannedUse.planCount === 1 ? 'o' : 'i'} non completat${a.plannedUse.planCount === 1 ? 'o' : 'i'}${a.plannedUse.firstDate ? `, il primo il ${dateIt(a.plannedUse.firstDate)}` : ''}`,
-                    }}
-                  />
-                )}
-                {a.plannedUse.otherUnitLines > 0 && (
-                  <FactTag
-                    fact={{
-                      state: 'to_verify',
-                      label: FACT_LABELS.to_verify,
-                      detail: `${a.plannedUse.otherUnitLines} rig${a.plannedUse.otherUnitLines === 1 ? 'a' : 'he'} di ricetta in un'unità non convertibile`,
-                    }}
-                  />
-                )}
-              </div>
-            ) : (
-              <p className="mt-1 text-sm text-ink-muted">Nessun piano da oggi in poi lo usa</p>
-            )}
-          </div>
-        </div>
-        <p className="mt-3 text-xs text-ink-muted">
-          Il saldo in alto è solo quello registrato. «In arrivo» è il residuo degli ordini inviati, confermati o
-          parziali; «Previsto in uso» è il fabbisogno dei piani di produzione da oggi in poi non ancora completati.
-        </p>
-      </Block>
-
-      <Block title="Lotti attivi" testId="stock-answer-lots">
-        {a.batches === null ? (
-          <Unavailable what="l'elenco dei lotti" />
-        ) : a.batches.valid.length === 0 && a.batches.expired.length === 0 ? (
-          <p className="text-sm text-ink-muted">Nessun lotto con residuo registrato.</p>
-        ) : (
-          <div className="space-y-3">
-            {a.batches.valid.length > 0 && (
-              <ul className="divide-y divide-divider">
-                {a.batches.valid.map((b) => (
-                  <li
-                    key={b.id}
-                    className={cn('flex items-center justify-between gap-3 py-2', highlightLot === b.id && 'rounded-lg bg-primary-light px-2')}
-                  >
-                    <div className="min-w-0">
-                      <p className="text-sm font-semibold text-ink">{b.lotNumber ? `Lotto ${b.lotNumber}` : 'Lotto senza numero'}</p>
-                      <p className="text-xs text-ink-muted">
-                        {b.expiryDate === today ? 'scade oggi' : `scade il ${dateIt(b.expiryDate)}`}
-                      </p>
-                    </div>
-                    <QuantityFact quantity={b.quantityRemaining} unit={UNIT_SHORT[b.unit]} size="sm" />
-                  </li>
-                ))}
-              </ul>
-            )}
-            {a.batches.expired.length > 0 && (
-              <div className="rounded-xl border border-danger-soft bg-danger-light/40 p-3">
-                <p className="text-sm font-semibold text-danger">Scaduto · verifica</p>
-                <p className="mb-2 text-xs text-ink-muted">
-                  Non usarli: controlla la merce e registra lo scarto o la rettifica.
-                </p>
-                <ul className="divide-y divide-divider">
-                  {a.batches.expired.map((b) => (
-                    <li
-                      key={b.id}
-                      className={cn('flex items-center justify-between gap-3 py-2', highlightLot === b.id && 'rounded-lg bg-primary-light px-2')}
-                    >
-                      <div className="min-w-0">
-                        <p className="text-sm font-semibold text-ink">{b.lotNumber ? `Lotto ${b.lotNumber}` : 'Lotto senza numero'}</p>
-                        <p className="text-xs text-danger">scaduto il {dateIt(b.expiryDate)}</p>
-                      </div>
-                      <QuantityFact quantity={b.quantityRemaining} unit={UNIT_SHORT[b.unit]} size="sm" />
-                    </li>
-                  ))}
-                </ul>
-              </div>
-            )}
-            <p className="text-xs text-ink-muted">
-              Il residuo dei lotti è la traccia di scadenza: il saldo vero è quello in alto.
-            </p>
-          </div>
         )}
-      </Block>
-    </>
+      </div>
+      {lot && <QuantityFact quantity={lot.quantityRemaining} unit={UNIT_SHORT[lot.unit]} caption="Residuo del lotto" size="lg" />}
+    </Card>
   );
 }
 
-// ---------------------------------------------------------------------------
+function lotTitle(lot: AnswerBatch) {
+  return lot.lotNumber ? `Lotto ${lot.lotNumber}` : 'Lotto senza numero';
+}
 
-function FinishedCard({ a, now }: { a: FinishedAnswer; now: Date }) {
-  const last = a.recent[0] ?? null;
+function LotList({ lots, today, expired = false }: { lots: AnswerBatch[]; today: string; expired?: boolean }) {
+  const rows = lots.map(lot => (
+    <li key={lot.id} className="flex flex-wrap items-center justify-between gap-x-3 gap-y-1 py-2.5">
+      <div className="min-w-0 grow basis-36">
+        <p className="font-semibold">{lotTitle(lot)}</p>
+        <time dateTime={lot.expiryDate} className={cn('text-xs', expired ? 'text-danger-hover' :
+          lot.expiryDate === today ? 'font-semibold text-warning-strong' : 'text-ink-muted')}>
+          {expired ? `Scaduto il ${dateIt(lot.expiryDate)}` : lot.expiryDate === today ? 'Scade oggi' : `Scade il ${dateIt(lot.expiryDate)}`}
+        </time>
+      </div>
+      <QuantityFact quantity={lot.quantityRemaining} unit={UNIT_SHORT[lot.unit]} />
+    </li>
+  ));
+  const limit = 4;
+  return <>
+    <ul className="divide-y divide-divider">{rows.slice(0, limit)}</ul>
+    {rows.length > limit && <details className="border-t border-divider">
+      <summary className="min-h-11 py-3 text-xs font-semibold">
+        Altri lotti{expired ? ' scaduti' : ''} ({rows.length - limit})
+      </summary>
+      <ul className="divide-y divide-divider">{rows.slice(limit)}</ul>
+    </details>}
+  </>;
+}
+
+function Lots({ item, today }: { item: IngredientAnswer; today: string }) {
+  // Il lotto cercato ha il suo residuo in evidenza anche quando è già esaurito.
+  const selected = item.selectedLot?.id;
+  const valid = item.batches?.valid.filter(b => b.id !== selected) ?? [];
+  const expired = item.batches?.expired.filter(b => b.id !== selected) ?? [];
+  const other = item.selectedLot && item.selectedLot.quantityRemaining > 0;
   return (
-    <>
-      <AnswerHead
-        name={a.name}
-        subtitle="Prodotto finito · banco"
-        answer={a.answer}
-        unit="pz"
-        last={last}
-        now={now}
-      />
+    <Card as="section" id="lotti" aria-labelledby="titolo-lotti" className={panel} data-testid="stock-answer-lots">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h2 id="titolo-lotti" className={heading}>{other ? 'Altri lotti' : 'Lotti e scadenze'}</h2>
+        <MoreLink href={`/inventory/lotti?ingrediente=${item.id}`}>Confronta con la giacenza</MoreLink>
+      </div>
+      {!item.batches ? <Unavailable>Elenco dei lotti non disponibile.</Unavailable> :
+        valid.length === 0 && expired.length === 0 ?
+          <p className={muted}>{other ? 'Nessun altro lotto con residuo.' : 'Nessun lotto con residuo registrato.'}</p> : <>
+          {expired.length > 0 && (
+            <div className="mt-2 rounded-lg border border-danger-soft bg-danger-light px-3 pt-3">
+              <h3 className="flex items-center gap-2 font-semibold text-danger-hover">
+                <TriangleAlert size={18} aria-hidden className="shrink-0" />
+                {expired.length === 1 ? 'Un lotto scaduto' : `${expired.length} lotti scaduti`}
+              </h3>
+              <p className="mt-1 text-xs">Non usare la merce. Verifica il residuo prima di registrare lo scarto o la rettifica.</p>
+              <LotList lots={expired} today={today} expired />
+            </div>
+          )}
+          {valid.length > 0 && <LotList lots={valid} today={today} />}
+          <p className="mt-1 border-t border-divider pt-3 text-xs text-ink-muted">
+            I residui dei lotti possono differire dalla giacenza registrata.
+          </p>
+        </>}
+    </Card>
+  );
+}
 
-      <Block title="Oggi al banco" testId="stock-answer-today">
-        {a.todayReadFailed ? (
-          <Unavailable what="il riepilogo di oggi" />
-        ) : !a.today ? (
-          <p className="text-sm text-ink-muted">Nessun movimento oggi e nessun riporto da ieri.</p>
-        ) : (
-          <dl className="grid grid-cols-2 gap-3 sm:grid-cols-5">
-            {[
-              ['Riporto da ieri', a.today.openingQty],
-              ['Prodotti oggi', a.today.producedQty],
-              ['Venduti oggi', a.today.soldQty],
-              ['Scartati oggi', a.today.wastedQty],
-              ['Rimanenza', a.today.remaining],
-            ].map(([label, v]) => (
-              <div key={label as string}>
-                <dt className="text-xs text-ink-muted">{label}</dt>
-                <dd className="font-mono tnum text-md font-semibold text-ink">{formatQuantity(v as number)} pz</dd>
+function Forecast({ item }: { item: Answer }) {
+  return (
+    <Card as="section" id="previsioni" aria-labelledby="titolo-previsioni" className={panel} data-testid="stock-answer-future">
+      <h2 id="titolo-previsioni" className={heading}>
+        {item.kind === 'materia' ? 'Arrivi e consumi' : 'Ritiri e produzione'}
+      </h2>
+      <p className="mt-1 text-xs text-ink-muted">Le quantità previste da oggi in poi non sono nel saldo.</p>
+      <div className="mt-3 divide-y divide-divider [&>div]:space-y-1 [&>div]:pt-3 [&>div:first-child]:pt-0 [&_h3]:font-semibold">
+        {item.kind === 'materia' ? <IngredientForecast item={item} /> : <FinishedForecast item={item} />}
+      </div>
+    </Card>
+  );
+}
+
+function IngredientForecast({ item }: { item: IngredientAnswer }) {
+  const { incoming, plannedUse } = item;
+  const unit = UNIT_SHORT[item.unit];
+  const incomingFact = incoming && expectedStockFact(incoming);
+  const check = incoming && unconfirmedExpectedFact(incoming);
+  return <>
+    <div>
+      <h3>In arrivo</h3>
+      {!incoming ? <Unavailable>Ordini aperti non disponibili.</Unavailable> : <>
+        {incomingFact && <QuantityFact quantity={incoming.quantity} unit={unit} align="start" size="lg" fact={incomingFact} />}
+        {check && <div><FactTag fact={check} /></div>}
+        {!incomingFact && !check && <p className={muted}>Nessun ordine in attesa di consegna.</p>}
+      </>}
+      <div className="flex flex-wrap gap-x-4">
+        {incoming?.unconfirmedOrderIds.length === 1 && <MoreLink href={`/orders/${incoming.unconfirmedOrderIds[0]}`}>Verifica invio</MoreLink>}
+        <MoreLink href="/orders?stato=da-ricevere">Ordini da ricevere</MoreLink>
+      </div>
+    </div>
+    <div>
+      <h3>Previsto in uso</h3>
+      {!plannedUse ? <Unavailable>Fabbisogno dei piani non disponibile.</Unavailable> : <>
+        {plannedUse.quantity > 0 && (
+          <QuantityFact quantity={plannedUse.quantity} unit={unit} align="start" size="lg" fact={{
+            state: 'expected', label: FACT_LABELS.expected,
+            detail: `${plannedUse.planCount} ${plannedUse.planCount === 1 ? 'piano' : 'piani'}${plannedUse.firstDate ? ` dal ${dateIt(plannedUse.firstDate)}` : ''}`,
+          }} />
+        )}
+        {plannedUse.otherUnitLines > 0 && <div>
+          <FactTag fact={{
+            state: 'to_verify', label: FACT_LABELS.to_verify,
+            detail: `${plannedUse.otherUnitLines} ${plannedUse.otherUnitLines === 1 ? 'riga' : 'righe'} di ricetta in un’unità non convertibile`,
+          }} />
+        </div>}
+        {!plannedUse.quantity && !plannedUse.otherUnitLines && <p className={muted}>Nessuna quantità ancora da usare nei piani.</p>}
+      </>}
+      <div><MoreLink href="/production">Piani di produzione</MoreLink></div>
+    </div>
+  </>;
+}
+
+function FinishedForecast({ item: { future } }: { item: FinishedAnswer }) {
+  if (!future) return <Unavailable>Prenotazioni e piani non disponibili.</Unavailable>;
+  return <>
+    <div>
+      <h3>Prenotato per il ritiro</h3>
+      {future.reserved > 0 ?
+        <QuantityFact quantity={future.reserved} unit="pz" align="start" size="lg" fact={{
+          state: 'expected', label: FACT_LABELS.expected,
+          detail: `${future.reservedOrders} ${future.reservedOrders === 1 ? 'prenotazione' : 'prenotazioni'} da ritirare`,
+        }} /> : <p className={muted}>Nessuna prenotazione da ritirare.</p>}
+      <div><MoreLink href="/inventory/ritiri">Ritiri per giorno</MoreLink></div>
+    </div>
+    <div>
+      <h3>In arrivo · da produrre</h3>
+      {future.plannedOutput > 0 ?
+        <QuantityFact quantity={future.plannedOutput} unit="pz" align="start" size="lg" fact={{
+          state: 'expected', label: FACT_LABELS.expected,
+          detail: `da ${future.plannedPlans} ${future.plannedPlans === 1 ? 'piano' : 'piani'}`,
+        }} /> : <p className={muted}>Nessun pezzo ancora da produrre.</p>}
+      <div><MoreLink href="/production">Piani di produzione</MoreLink></div>
+    </div>
+  </>;
+}
+
+function CounterToday({ item: { today, todayReadFailed } }: { item: FinishedAnswer }) {
+  return (
+    <Card as="section" id="banco" aria-labelledby="titolo-banco" className={panel} data-testid="stock-answer-today">
+      <div className="flex flex-wrap items-center justify-between gap-x-2">
+        <h2 id="titolo-banco" className={heading}>Oggi al banco</h2>
+        <MoreLink href="/banco">Apri il banco</MoreLink>
+      </div>
+      {todayReadFailed ? <Unavailable>Riepilogo di oggi non disponibile.</Unavailable> : !today ?
+        <p className={muted}>Nessun movimento oggi e nessun riporto da ieri.</p> :
+        <>
+          <dl className="divide-y divide-divider">
+            {([
+              ['Riporto da ieri', today.openingQty],
+              ['Prodotti oggi', today.producedQty],
+              ['Venduti oggi', today.soldQty],
+              ['Scartati oggi', today.wastedQty],
+              ['Rimanenza teorica', today.remaining],
+            ] as const).map(([label, amount]) => (
+              <div key={label} className="flex flex-wrap items-baseline justify-between gap-x-3 py-2 last:pb-0 last:font-bold">
+                <dt>{label}</dt>
+                <dd className={cn('tnum font-semibold', amount < 0 && 'text-warning-strong')}>{formatQuantity(amount)} pz</dd>
               </div>
             ))}
           </dl>
-        )}
-        <p className="mt-3 text-xs text-ink-muted">
-          Rimanenza = riporto + prodotti − venduti − scartati ± rettifiche, dai movimenti registrati (giorno di Roma).
-        </p>
-      </Block>
-
-      <Block title="Non incluso nel saldo" testId="stock-answer-future">
-        <p className="-mt-2 mb-3 text-xs text-ink-muted">Quantità future: non sono nel saldo e non si sommano al registrato.</p>
-        {a.future === null ? (
-          <Unavailable what="prenotazioni e piani" />
-        ) : (
-          <div className="grid gap-4 sm:grid-cols-2">
-            <div>
-              <p className="text-xs font-semibold text-ink-muted">Previsto in uso · prenotato</p>
-              {a.future.reserved > 0 ? (
-                <QuantityFact
-                  quantity={a.future.reserved}
-                  unit="pz"
-                  align="start"
-                  fact={{ state: 'expected', label: FACT_LABELS.expected, detail: `${a.future.reservedOrders} prenotazion${a.future.reservedOrders === 1 ? 'e' : 'i'} da ritirare` }}
-                />
-              ) : (
-                <p className="mt-1 text-sm text-ink-muted">Nessuna prenotazione da oggi in poi</p>
-              )}
-            </div>
-            <div>
-              <p className="text-xs font-semibold text-ink-muted">In arrivo · da produrre</p>
-              {a.future.plannedOutput > 0 ? (
-                <QuantityFact
-                  quantity={a.future.plannedOutput}
-                  unit="pz"
-                  align="start"
-                  fact={{ state: 'expected', label: FACT_LABELS.expected, detail: `da ${a.future.plannedPlans} pian${a.future.plannedPlans === 1 ? 'o' : 'i'} non completat${a.future.plannedPlans === 1 ? 'o' : 'i'}` }}
-                />
-              ) : (
-                <p className="mt-1 text-sm text-ink-muted">Nessun piano da oggi in poi</p>
-              )}
-            </div>
-          </div>
-        )}
-        <div className="mt-3 flex flex-wrap gap-3 text-xs">
-          <Link href="/inventory/ritiri" className="font-semibold text-primary link">Ritiri per giorno →</Link>
-        </div>
-      </Block>
-
-      <Block title="Ultimi movimenti">
-        {a.recent.length === 0 ? (
-          <p className="text-sm text-ink-muted">Nessun movimento registrato.</p>
-        ) : (
-          <ul className="divide-y divide-divider">
-            {a.recent.map((m) => (
-              <li key={m.id} className="flex items-center justify-between gap-3 py-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">{movementTypeLabel(m.movementType)}</p>
-                  <p className="text-xs text-ink-muted">{dateTimeIt(m.createdAt)}</p>
-                  <MovementSourceLink source={m.source} />
-                </div>
-                <span className={cn('font-mono tnum text-sm font-semibold', m.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
-                  {m.quantityDelta > 0 ? '+' : ''}
-                  {formatQuantity(m.quantityDelta)} pz
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </Block>
-    </>
+          <p className="mt-3 text-xs text-ink-muted">La rimanenza tiene conto delle rettifiche registrate oggi.</p>
+        </>}
+    </Card>
   );
 }
 
-// ---------------------------------------------------------------------------
+function Movements({ item, cardHref }: { item: Answer; cardHref: string }) {
+  const rows = item.kind === 'finito' ? item.recent : item.lastMovement ? [item.lastMovement] : [];
+  return (
+    <Card as="section" id="movimenti" aria-labelledby="titolo-movimenti" className={panel}>
+      <h2 id="titolo-movimenti" className={heading}>{item.kind === 'materia' ? 'Ultimo movimento' : 'Ultimi movimenti'}</h2>
+      {rows.length ? (
+        <ul className="mt-1 divide-y divide-divider">
+          {rows.map(m => {
+            const type = movementTypeLabel(m.movementType);
+            const unit = item.kind === 'finito' ? 'pz' : m.unit ? UNIT_SHORT[m.unit as keyof typeof UNIT_SHORT] ?? m.unit : UNIT_SHORT[item.unit];
+            return (
+              <li key={m.id} className="flex flex-wrap items-start justify-between gap-x-3 gap-y-1 py-3 last:pb-0">
+                <div className="min-w-0 grow basis-44">
+                  <p className="font-semibold">{type}</p>
+                  <time className="block text-xs text-ink-muted" dateTime={m.createdAt}>{dateTime.format(new Date(m.createdAt))}</time>
+                  <MovementSourceLink source={m.source} visibleLabel={type} className="max-w-full [&_a]:inline-flex [&_a]:min-h-11 [&_a]:items-center" />
+                </div>
+                <span className={cn('tnum font-semibold', m.quantityDelta < 0 ? 'text-ink' : 'text-success-strong')}>
+                  {m.quantityDelta > 0 ? '+' : ''}{formatQuantityFull(m.quantityDelta)}&nbsp;{unit}
+                </span>
+              </li>
+            );
+          })}
+        </ul>
+      ) : item.answer.state === 'unavailable' ? <Unavailable>Registro non disponibile.</Unavailable> :
+        <p className={muted}>Nessun movimento registrato.</p>}
+      {item.kind === 'materia' && (
+        <div className="mt-3 flex flex-wrap gap-x-4 border-t border-divider">
+          <MoreLink href={cardPanelHref(cardHref, 'movimenti', { tipo: 'purchase_receipt' })}>Carichi da consegne</MoreLink>
+          <MoreLink href={cardPanelHref(cardHref, 'movimenti', { tipo: 'production_usage' })}>Consumi di produzione</MoreLink>
+        </div>
+      )}
+    </Card>
+  );
+}
 
 export default async function AnswerPage(props: {
   params: Promise<{ kind: string; id: string }>;
   searchParams: Promise<{ q?: string; lotto?: string }>;
 }) {
-  const [{ kind: rawKind, id }, { q, lotto }] = await Promise.all([props.params, props.searchParams]);
-  const kind = answerKindSchema.safeParse(rawKind);
-  if (!kind.success || !/^[0-9a-f-]{36}$/i.test(id)) notFound();
-
+  const [params, search] = await Promise.all([props.params, props.searchParams]);
+  const target = answerTargetSchema.safeParse(params);
+  if (!target.success) notFound();
+  const { kind, id } = target.data;
+  const q = typeof search.q === 'string' ? search.q : '';
+  const lotto = kind === 'materia' && typeof search.lotto === 'string' ? search.lotto : undefined;
   const now = new Date();
-  const canWrite = (await requireSession()).role !== 'viewer';
-  const answer = kind.data === 'materia' ? await getIngredientAnswer(id, now) : await getFinishedAnswer(id, now);
-  if (!answer) notFound();
+  const [item, session] = await Promise.all([
+    kind === 'materia' ? getIngredientAnswer(id, now, lotto) : getFinishedAnswer(id, now),
+    requireSession(),
+  ]);
+  if (!item) notFound();
+
+  // La scheda con ?lotto= rimanda qui. Al ritorno conserviamo solo la ricerca.
+  const base = `/inventory/scheda/${kind}/${id}`;
+  const filters = new URLSearchParams();
+  if (q) filters.set('q', q);
+  const cardHref = base + (q ? '?' + filters : '');
+  if (lotto) filters.set('lotto', lotto);
+  const retryHref = base + '/dettaglio' + (filters.size ? '?' + filters : '');
+  const today = romeToday(now);
+  const ingredient = item.kind === 'materia';
+  const canCount = session.role !== 'viewer' && item.kind === 'materia' && item.isActive && item.answer.quantity !== null;
 
   return (
-    <div className="p-4 sm:p-6 lg:p-8 max-w-3xl mx-auto space-y-4">
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-sm">
-        <Link href={q ? `/inventory/cerca?q=${encodeURIComponent(q)}&elenco=1` : '/inventory'} className="text-ink-muted hover:text-ink">
-          ← {q ? `Risultati per «${q}»` : 'Magazzino'}
-        </Link>
+    <div className="f0b-page mx-auto max-w-5xl space-y-4 p-3 text-ink [overflow-wrap:anywhere] sm:p-6 lg:p-8">
+      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:gap-6">
+        <nav aria-label="Ritorna al prodotto" className="flex flex-wrap items-center justify-between gap-x-4">
+          <Link className={link} prefetch={false} href={cardHref}>
+            <ArrowLeft size={18} aria-hidden />Torna alla scheda<LinkPending />
+          </Link>
+          <Link className={cn(link, 'text-ink-muted')} prefetch={false}
+            href={q ? `/inventory/cerca?q=${encodeURIComponent(q)}&elenco=1` : ingredient ? '/inventory' : '/inventory?sezione=banco'}>
+            {q ? 'Risultati' : 'Magazzino'}<LinkPending />
+          </Link>
+        </nav>
+        <StockSearchForm key={q} defaultValue={q} showPickupsLink={false} className="min-w-0 flex-1 sm:ml-auto sm:max-w-md" />
       </div>
-      <StockSearchForm key={q ?? ''} defaultValue={q} showPickupsLink={false} />
-      {answer.kind === 'materia' ? (
-        <IngredientCard canWrite={canWrite} a={answer} now={now} highlightLot={lotto} />
-      ) : (
-        <FinishedCard a={answer} now={now} />
-      )}
-      {/* V7 — nota vincolante 2: fonte e orario per ogni sezione della scheda. */}
-      <SourceStamp
-        retryHref={`/inventory/scheda/${kind.data}/${id}/dettaglio`}
-        source={sectionSource(
-          answer.kind === 'materia'
-            ? [
-                { label: 'saldo', ok: answer.answer.state !== 'unavailable', at: now.toISOString() },
-                { label: 'lotti', ok: answer.batches !== null, at: now.toISOString() },
-                { label: 'ordini aperti', ok: answer.incoming !== null, at: now.toISOString() },
-                { label: 'piani', ok: answer.plannedUse !== null, at: now.toISOString() },
-              ]
-            : [
-                { label: 'saldo del banco', ok: answer.answer.state !== 'unavailable', at: now.toISOString() },
-                { label: 'banco di oggi', ok: answer.today !== null, at: now.toISOString() },
-                { label: 'prenotazioni e piani', ok: answer.future !== null, at: now.toISOString() },
-              ],
-        )}
-      />
+
+      <Summary item={item} now={now} retryHref={retryHref} showLot={!!lotto} />
+      {ingredient && lotto && <SelectedLot lot={item.selectedLot} today={today} />}
+
+      <nav aria-label="Dettagli del prodotto" className={cn(
+        'flex-wrap items-center gap-x-4 gap-y-1 border-y border-divider py-2',
+        ingredient && canCount
+          ? 'grid grid-cols-2 gap-x-2 max-sm:[&>a]:justify-center max-sm:[&>button]:!h-auto max-sm:[&>button]:min-h-12 max-sm:[&>button]:!whitespace-normal max-sm:[&>button]:px-2 [&>p]:col-span-full sm:flex'
+          : 'flex justify-between sm:justify-start',
+      )}>
+        <a className={link} href={ingredient ? '#lotti' : '#banco'}>
+          {ingredient ? <CalendarClock size={18} aria-hidden /> : <CalendarDays size={18} aria-hidden />}
+          {ingredient ? 'Lotti' : 'Banco'}
+        </a>
+        <a className={link} href="#previsioni"><TrendingUp size={18} aria-hidden />Previsioni</a>
+        {ingredient ?
+          <ButtonLink className="relative !h-auto min-h-12 !whitespace-normal px-2 sm:ml-auto sm:px-4" prefetch={false} href={cardPanelHref(cardHref, 'movimenti')}
+            aria-label={`Movimenti di ${item.name}`}>
+            <History size={18} aria-hidden />Movimenti<LinkPending />
+          </ButtonLink> :
+          <a className={link} href="#movimenti"><History size={18} aria-hidden />Movimenti</a>}
+        {ingredient && canCount &&
+          <QuickCount item={{ ingredientProductId: item.id, ingredientName: item.name, unit: item.unit, currentQuantity: item.answer.quantity ?? 0 }} />}
+      </nav>
+
+      <div className="grid items-start gap-4 lg:grid-cols-2">
+        {ingredient ? <Lots item={item} today={today} /> : <CounterToday item={item} />}
+        <Forecast item={item} />
+      </div>
+      <Movements item={item} cardHref={cardHref} />
     </div>
   );
 }

@@ -90,10 +90,10 @@ test.describe('H · titolare', () => {
     await expect(page.getByTestId('today-view')).toContainText('Vista Titolare');
   });
 
-  test('H2 · Magazzino: toggle Materie prime / Banco e «Contati oggi» = rettifiche del giorno', async ({ page }) => {
+  test('H2 · Magazzino distingue le rettifiche delle materie prime dai conteggi del banco', async ({ page }) => {
     await gotoTimed(page, '/inventory', 'magazzino materie');
     await expect(page.getByTestId('inventory-section-toggle')).toBeVisible();
-    await expect(page.getByTestId('today-counts')).toContainText('Contati oggi');
+    await expect(page.getByTestId('today-counts').locator('summary')).toContainText('Rettifiche di oggi');
     await expect(page.getByTestId('today-counts').getByTestId('source-stamp')).toBeVisible();
     await page.getByTestId('inventory-section-toggle').getByRole('link', { name: 'Banco' }).click();
     await expect(page).toHaveURL(/sezione=banco/);
@@ -1258,7 +1258,7 @@ test.describe('H · fonti giù (stack locale)', () => {
       async () => {
         await page.goto('/inventory');
         await expect(page.getByTestId('inventory-unavailable')).toBeVisible();
-        await expect(summary).toContainText('Riepilogo non disponibile');
+        await expect(list).toContainText('Riepilogo non disponibile');
         await expect(summary.getByRole('search')).toBeVisible();
         await expect(list).toContainText('Non posso dire quante scorte ci sono');
         await expect(list.getByText('Nessuna scorta da fare o da verificare')).toHaveCount(0);
@@ -1273,7 +1273,7 @@ test.describe('H · fonti giù (stack locale)', () => {
       'grant select on public.order_line_items to authenticated',
       async () => {
         await page.goto('/inventory?vista=tutti');
-        await expect(summary).toContainText(/\d+ ingredienti/);
+        await expect(list).toContainText(/\d+ ingredient[ei]/);
         await expect(stamp('scorte')).toHaveAttribute('data-state', 'partial');
         await expect(list.getByText('Atteso non disponibile').first()).toBeVisible();
       },
@@ -1286,7 +1286,7 @@ test.describe('H · fonti giù (stack locale)', () => {
         await page.goto('/inventory');
         await expect(stamp('scorte')).toHaveAttribute('data-state', 'ok');
         await expect(stamp('contati-oggi')).toHaveAttribute('data-state', 'unavailable');
-        await expect(list.getByTestId('today-counts').locator('summary')).toHaveText('Contati oggi · non disponibile');
+        await expect(list.getByTestId('today-counts').locator('summary')).toHaveText('Rettifiche di oggi · non disponibile');
       },
     );
   });

@@ -3,12 +3,26 @@
 // food cost e analytics aggiornati.
 // =============================================================================
 
-import { test, expect } from '@playwright/test';
+import { test, expect, type Page } from '@playwright/test';
 import { BAKERY_STATE } from '../helpers/accounts';
 import { gotoTimed, loadState, note, snap } from '../helpers/audit';
 
 test.use({ storageState: BAKERY_STATE });
 test.describe.configure({ mode: 'serial' });
+
+// Il burro compare sia nella consegna della fase D sia nel piano appena prodotto.
+async function butterHistory(page: Page) {
+  await page.goto('/inventory/cerca?q=Burro&elenco=1&pannello=movimenti');
+  const product = page.getByTestId('stock-search-results').getByRole('link', { name: /Burro 82% m\.g\./ }).first();
+  const url = new URL((await product.getAttribute('href'))!, page.url());
+  expect(isProductHistory(url)).toBe(true);
+  return url;
+}
+
+function isProductHistory(url: URL) {
+  return /^\/inventory\/scheda\/materia\/[0-9a-f-]{36}$/.test(url.pathname)
+    && url.searchParams.get('pannello') === 'movimenti' && url.hash === '#movimenti';
+}
 
 test('E25-26 · completa piano: scarico magazzino con avviso prima del saldo negativo', async ({ page }) => {
   const { planUrl } = loadState();
@@ -33,8 +47,9 @@ test('E25-26 · completa piano: scarico magazzino con avviso prima del saldo neg
 });
 
 test('E26-27 · movimenti production_usage e lotti scalati (FEFO)', async ({ page }) => {
-  await gotoTimed(page, '/inventory/movements', 'movimenti');
-  await expect(page.getByRole('cell', { name: 'Produzione', exact: true }).first()).toBeVisible();
+  const history = await butterHistory(page);
+  await gotoTimed(page, history.href, 'movimenti del burro');
+  await expect(page.locator('#movimenti').getByRole('cell', { name: 'Produzione', exact: true }).first()).toBeVisible();
   await snap(page, 'E-movimenti-produzione');
   await page.goto('/inventory/batches');
   await snap(page, 'E-lotti-residui');
@@ -74,16 +89,17 @@ test('E30 · T12: da Oggi la ricerca è subito disponibile e risponde con fonte 
   await expect(answer.or(results)).toBeVisible();
   if (await results.isVisible()) await results.getByRole('link', { name: /Burro/ }).first().click();
   await expect(page.getByTestId('stock-answer')).toContainText('Burro');
-  await expect(page.getByTestId('stock-answer-source')).toContainText(/aggiornato .* · da .* del \d{2}\/\d{2}|Inventario ancora da inizializzare|Dato non disponibile/);
+  await expect(page.getByTestId('stock-answer-source')).toContainText(/Ultimo movimento .* · .* alle \d{2}:\d{2}/);
   await expect(page.getByRole('heading', { name: 'Ultimi movimenti' })).toBeVisible();
-  await page.getByRole('link', { name: 'Dettaglio e storico' }).click();
+  await page.getByRole('link', { name: 'Arrivi e consumi' }).click();
   // Futuro separato dal saldo.
   await expect(page.getByTestId('stock-answer-future')).toContainText('non sono nel saldo');
   await expect(page.getByTestId('stock-answer-future')).toContainText('In arrivo');
   await expect(page.getByTestId('stock-answer-future')).toContainText('Previsto in uso');
   await snap(page, 'E-quanto-ho-burro');
   await page.getByRole('link', { name: /Movimenti di Burro/ }).click();
-  await expect(page).toHaveURL(/\/inventory\/movements\?ingredient=/);
+  await expect(page).toHaveURL(isProductHistory);
+  await expect(page.getByTestId('movements-filter')).toBeVisible();
 });
 
 test('E31 · «Quante torte per sabato?» con data esplicita', async ({ page }) => {
@@ -99,10 +115,12 @@ test('E31 · «Quante torte per sabato?» con data esplicita', async ({ page }) 
 
 test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', async ({ page }) => {
   // 1. Ricevimento → sessione di ricevimento (o ordine, se marketplace) → documento d'origine.
-  await gotoTimed(page, '/inventory/movements?tipo=purchase_receipt', 'movimenti · ricevimenti');
+  const history = await butterHistory(page);
+  history.searchParams.set('tipo', 'purchase_receipt');
+  await gotoTimed(page, history.href, 'movimenti · ricevimenti');
   await expect(page.getByTestId('movements-filter')).toBeVisible();
-  // La lista movimenti è renderizzata due volte (card mobile, tabella desktop): conta quella visibile.
-  const receiptLink = page.getByTestId('movement-source-link').filter({ visible: true }).first();
+  const panel = page.locator('#movimenti');
+  const receiptLink = panel.getByTestId('movement-source-link').first();
   await expect(receiptLink).toContainText(/Ricevimento|Ordine del/);
   await receiptLink.click();
   await expect(page).toHaveURL(/\/(receipts|orders)\/[0-9a-f-]{36}/);
@@ -115,33 +133,55 @@ test('E32 · tre movimenti ricostruibili: ricevimento, produzione, rettifica', a
   await page.getByText('Movimenti del piano', { exact: true }).click();
   const planMovements = page.getByTestId('plan-movements');
   await expect(planMovements).toContainText('Materie prime scaricate');
-  await planMovements.getByRole('link').first().click();
-  await expect(page).toHaveURL(/\/inventory\/movements\?ingredient=/);
-  await page.getByTestId('movement-source-link').filter({ hasText: 'Piano di produzione', visible: true }).first().click();
-  await expect(page).toHaveURL(/\/production\/[0-9a-f-]{36}/);
+  await planMovements.getByRole('link', { name: /Burro 82%/ }).first().click();
+  await expect(page).toHaveURL(url => isProductHistory(url) && url.pathname === history.pathname);
+  await panel.getByTestId('movement-source-link').filter({ hasText: 'Piano di produzione' }).first().click();
+  await expect(page).toHaveURL(url => url.pathname === new URL(planUrl).pathname);
   await snap(page, 'E-fonte-produzione');
 
   // 3. Rettifica: nessuna pagina, il motivo è visibile.
-  await gotoTimed(page, '/inventory/movements?tipo=manual_adjustment', 'movimenti · rettifiche');
-  const notes = page.getByTestId('movement-source-note');
+  history.searchParams.set('tipo', 'manual_adjustment');
+  await gotoTimed(page, history.href, 'movimenti · rettifiche');
+  await expect(panel.getByTestId('movements-count')).toBeVisible();
+  const notes = panel.getByTestId('movement-source-note');
   if (await notes.count()) {
-    await expect(notes.filter({ visible: true }).first()).toContainText(/Motivo: /);
+    await expect(notes.first()).toContainText(/Motivo: /);
   } else {
-    note('E32: nessuna rettifica registrata nel dataset e2e — caso rettifica non esercitato.');
+    await expect(panel).toContainText('Nessun movimento');
+    note('Nessuna rettifica registrata per il burro nella prova E32.');
   }
 });
 
 test('E33 · export CSV della vista filtrata', async ({ page }) => {
-  await gotoTimed(page, '/inventory/movements?tipo=purchase_receipt', 'movimenti · export');
+  const history = await butterHistory(page);
+  const ingredient = history.pathname.split('/').at(-1)!;
+  // Il parametro del vecchio indirizzo non deve sostituire il prodotto della scheda.
+  history.searchParams.set('ingredient', '12345678-1234-4123-a123-123456789012');
+  history.searchParams.set('tipo', 'purchase_receipt');
+  await gotoTimed(page, history.href, 'movimenti · export');
+  await expect(page.locator('#movimenti').getByRole('cell', { name: 'Ricevimento', exact: true }).first()).toBeVisible();
   const href = await page.getByTestId('movements-export').getAttribute('href');
-  expect(href).toContain('/api/inventory/movements/export?tipo=purchase_receipt');
+  expect(href).toBe(`/api/inventory/movements/export?ingredient=${ingredient}&tipo=purchase_receipt`);
   const res = await page.request.get(href!);
   expect(res.status()).toBe(200);
   expect(res.headers()['content-type']).toContain('text/csv');
   const body = await res.text();
   expect(body.split('\r\n')[0]).toContain('movimento_id,data_ora_utc,tipo,tipo_descrizione,ingrediente_id');
+  expect(body).toContain(`,purchase_receipt,Ricevimento,${ingredient},`);
   // filtro non valido → 400, mai un export più largo
-  expect((await page.request.get('/api/inventory/movements/export?tipo=qualsiasi')).status()).toBe(400);
+  expect((await page.request.get(`/api/inventory/movements/export?ingredient=${ingredient}&tipo=qualsiasi`)).status()).toBe(400);
+
+  const filters = page.getByTestId('movements-filter');
+  await filters.getByRole('combobox').selectOption('production_usage');
+  await filters.getByRole('button', { name: 'Filtra' }).click();
+  const sameCard = (url: URL) => isProductHistory(url) && url.pathname === history.pathname && url.searchParams.get('q') === 'Burro';
+  await expect(page).toHaveURL(url => sameCard(url) && url.searchParams.get('tipo') === 'production_usage');
+  await expect(page.getByTestId('movements-export')).toHaveAttribute('href',
+    `/api/inventory/movements/export?ingredient=${ingredient}&tipo=production_usage`);
+  await filters.getByRole('link', { name: 'Azzera' }).click();
+  await expect(page).toHaveURL(url => sameCard(url) && !url.searchParams.has('tipo'));
+  await expect(page.getByTestId('movements-export')).toHaveAttribute('href',
+    `/api/inventory/movements/export?ingredient=${ingredient}`);
 });
 
 test('E34 · drill-down analisi → ricetta → ingrediente → origine del prezzo', async ({ page }) => {

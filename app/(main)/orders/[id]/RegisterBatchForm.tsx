@@ -1,70 +1,49 @@
 'use client';
 
-// =============================================================================
-// app/(main)/orders/[id]/RegisterBatchForm.tsx
-// Registra lotto + scadenza per una riga di un ordine ricevuto (HACCP-lite).
-// =============================================================================
-
 import { useActionState } from 'react';
-import { IDLE_STATE } from '@/lib/utils';
-import { recordBatchAction } from '@/modules/inventory/actions';
 import { SubmitButton } from '@/components/ui/SubmitButton';
+import type { UnitOfMeasure } from '@/lib/database.types';
+import { IDLE_STATE, UNIT_SHORT } from '@/lib/utils';
+import { recordBatchAction } from '@/modules/inventory/actions';
+
+const label = 'flex min-w-0 flex-col gap-1 text-xs font-semibold';
+const input = 'min-h-11 w-full min-w-0 rounded-lg border border-border bg-bg px-2 py-2 text-sm font-normal';
 
 export function RegisterBatchForm({
-  orderId,
-  ingredientProductId,
-  defaultQuantity,
-  unit,
+  orderId, ingredientProductId, defaultQuantity, unit,
 }: {
   orderId: string;
   ingredientProductId: string;
   defaultQuantity: number;
-  unit: string;
+  unit: UnitOfMeasure;
 }) {
   const [state, formAction] = useActionState(recordBatchAction, IDLE_STATE);
-
   if (state.status === 'success') {
     return <p role="status" className="text-xs font-semibold text-success-strong">Lotto registrato</p>;
   }
 
   return (
-    // Mobile: griglia 2×2 con campi comodi da toccare; da sm: riga compatta.
-    <form action={formAction} className="order-batch-form grid grid-cols-2 gap-2 sm:flex sm:flex-wrap sm:items-center">
+    <form action={formAction} className="order-batch-form grid min-w-0 gap-3 sm:grid-cols-2 sm:items-end lg:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)_minmax(0,1fr)_auto]">
       <input type="hidden" name="purchaseOrderId" value={orderId} />
       <input type="hidden" name="ingredientProductId" value={ingredientProductId} />
       <input type="hidden" name="unit" value={unit} />
-      <input
-        name="lotNumber"
-        type="text"
-        aria-label="Numero di lotto"
-        placeholder="N° lotto"
-        maxLength={100}
-        className="col-span-2 min-h-[44px] min-w-0 w-full sm:w-36 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
-      />
-      <input
-        name="expiryDate"
-        aria-label="Scadenza"
-        type="date"
-        required
-        className="min-h-[44px] min-w-0 w-full sm:w-40 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
-      />
-      <input
-        name="quantity"
-        type="number"
-        step="0.001"
-        min="0.001"
-        required
-        inputMode="decimal"
-        aria-label="Quantità"
-        defaultValue={defaultQuantity}
-        className="min-h-[44px] min-w-0 w-full sm:w-24 rounded-lg border border-border px-2.5 py-2.5 sm:py-1.5 text-sm text-center font-mono focus:outline-none focus:ring-2 focus:ring-focus-ring"
-      />
-      <SubmitButton className="col-span-2 min-h-[44px] w-full sm:w-auto px-3 py-2.5 sm:py-1.5 bg-primary text-primary-fg rounded-lg text-sm font-semibold hover:bg-primary-hover">
+      <label className={label}>
+        Numero di lotto
+        <input name="lotNumber" type="text" placeholder="Facoltativo" maxLength={100} className={input} />
+      </label>
+      <label className={label}>
+        Scadenza
+        <input name="expiryDate" type="date" required className={input} />
+      </label>
+      <label className={label}>
+        Quantità ({UNIT_SHORT[unit]})
+        <input name="quantity" type="number" step="0.0001" min="0.0001" required inputMode="decimal" aria-label="Quantità"
+          defaultValue={Number(defaultQuantity.toFixed(4))} className={input} />
+      </label>
+      <SubmitButton pendingLabel="Registro…" className="min-h-11 rounded-lg border border-border px-4 py-2 text-sm font-semibold hover:bg-surface-offset">
         Registra
       </SubmitButton>
-      {state.status === 'error' && (
-        <span className="text-xs text-danger-hover col-span-2 sm:basis-full">{state.error}</span>
-      )}
+      {state.status === 'error' && <p role="alert" className="col-span-full text-xs text-danger-hover">{state.error}</p>}
     </form>
   );
 }

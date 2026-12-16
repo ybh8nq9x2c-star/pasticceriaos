@@ -34,7 +34,7 @@ export function OrderReceiveSheet({
   onReceived,
   contents,
 }: {
-  order: PurchaseOrderListItem | null;
+  order: Pick<PurchaseOrderListItem, 'id' | 'marketplaceOrderId' | 'status' | 'supplierName' | 'orderDate' | 'lineItemsCount' | 'totalAmount'> | null;
   open: boolean;
   onClose: () => void;
   onReceived?: (message: string) => void;
@@ -79,7 +79,8 @@ export function OrderReceiveSheet({
         <div className="flex items-start gap-3 rounded-xl bg-surface-offset px-4 py-3">
           <Package size={20} aria-hidden="true" className="text-ink-muted shrink-0 mt-0.5" />
           <div className="min-w-0 flex-1">
-            <p className="text-md font-semibold text-ink truncate">{order.supplierName}</p>
+            <p className="text-md font-semibold text-ink [overflow-wrap:anywhere]">{order.supplierName}</p>
+            <p className="tnum text-xs text-ink-muted">Ordine #{order.id.slice(0, 8)}</p>
             <p className="text-sm text-ink-muted mt-0.5">
               {fmtDate(order.orderDate)} · {order.lineItemsCount} prodott{order.lineItemsCount === 1 ? 'o' : 'i'}
               {order.totalAmount !== null && <> · <span className="font-mono">{fmtCurrency(order.totalAmount)}</span></>}

@@ -10,6 +10,7 @@
 // conferma esplicita prima di scrivere.
 // =============================================================================
 
+import { cardPanelHref } from '@/lib/inventory-links';
 import { useEffect, useState } from 'react';
 import Link from 'next/link';
 import { newRequestKey } from '@/lib/device-draft';
@@ -253,7 +254,7 @@ export function StockAdjustPanel({
                       className="flex-1 min-w-[6rem] min-h-[36px] coarse:min-h-[44px] rounded-full border border-border bg-surface-2 px-3 py-1 text-sm focus:outline-none focus:ring-2 focus:ring-focus-ring"
                     />
                   </div>
-                  <Link className="link inline-flex min-h-[44px] items-center text-sm" href={`/inventory/movement?tipo=waste&ingrediente=${ingredientId}`}>
+                  <Link className="link inline-flex min-h-[44px] items-center text-sm" href={cardPanelHref(`/ingredients/${ingredientId}`, 'nuovo-movimento', { tipo: 'waste' })}>
                     Registra uno scarto indicando il lotto
                   </Link>
                 </div>

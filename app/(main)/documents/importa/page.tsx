@@ -1,27 +1,33 @@
-// =============================================================================
-// app/(main)/documents/importa/page.tsx — importa una fattura elettronica (XML o .p7m).
-// =============================================================================
-
 import type { Metadata } from 'next';
-import Link from 'next/link';
-import { listSuppliers } from '@/modules/catalog/service';
+import { Eye } from 'lucide-react';
+import { Card } from '@/components/ui/Card';
+import { PageHeader } from '@/components/ui/PageHeader';
+import { documentsReturnHref } from '@/lib/documents-links';
+import { MAX_EINVOICE_BYTES } from '@/modules/documents/einvoice';
+import { requireSession } from '@/modules/identity/service';
 import { EInvoiceImport } from './EInvoiceImport';
 
 export const metadata: Metadata = { title: 'Importa fattura elettronica' };
 
-export default async function ImportEInvoicePage() {
-  const suppliers = await listSuppliers();
+export default async function ImportEInvoicePage({ searchParams }: {
+  searchParams: Promise<{ ritorno?: string | string[] }>;
+}) {
+  const [session, query] = await Promise.all([requireSession(), searchParams]);
+  const backHref = documentsReturnHref(query.ritorno);
   return (
-    <div className="mx-auto max-w-3xl space-y-6 p-4 sm:p-6 lg:p-8">
-      <header className="space-y-2">
-        <Link href="/documents" className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink">← Documenti</Link>
-        <h1 className="text-2xl font-bold text-ink sm:text-3xl">Importa fattura elettronica</h1>
-        <p className="text-sm text-ink-muted">
-          Carica il file XML della fattura (anche firmato, <span className="font-mono">.xml.p7m</span>) scaricato dal cassetto fiscale o dal tuo
-          intermediario. Righe, prezzi, aliquote e riepilogo IVA entrano come sono scritti nel file.
-        </p>
-      </header>
-      <EInvoiceImport suppliers={suppliers.map((s) => ({ id: s.id, name: s.name }))} />
+    <div className="f0b-page mx-auto w-full max-w-5xl p-3 sm:p-5 lg:px-7 lg:py-5">
+      <PageHeader title="Importa fattura elettronica" backHref={backHref} backLabel="Documenti" className="!mb-2" />
+      {session.role === 'viewer' ? (
+        <Card className="flex items-start gap-3 p-4 sm:p-5">
+          <Eye size={20} aria-hidden="true" className="mt-1 shrink-0 text-ink-muted" />
+          <div>
+            <h2 className="font-bold">Sola lettura</h2>
+            <p className="text-sm text-ink-muted">Puoi consultare i documenti. Per importare una fattura serve un collega con accesso in scrittura.</p>
+          </div>
+        </Card>
+      ) : (
+        <EInvoiceImport backHref={backHref} maxBytes={MAX_EINVOICE_BYTES} />
+      )}
     </div>
   );
 }

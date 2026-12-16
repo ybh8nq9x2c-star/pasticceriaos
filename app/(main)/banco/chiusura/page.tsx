@@ -1,14 +1,14 @@
 // =============================================================================
 // app/(main)/banco/chiusura/page.tsx — V7 «Chiudi il banco · sera»
-// (tavola Invenduto-telefono). Un'unica conferma per tutti i prodotti, esito
-// per riga con riprova (072). T6: da Oggi/Banco 2 tocchi se i conteggi
-// coincidono con il registrato, +1 per ogni conteggio corretto.
+// Esito per riga con riprova (072). Il banco e i ritiri si leggono separatamente.
+// In caso di conflitto, prima di scrivere si chiede una conferma sui ritiri aggiornati.
 // =============================================================================
 
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { requireSession } from '@/modules/identity/service';
 import { getCounterCloseSnapshot } from '@/modules/reporting/service';
+import { getCounterClosePickups } from '@/modules/inventory/service';
 import { DemandAvailability } from '@/components/banco/DemandAvailability';
 import { CounterCloseForm } from '@/components/banco/CounterCloseForm';
 import { SourceStamp } from '@/components/ui/SourceStamp';
@@ -20,12 +20,13 @@ export const dynamic = 'force-dynamic';
 
 export default async function CounterClosePage() {
   const session = await requireSession();
+  const day = romeToday(new Date());
   // P5 round 2 (083): UNA lettura. Rimanenza proposta al conteggio e saldo atteso (077)
   // vengono dalla stessa riga, quindi dallo stesso istante: prima erano due query e un
   // movimento nel mezzo lasciava il conteggio sul dato vecchio e il saldo su quello nuovo.
   const { values, reads } = await settleSources(
-    { banco: getCounterCloseSnapshot() },
-    { banco: 'banco di oggi' },
+    { banco: getCounterCloseSnapshot(), pickups: getCounterClosePickups(day) },
+    { banco: 'banco di oggi', pickups: 'ritiri di oggi' },
   );
   const goods = values.banco ?? [];
   // A banco = rimanenza registrata > 0. Uno zero non si «chiude».
@@ -47,11 +48,12 @@ export default async function CounterClosePage() {
       <header>
         <Link href="/banco" className="inline-flex min-h-[44px] items-center font-semibold hover:underline" aria-label="Torna al Banco">← Banco</Link>
         <h1 className="text-3xl font-bold">Chiudi il banco · sera</h1>
-        <p>Conta quello che resta e di&apos; quanti pezzi conservi per domani: gli altri escono come invenduto. Un&apos;unica conferma per tutti i prodotti.</p>
+        <p>Conta anche i pezzi messi da parte per i ritiri. In «Conservo» indica quanti restano a banco. Gli altri escono come invenduto.</p>
       </header>
-      <SourceStamp source={sectionSource([reads.banco])} retryHref="/banco/chiusura" section="chiusura" />
+      <SourceStamp source={sectionSource(readable ? [reads.banco, reads.pickups] : [reads.banco])} retryHref="/banco/chiusura" section="chiusura" />
       {readable ? (
-        <CounterCloseForm orgId={session.organizationId} userId={session.userId} day={romeToday(new Date())} products={products} canWrite={session.role !== 'viewer'} />
+        <CounterCloseForm key={day} orgId={session.organizationId} userId={session.userId} day={day}
+          products={products} pickups={values.pickups ?? null} canWrite={session.role !== 'viewer'} />
       ) : null}
       {session.role !== 'viewer' && <DemandAvailability />}
     </div>

@@ -5,7 +5,8 @@
 // vuoto che sembra vero. Server component (nessuno stato).
 // =============================================================================
 
-import { sourceStampText, type SectionSource } from '@/lib/source-status';
+import { Clock3 } from 'lucide-react';
+import { romeTime, sourceStampText, type SectionSource } from '@/lib/source-status';
 import { cn } from '@/lib/utils';
 
 export function SourceStamp({
@@ -13,6 +14,7 @@ export function SourceStamp({
   retryHref,
   className,
   section,
+  compact = false,
 }: {
   /** P8 round 2: nome della sezione a cui appartiene l'indicatore (data-section, verificato in e2e). */
   section?: string;
@@ -20,6 +22,7 @@ export function SourceStamp({
   /** Dove riprovare (di norma la pagina stessa). */
   retryHref?: string;
   className?: string;
+  compact?: boolean;
 }) {
   const down = source.state !== 'ok';
   return (
@@ -34,7 +37,10 @@ export function SourceStamp({
         className,
       )}
     >
-      {sourceStampText(source)}
+      {compact && !down ? <>
+        <span className="max-sm:sr-only">{sourceStampText(source)}</span>
+        <span aria-hidden="true" className="inline-flex items-center gap-1 tnum sm:hidden"><Clock3 size={15} />{romeTime(source.at)}</span>
+      </> : sourceStampText(source)}
       {down && retryHref && (
         <>
           {' · '}

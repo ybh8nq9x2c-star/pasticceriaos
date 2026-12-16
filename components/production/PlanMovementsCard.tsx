@@ -9,6 +9,7 @@
 // un movimento di −0,0004 kg non si legge «-0 kg».
 // =============================================================================
 
+import { productHistoryHref } from '@/lib/inventory-links';
 import Link from 'next/link';
 import type { InventoryMovement } from '@/modules/inventory/types';
 import type { PlanFinishedMovement } from '@/modules/inventory/repository';
@@ -43,7 +44,7 @@ export function PlanMovementsCard({
           {ingredients.map((m) => (
             <li key={m.id} className="flex flex-wrap items-baseline justify-between gap-x-3">
               <Link
-                href={`/inventory/movements?ingredient=${m.ingredientProductId}`}
+                href={productHistoryHref(m.ingredientProductId)}
                 className="inline-flex min-h-[44px] min-w-0 items-center break-words font-medium text-primary link"
               >
                 {m.ingredientName} →

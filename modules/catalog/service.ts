@@ -107,6 +107,10 @@ export async function listIngredients(activeOnly = true) {
   return repo.listIngredients(orgId, activeOnly);
 }
 
+export async function listOrderIngredients() {
+  return repo.listOrderIngredients(await requireOrgId());
+}
+
 export async function getIngredient(id: string): Promise<IngredientProduct> {
   return repo.getIngredientById(id);
 }

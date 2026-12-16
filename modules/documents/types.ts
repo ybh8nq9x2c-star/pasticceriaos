@@ -115,12 +115,23 @@ export interface DocumentListItem {
   verificationLimit: VerificationLimit | null;
 }
 
+export type ListedDocument = DocumentListItem & {
+  supplierNameRead: string | null;
+  readingAmount?: import('./amounts').DisplayAmount | null;
+};
+
 export const DOCUMENT_TYPE_LABELS: Record<DocumentType, string> = {
   order_confirmation: 'Conferma ordine',
   delivery_note: 'DDT',
   invoice: 'Fattura',
   credit_note: 'Nota di credito',
 };
+
+export function documentTitle(type: DocumentType, number: string | null) {
+  const title = DOCUMENT_TYPE_LABELS[type];
+  if (!number) return title;
+  return type === 'delivery_note' && /^DDT(?:$|[- /])/i.test(number) ? number : title + ' ' + number;
+}
 
 /** Etichette brevi; in UI usare `documentFact` (lib/fact-state.ts) con il motivo. */
 export const DOCUMENT_STATUS_LABELS: Record<DocumentStatus, string> = {

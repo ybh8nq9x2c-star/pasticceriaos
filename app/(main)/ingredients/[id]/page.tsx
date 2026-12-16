@@ -14,12 +14,12 @@ import { AllergenForm } from '@/components/production/AllergenForms';
 import { getDeclaration } from '@/modules/production/allergen-service';
 import { settleSources } from '@/lib/source-status';
 import { getPreparationForProduct } from '@/modules/production/preparation-service';
-import { getLevelForIngredient, listMovementsWithSources } from '@/modules/inventory/service';
-import { movementTypeLabel } from '@/modules/inventory/answer';
-import { MovementSourceLink } from '@/components/inventory/MovementSourceLink';
+import { getLevelForIngredient, readMovementPage } from '@/modules/inventory/service';
+import { ProductRecent } from '@/components/inventory/ProductRecent';
+import { ArrowLeft, ArrowUpRight } from 'lucide-react';
 import { PriceOriginLine } from '@/components/catalog/PriceOriginLine';
 import { formatQuantityFull } from '@/lib/units';
-import { UNIT_SHORT, cn } from '@/lib/utils';
+import { UNIT_SHORT } from '@/lib/utils';
 import { listOpenOrderLines } from '@/modules/ordering/service';
 import { expectedStock } from '@/lib/fact-state';
 import { requireSession } from '@/modules/identity/service';
@@ -27,11 +27,14 @@ import { NotFoundError } from '@/lib/errors';
 import { Badge } from '@/components/ui/Badge';
 import { ReactivateIngredient } from '@/components/ingredients/ReactivateIngredient';
 import { IngredientEditForm } from './IngredientEditForm';
+import { ProductActivity } from '@/components/inventory/ProductActivity';
+import { prepareProductHistory } from '@/components/inventory/ProductMovements';
+import type { StockCardQuery } from '@/lib/inventory-links';
 
 export const metadata: Metadata = { title: 'Ingrediente' };
 
-export default async function IngredientDetailPage(props: { params: Promise<{ id: string }> }) {
-  const params = await props.params;
+export default async function IngredientDetailPage(props: { params: Promise<{ id: string }>; searchParams: Promise<StockCardQuery> }) {
+  const [params, searchParams] = await Promise.all([props.params, props.searchParams]);
   const session = await requireSession();
 
   let ingredient;
@@ -42,6 +45,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
     throw err;
   }
   if (!ingredient) notFound();
+  const ledger = searchParams.pannello === 'movimenti' ? prepareProductHistory(ingredient.id, searchParams) : null;
 
   const [suppliers, level, openLines, origins, recent, history, base] = await Promise.all([
     listSuppliers(),
@@ -50,7 +54,7 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
     listOpenOrderLines(params.id).catch(() => null),
     // V4: origine del prezzo e fonti dei movimenti, best-effort (null = non disponibile).
     getPriceOrigins([params.id]).catch(() => null),
-    listMovementsWithSources({ ingredient: params.id }, 5).catch(() => null),
+    searchParams.pannello === 'movimenti' ? null : readMovementPage({ ingredient: params.id }, 5, false).catch(() => null),
     // ADR 007: storico SOLO dagli eventi del registro prezzi (null = non leggibile).
     getPriceHistory(params.id, 20).catch(() => null),
     getPreparationForProduct(params.id),
@@ -64,9 +68,15 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
   return (
     <div className="p-4 sm:p-6 lg:p-8 max-w-2xl mx-auto">
       <div className="mb-6">
-        <Link href="/ingredients" className="inline-flex min-h-[44px] items-center text-sm text-ink-muted hover:text-ink transition-colors">
-          ← Ingredienti
-        </Link>
+        <nav className="flex flex-wrap items-center justify-between gap-x-3" aria-label="Schede ingrediente">
+          <Link href="/ingredients" className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-muted hover:text-ink">
+            <ArrowLeft size={17} aria-hidden /> Ingredienti
+          </Link>
+          <Link href={`/inventory/scheda/materia/${ingredient.id}`} prefetch={false}
+            className="inline-flex min-h-11 items-center gap-1 text-sm font-semibold text-ink-muted hover:text-ink">
+            Scheda magazzino <ArrowUpRight size={17} aria-hidden />
+          </Link>
+        </nav>
         <div className="flex items-center justify-between gap-3 mt-3">
           <h1 className="min-w-0 text-3xl font-bold text-ink [overflow-wrap:anywhere]">{ingredient.name}</h1>
           <Badge variant={ingredient.isActive ? 'success' : 'neutral'}>
@@ -101,9 +111,20 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         suppliers={suppliers.map((s) => ({ id: s.id, name: s.name, email: s.email }))}
         currentQuantity={level?.currentQuantity ?? 0}
         hasLevel={level !== null}
+        minThreshold={level?.minThreshold ?? null}
         expected={expected}
         canAdjust={session.role !== 'viewer'}
       />}
+
+      <div className="mt-5" data-testid="ingredient-recent-movements">
+        <ProductActivity
+          ingredient={{ id: ingredient.id, name: ingredient.name, unit: ingredient.unit, isActive: ingredient.isActive }}
+          cardHref={`/ingredients/${ingredient.id}`} searchParams={searchParams} canWrite={session.role !== 'viewer'}
+          quantity={level?.currentQuantity ?? null} inCatalog history={ledger}>
+          <ProductRecent recent={recent} unit={UNIT_SHORT[ingredient.unit]} href={`/ingredients/${ingredient.id}#movimenti`}
+            at={new Date().toISOString()} />
+        </ProductActivity>
+      </div>
 
       {sheet && (
         <div className="mt-4">
@@ -157,39 +178,6 @@ export default async function IngredientDetailPage(props: { params: Promise<{ id
         )}
         {history !== null && history.length === 20 && (
           <p className="mt-1 text-xs text-ink-muted">Mostrati gli ultimi 20 prezzi.</p>
-        )}
-      </section>
-
-      <section className="mt-4 rounded-xl border border-border bg-surface-2 p-5" data-testid="ingredient-recent-movements">
-        <div className="flex items-center justify-between gap-3">
-          <h2 className="text-sm font-semibold text-ink-muted">Ultimi movimenti</h2>
-          <Link href={`/inventory/movements?ingredient=${params.id}`} className="inline-flex min-h-[44px] items-center text-sm font-semibold text-primary link">
-            Tutti i movimenti →
-          </Link>
-        </div>
-        {recent === null ? (
-          <p className="mt-2 text-sm text-warning-strong">Dato non disponibile · i movimenti non si leggono in questo momento</p>
-        ) : recent.rows.length === 0 ? (
-          <p className="mt-2 text-sm text-ink-muted">Nessun movimento registrato.</p>
-        ) : (
-          <ul className="mt-2 divide-y divide-divider">
-            {recent.rows.map((m) => (
-              <li key={m.id} className="flex items-start justify-between gap-3 py-2">
-                <div className="min-w-0">
-                  <p className="text-sm font-semibold text-ink">
-                    {movementTypeLabel(m.movementType)}
-                    <span className="ml-2 text-xs font-normal text-ink-muted">
-                      {new Date(m.createdAt).toLocaleString('it-IT', { timeZone: 'Europe/Rome', day: '2-digit', month: '2-digit', year: 'numeric', hour: '2-digit', minute: '2-digit' })}
-                    </span>
-                  </p>
-                  <MovementSourceLink source={m.source} />
-                </div>
-                <span className={cn('shrink-0 font-mono tnum text-sm font-semibold', m.quantityDelta < 0 ? 'text-danger' : 'text-success-strong')}>
-                  {m.quantityDelta > 0 ? '+' : ''}{formatQuantityFull(Number(m.quantityDelta))} {UNIT_SHORT[m.unit]}
-                </span>
-              </li>
-            ))}
-          </ul>
         )}
       </section>
     </div>
