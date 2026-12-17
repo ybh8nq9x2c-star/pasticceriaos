@@ -122,7 +122,7 @@
 | `app/api/webhooks/whatsapp/route.ts` | Ingresso HTTP |
 | `telegram.ts`, `telegram-updates.ts`, `app/api/webhooks/telegram/route.ts` | Telegram: **produzione** (ADR 017) o **banco di prova** locale dello stesso motore (vedi sotto). `telegram-updates.ts` ha anche l'acquisizione dei media e il recupero (`sweepTelegram`) |
 | `web.ts`, `web-actions.ts`, `web-thread.ts`, `web-types.ts`, `webm-opus.ts`, `web-recovery.ts`, `components/agent/AgentChat.tsx` | **L'agente nel sito** (ADR 019): adattatore del terzo canale `web`. Identità dalla sessione, collegamento aperto dal server, ogni messaggio acquisito prima di essere elaborato, conversazione letta dagli eventi, file nel bucket `agent-media`, recupero senza riconsegna — vedi «Agente nel sito» |
-| `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni minuto: solo runtime Node, solo con Telegram in produzione, mai durante `next build`. In `instrumentation.ts` l'import resta dentro `if (process.env.NEXT_RUNTIME === 'nodejs') { … }`: con un ritorno anticipato finisce nel bundle edge e la build fallisce |
+| `telegram-recovery.ts`, `instrumentation.ts` (radice) | Recupero dei media acquisiti all'avvio del server e ogni 30 secondi: solo runtime Node, solo con Telegram in produzione, mai durante `next build`. In `instrumentation.ts` l'import resta dentro `if (process.env.NEXT_RUNTIME === 'nodejs') { … }`: con un ritorno anticipato finisce nel bundle edge e la build fallisce |
 
 ## Analisi sul sito e in Telegram privato
 
@@ -1058,8 +1058,11 @@ locale resta per i collaudi, con un altro bot. Lo stato lo decide SOLO l'ambient
     database, dopo ogni richiesta e da `instrumentation.ts`. Un 200 per un media vale solo per un evento che il
     recupero vede (`transcript.acquired`): quello lasciato a metà dal codice di prima del rilascio si **adotta** alla
     riconsegna (`adoptAcquired`, dopo due minuti di 503 dall'arrivo, conservando la lettura già salvata);
-  - al più **un** nuovo invio automatico di una risposta non partita (`claimResend` e la lista del recupero):
-    i messaggi possono ripetersi, le operazioni no (conferma atomica in `settle.ts`);
+  - per i media Telegram è ammesso **un solo reinvio** (`claimResend`). In caso di errore temporaneo
+    `processMedia` salva le parti mancanti e la scadenza in `transcript.acquired.delivery`. Ritenta dopo
+    2 secondi, rispettando `retry_after`. Oltre 10 secondi subentra `sweepTelegram`. Se manca l'esito del primo
+    invio si aspettano 90 secondi. I rifiuti definitivi non si ritentano. Prima del reinvio si controllano
+    i permessi sulla risposta intera. La conferma resta atomica in `settle.ts` e il DDT non viene riletto.
   - `deliver` è condiviso con WhatsApp: non cambiarlo per Telegram;
   - **ritorno al codice di prima o spegnimento del canale: mai un semplice redeploy.** Il 200 è già partito,
     Telegram non riconsegna, il codice di prima non ha il recupero e senza `TELEGRAM_CHANNEL` il recupero non gira.

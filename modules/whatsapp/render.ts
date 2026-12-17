@@ -214,23 +214,17 @@ export const revokedByOwnerNotice = (channel: ChannelName) =>
 
 // ── Media acquisiti (Telegram): la lettura parte dopo la risposta al webhook ──
 const MEDIA_WORDS = {
-  image: { from: 'Dalla foto', of: 'della foto', got: 'la foto', reading: 'la sto leggendo', verb: 'Leggerla', again: 'non la rileggo', resend: 'rimandamela' },
-  document: { from: 'Dal documento', of: 'del documento', got: 'il documento', reading: 'lo sto leggendo', verb: 'Leggerlo', again: 'non lo rileggo', resend: 'rimandamelo' },
-  audio: { from: 'Dal vocale', of: 'del vocale', got: 'il vocale', reading: 'lo sto ascoltando', verb: 'Ascoltarlo', again: 'non lo riascolto', resend: 'rimandamelo' },
+  image: { from: 'Dalla foto', of: 'della foto', reading: 'Sto leggendo la foto', again: 'non la rileggo', resend: 'rimandamela' },
+  document: { from: 'Dal documento', of: 'del documento', reading: 'Sto leggendo il documento', again: 'non lo rileggo', resend: 'rimandamelo' },
+  audio: { from: 'Dal vocale', of: 'del vocale', reading: 'Sto ascoltando il vocale', again: 'non lo riascolto', resend: 'rimandamelo' },
   // Testo o pulsante ripreso dopo un'interruzione (stesso controllo dei media, vedi `reprocess` in engine.ts).
-  message: { from: 'Dal messaggio', of: 'del messaggio', got: 'il messaggio', reading: 'lo sto elaborando', verb: 'Elaborarlo', again: 'non lo rielaboro', resend: 'rimandamelo' },
+  message: { from: 'Dal messaggio', of: 'del messaggio', reading: 'Sto leggendo il messaggio', again: 'non lo rielaboro', resend: 'rimandamelo' },
 } as const;
 const mediaWords = (kind: string) => MEDIA_WORDS[kind === 'audio' || kind === 'document' || kind === 'image' ? kind : 'message'];
 
-/**
- * Riscontro subito dopo l'acquisizione. Dice che il file è arrivato e che leggerlo NON esegue operazioni del
- * gestionale. Non dice «non registra nulla»: acquisizione, lettura e proposta si salvano già; magazzino, documenti e
- * prezzi cambiano solo con il tap di conferma sul riepilogo.
- */
-export const acquiredNotice = (kind: string): string => {
-  const w = mediaWords(kind);
-  return `Ho ricevuto ${w.got} e ${w.reading}: ti rispondo qui tra poco. ${w.verb} non esegue nessuna operazione: magazzino, documenti e prezzi cambiano solo dopo il tuo tap di conferma sul riepilogo.`;
-};
+/** L'evento è già salvato. Solo la conferma sul riepilogo modifica magazzino, documenti o prezzi. */
+export const acquiredNotice = (kind: string): string =>
+  `${mediaWords(kind).reading}. Per le modifiche serve la tua conferma.`;
 /** Il recupero ha rinunciato (nessun tentativo è arrivato in fondo): nessuna proposta di quel file resta confermabile. */
 export const acquiredGiveUpNotice = (kind: string): string => {
   const w = mediaWords(kind);

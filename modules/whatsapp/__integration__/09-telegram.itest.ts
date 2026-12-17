@@ -10,7 +10,6 @@ import * as goodsReceipts from '@/modules/goods-receipts/service';
 import * as inventory from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import { startLink } from '../link';
-import { acquiredNotice } from '../render';
 import { siteLink } from '../site-link';
 import { tgSummary } from './telegram-chat';
 import { confirmFromSite, listMyProposals } from '../site';
@@ -217,7 +216,7 @@ describe('la stessa frase dettata e fotografata', () => {
     const spoken = await tg.voice({ text: PHRASE });
     expect(w.chat.mimoCalls).toBe(calls + 1);
     // Il riscontro dell'acquisizione (ADR 017) arriva prima della lettura; poi la risposta vera.
-    expect(spoken[0].text).toBe(acquiredNotice('audio'));
+    expect(spoken[0].text).toBe('Sto ascoltando il vocale. Per le modifiche serve la tua conferma.');
     expect(spoken[1].text).toBe(`🎙️ «${PHRASE}»`);
     expect(tgSummary(spoken).at(-1)?.text).toBe(tgSummary(typed).at(-1)?.text);
     expect(lastButtons(spoken).map((b) => b.text)).toEqual(lastButtons(typed).map((b) => b.text));
@@ -294,7 +293,7 @@ describe('dal collaudo sul telefono (2026-12-02): la lettura vera e «Archivia»
     const reading = tg.photo({ text: real('DDT-2026-1202'), issues: [{ where: 'riga 2, colonna QUANTITÀ: cifra coperta da censura', kind: 'illeggibile' }] });
     await until(() => w.chat.mimoCalls === calls + 1);
     const during = await tg.say('Archivia');
-    expect(text(during)).toMatch(/Sto ancora leggendo la foto che mi hai mandato: appena ho finito tengo conto di «Archivia»/);
+    expect(text(during)).toMatch(/Sto ancora leggendo la foto\. Terrò conto di «Archivia»/);
     release();
     await reading;
     w.chat.mimoGate = null;

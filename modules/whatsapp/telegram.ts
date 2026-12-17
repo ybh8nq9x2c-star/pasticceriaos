@@ -20,7 +20,7 @@
 // persone e più pasticcerie convivono. Un mittente sconosciuto non legge e non
 // scrive nulla: riceve solo le istruzioni per collegarsi.
 // =============================================================================
-import type { TelegramButton, TelegramClient, TelegramUpdate } from '@/modules/agent-capture/telegram';
+import type { TelegramButton, TelegramClient, TelegramSendFailure, TelegramUpdate } from '@/modules/agent-capture/telegram';
 import { splitForDelivery, type Inbound, type OutButton, type OutMessage, type Transport } from './meta';
 import { siteLink } from './site-link';
 
@@ -245,17 +245,41 @@ const mimeFromBytes = (bytes: Buffer): string | null => {
   return null;
 };
 
-/** Il trasporto del canale sopra il client del pilota: il destinatario è SEMPRE la chat che ha scritto. */
-export function createTelegramTransport(client: Pick<TelegramClient, 'sendHtml' | 'download'>, chatId: number): Transport {
+/** Stessa suddivisione al primo invio e al recupero, anche per le schede DDT. */
+export function telegramParts(message: OutMessage): OutMessage[] {
+  const card = message.type === 'buttons' && message.body.length <= 3900 && message.buttons.some(ddtNavigation);
+  return card ? [message] : splitForDelivery(message);
+}
+
+/** Un esito per ogni richiesta a Telegram. null indica un invio confermato. */
+export type TelegramAttempt = TelegramSendFailure | null;
+
+/** Il destinatario è SEMPRE la chat che ha scritto. */
+export function createTelegramTransport(
+  client: Pick<TelegramClient, 'sendHtml' | 'download'>, chatId: number, attempts?: TelegramAttempt[],
+): Transport {
+  let retryAfter = 0;
   return {
     async send(_to, message) {
       let ok = true;
-      // I dettagli del DDT sono già paginati. Teniamo ogni pagina con i suoi pulsanti anche oltre il limite di Meta.
-      const card = message.type === 'buttons' && message.body.length <= 3900 && message.buttons.some(ddtNavigation);
-      for (const part of card ? [message] : splitForDelivery(message)) {
-        const sent = part.type === 'text'
-          ? await client.sendHtml(chatId, telegramHtml(part.body))
-          : await client.sendHtml(chatId, telegramHtml(part.body), telegramButtons(part));
+      for (const part of telegramParts(message)) {
+        const remaining = retryAfter - Date.now();
+        if (remaining > 0) {
+          // Un 429 vale anche per le parti successive della stessa risposta.
+          attempts?.push({ kind: 'rate_limit', status: 429, retryAfterSeconds: Math.ceil(remaining / 1000) });
+          ok = false;
+          continue;
+        }
+        const buttons = part.type === 'buttons' ? telegramButtons(part) : undefined;
+        let failure: TelegramSendFailure = { kind: 'unknown' };
+        const sent = await client.sendHtml(chatId, telegramHtml(part.body), buttons, reason => { failure = reason; });
+        if (!sent) {
+          if (failure.kind === 'rate_limit') retryAfter = Date.now() + (failure.retryAfterSeconds ?? 30) * 1000;
+          console.warn('[telegram] invio non confermato', {
+            kind: failure.kind, status: failure.status, retryAfterSeconds: failure.retryAfterSeconds,
+          });
+        }
+        attempts?.push(sent ? null : failure);
         ok = ok && sent;
       }
       return ok;

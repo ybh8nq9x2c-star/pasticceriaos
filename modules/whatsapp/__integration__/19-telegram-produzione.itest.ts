@@ -290,7 +290,7 @@ describe('lettura, scrittura con conferma e riconsegne senza doppi effetti', () 
     const out = await post(message(ownerChat, { document: { file_id: fileId, file_name: 'ddt.pdf', mime_type: 'application/pdf', file_size: 900 }, caption: 'archivia' }));
     expect(out.status).toBe(200);
     // Acquisito: prima il riscontro (leggere non esegue operazioni), poi il riepilogo letto dopo la risposta HTTP.
-    expect(out.replies[0].text).toMatch(/^Ho ricevuto il documento e lo sto leggendo[\s\S]*non esegue nessuna operazione/u);
+    expect(out.replies[0].text).toBe('Sto leggendo il documento. Per le modifiche serve la tua conferma.');
     expect(textOf(out.replies)).toMatch(/DDT-2026-0919/);
     expect(out.replies.flatMap((r) => r.buttons)[0]?.text).toBe('Archivia DDT');
     expect(await count(a, 'commercial_documents')).toBe(documentsBefore);

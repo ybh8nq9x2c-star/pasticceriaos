@@ -59,11 +59,20 @@ export interface EventRow {
   processed_at?: string | null;
 }
 
+/** Piano del reinvio Telegram, conservato in `transcript.acquired.delivery`. */
+export interface TelegramDelivery {
+  /** ISO UTC. Assente per un rifiuto definitivo, da non ritentare. */
+  retryAt?: string;
+  /** Posizioni delle sole parti senza conferma, escluso l'avviso iniziale. */
+  pending: number[];
+}
+
 /**
  * Ciò che serve a rielaborare un media acquisito senza Telegram, in `transcript.acquired` (resta anche dopo la
  * lettura). `resends` conta i nuovi invii automatici di una risposta non partita: il recupero ne fa al più uno.
  */
 export interface Acquisition {
+  delivery?: TelegramDelivery;
   caption: string | null; filename: string | null; resends?: number;
   /** Chat del sito (101): anche testo e tocchi si acquisiscono, perché lì nessuno riconsegna il messaggio. */
   text?: string;
@@ -350,6 +359,20 @@ export async function completeClaimed(id: string, claimedAt: string, patch: { st
   return Boolean(data);
 }
 
+/** Il primo invio è terminato. Se il processo si ferma nell'attesa, il controllo periodico conosce già le parti mancanti. */
+export async function planTelegramResend(event: EventRow, delivery: TelegramDelivery): Promise<EventRow | null> {
+  const transcript = event.transcript as { acquired?: Acquisition } | null;
+  const acquired = transcript?.acquired;
+  if (!event.wamid.startsWith('telegram:') || !event.processed_at || !acquired || acquired.delivery || acquired.resends) return null;
+  const { data, error } = await db().from('whatsapp_events')
+    .update({ transcript: { ...transcript, acquired: { ...acquired, delivery } } })
+    .eq('id', event.id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', event.processed_at)
+    .is('transcript->acquired->resends', null).is('transcript->acquired->delivery', null)
+    .select('*').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data as EventRow | null;
+}
+
 /**
  * Nuovo invio automatico di una risposta salvata ma non partita, al più UNO per evento acquisito: lo prende uno solo
  * (stesso `processed_at` letto) e lo conta in `transcript.acquired.resends`.
@@ -358,9 +381,15 @@ export async function claimResend(event: EventRow, now: Date): Promise<EventRow 
   const transcript = (event.transcript ?? null) as { acquired?: Acquisition } | null;
   const acquired = transcript?.acquired;
   if (event.status !== 'done' || event.reply_sent || !event.processed_at || !acquired || (acquired.resends ?? 0) >= 1) return null;
-  const { data, error } = await db().from('whatsapp_events')
-    .update({ processed_at: now.toISOString(), transcript: { ...transcript, acquired: { ...acquired, resends: (acquired.resends ?? 0) + 1 } } })
-    .eq('id', event.id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', event.processed_at).select('*').maybeSingle();
+  const delivery = acquired.delivery;
+  if (delivery && (!delivery.retryAt || delivery.retryAt > now.toISOString() || !delivery.pending.length)) return null;
+  let query = db().from('whatsapp_events')
+    .update({ processed_at: now.toISOString(), transcript: { ...transcript, acquired: { ...acquired, resends: 1 } } })
+    .eq('id', event.id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', event.processed_at)
+    .is('transcript->acquired->resends', null);
+  // Un controllo iniziato prima della pianificazione non può ignorare un nuovo limite di Telegram.
+  query = delivery ? query.eq('transcript->acquired->delivery->>retryAt', delivery.retryAt!) : query.is('transcript->acquired->delivery', null);
+  const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
   return (data as EventRow | null) ?? null;
 }
@@ -379,7 +408,7 @@ export async function failAcquired(event: EventRow, reply: unknown[]): Promise<E
  * Media acquisiti (Telegram) che chiedono un passaggio del recupero, solo eventi recenti:
  *   • resume — mai presi da oltre `graceMs`, oppure presi da oltre `leaseMs` (il tentativo si è interrotto);
  *   • expired — ancora da concludere dopo `giveUpMs` dall'arrivo;
- *   • resend — risposta salvata ma non partita, ferma da oltre `settleMs`, mai rimandata dal recupero.
+ *   • resend — ritentabile all’ora stabilita oppure, senza esito del primo invio, dopo la finestra di sicurezza.
  */
 export async function listAcquiredWork(args: {
   now: Date; graceMs: number; leaseMs: number; giveUpMs: number; settleMs: number; windowMs: number;
@@ -398,8 +427,10 @@ export async function listAcquiredWork(args: {
     acquired().eq('status', 'received').lte('created_at', iso(args.giveUpMs))
       .or(`processed_at.is.null,processed_at.lt."${iso(args.leaseMs)}"`)
       .order('created_at', { ascending: true }).limit(5),
-    acquired().eq('status', 'done').eq('reply_sent', false).not('reply', 'is', null).lt('processed_at', iso(args.settleMs))
-      .is('transcript->acquired->resends', null).order('created_at', { ascending: true }).limit(5),
+    acquired().eq('status', 'done').eq('reply_sent', false).not('reply', 'is', null)
+      .is('transcript->acquired->resends', null)
+      .or(`and(transcript->acquired->delivery.is.null,processed_at.lt."${iso(args.settleMs)}"),transcript->acquired->delivery->>retryAt.lte."${iso(0)}"`)
+      .order('created_at', { ascending: true }).limit(5),
   ]);
   for (const r of [resume, expired, resend]) if (r.error) throw mapSupabaseError(r.error);
   return { resume: (resume.data ?? []) as EventRow[], expired: (expired.data ?? []) as EventRow[], resend: (resend.data ?? []) as EventRow[] };

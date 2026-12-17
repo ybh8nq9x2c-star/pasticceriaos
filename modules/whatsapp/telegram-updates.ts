@@ -19,14 +19,15 @@
 // riprende il recupero (`sweepTelegram`), che legge solo il database.
 // =============================================================================
 import 'server-only';
+import { setTimeout as wait } from 'node:timers/promises';
 import { createTelegramClient, type TelegramClient, type TelegramUpdate } from '@/modules/agent-capture/telegram';
 import { acquireInbound, ACQUIRED_LEASE_MS, expireAcquired, handleInbound, processAcquired, resendAcquired, type EngineDeps } from './engine';
-import type { Inbound } from './meta';
+import type { Inbound, OutMessage } from './meta';
 import { mimoDepsFromEnv, type MimoDeps } from './mimo';
 import { claudeDepsFromEnv, type ClaudeDeps } from './claude';
 import { CHANNEL_WORDS, notMemberNotice, revokedByOwnerNotice } from './render';
 import * as repo from './repository';
-import { createTelegramTransport, telegramPrivateSender, telegramSender, telegramToInbound, type TelegramBenchConfig } from './telegram';
+import { createTelegramTransport, telegramParts, type TelegramAttempt, telegramPrivateSender, telegramSender, telegramToInbound, type TelegramBenchConfig } from './telegram';
 
 /** Tutto ciò che riceve chi non è collegato: come collegarsi. Nessun dato. */
 export const BENCH_UNLINKED = CHANNEL_WORDS.telegram.unlinked;
@@ -63,9 +64,11 @@ const ACQUIRED_KINDS: ReadonlySet<Inbound['kind']> = new Set(['audio', 'image', 
 // Una chat non collegata riceve le istruzioni una volta ogni dieci minuti, non a ogni messaggio.
 const instructed = new Map<number, number>();
 
-function engineDeps(client: TelegramClient, chatId: number, deps: BenchDeps): EngineDeps {
+function engineDeps(client: TelegramClient, chatId: number, deps: BenchDeps): EngineDeps & { attempts: TelegramAttempt[] } {
+  const attempts: TelegramAttempt[] = [];
   return {
-    transport: createTelegramTransport(client, chatId),
+    attempts,
+    transport: createTelegramTransport(client, chatId, attempts),
     mimo: deps.mimo ?? mimoDepsFromEnv(),
     claude: deps.claude ?? claudeDepsFromEnv(),
     now: deps.now ?? (() => new Date()),
@@ -131,11 +134,54 @@ export async function acceptTelegramUpdate(config: TelegramBenchConfig, update: 
   return { outcome: (await handleInbound(inbound, engine)) === 'handled' ? 'done' : 'retry', job: null };
 }
 
+const RETRY_DELAY_MS = 2_000;
+const MAX_INLINE_WAIT_MS = 10_000;
+
+/** Gli esiti corrispondono alle parti Telegram, non alle righe del documento.
+ * L'eventuale avviso iniziale precede la risposta persistita e non va mai ripetuto. */
+export function telegramRetryPlan(reply: OutMessage[], attempts: TelegramAttempt[], now: Date): repo.TelegramDelivery | null {
+  const count = reply.flatMap(telegramParts).length;
+  if (!count || attempts.length < count) return null;
+  const pending: number[] = [];
+  let delay = RETRY_DELAY_MS;
+  for (const [index, problem] of attempts.slice(-count).entries()) {
+    if (!problem) continue;
+    // Un messaggio respinto (es. bot bloccato) non si corregge riprovando.
+    if (problem.kind === 'rejected') return { pending: [] };
+    pending.push(index);
+    if (problem.kind === 'rate_limit') delay = Math.max(delay, (problem.retryAfterSeconds ?? 30) * 1000);
+  }
+  return pending.length ? { pending, retryAt: new Date(now.getTime() + delay).toISOString() } : null;
+}
+
+async function resendMedia(job: TelegramJob, event: repo.EventRow, engine: EngineDeps) {
+  const delivery = (event.transcript as { acquired?: repo.Acquisition } | null)?.acquired?.delivery;
+  return resendAcquired(job.message, event, engine, delivery
+    ? reply => reply.flatMap(telegramParts).filter((_, i) => delivery.pending.includes(i))
+    : undefined);
+}
+
+async function processMedia(job: TelegramJob, engine: ReturnType<typeof engineDeps>) {
+  const result = await processAcquired(job.message, job.eventId, engine);
+  if (result !== 'undelivered') return;
+  const event = await repo.getEvent(job.eventId);
+  if (!event || event.wamid !== job.message.wamid || event.status !== 'done' || event.reply_sent || !Array.isArray(event.reply)) return;
+  const plan = telegramRetryPlan(event.reply as OutMessage[], engine.attempts, engine.now());
+  if (!plan) return;
+  const saved = await repo.planTelegramResend(event, plan);
+  if (!saved || !plan.retryAt) return;
+  const delay = Date.parse(plan.retryAt) - engine.now().getTime();
+  // Le attese lunghe o un riavvio passano al controllo periodico. La presa è la stessa per i due percorsi.
+  if (delay > MAX_INLINE_WAIT_MS) return;
+  if (delay > 0) await wait(delay + 1);
+  await resendMedia(job, saved, engine);
+}
+
 /** Dopo la risposta HTTP: lettura del media acquisito. Un errore lascia l'evento al recupero (presa in carico scaduta). */
 export async function runTelegramJob(config: TelegramBenchConfig, job: TelegramJob, deps: BenchDeps = {}): Promise<void> {
   try {
     const client = deps.client ?? createTelegramClient(config.token, config.apiUrl);
-    await processAcquired(job.message, job.eventId, engineDeps(client, job.chatId, deps));
+    await processMedia(job, engineDeps(client, job.chatId, deps));
   } catch (error) {
     // Mai il contenuto del messaggio nei log ordinari.
     console.error('[telegram] lettura dopo la risposta non conclusa: la riprende il recupero', { error: error instanceof Error ? error.name : 'unknown' });
@@ -150,17 +196,17 @@ export async function handleTelegramUpdate(config: TelegramBenchConfig, update: 
   const accepted = await acceptTelegramUpdate(config, update, deps);
   if (accepted.job) {
     const client = deps.client ?? createTelegramClient(config.token, config.apiUrl);
-    await processAcquired(accepted.job.message, accepted.job.eventId, engineDeps(client, accepted.job.chatId, deps));
+    await processMedia(accepted.job, engineDeps(client, accepted.job.chatId, deps));
   }
   return accepted.outcome;
 }
 
 // ── Recupero: solo dal database ──────────────────────────────────────────────
 /** Un media mai preso in carico dopo questo tempo dall'arrivo si riprende (il lavoro dopo la risposta non è partito). */
-const RESUME_GRACE_MS = 60_000;
+const RESUME_GRACE_MS = 15_000;
 /** Oltre questo tempo dall'arrivo un media non concluso si chiude con un avviso: niente letture a ore di distanza. */
 const GIVE_UP_MS = 30 * 60_000;
-/** Una risposta non partita si rimanda (una volta) solo dopo che il primo invio ha avuto il tempo di finire. */
+/** Solo senza esito persistito: il primo invio potrebbe essere ancora in corso, anche in più parti. */
 const RESEND_SETTLE_MS = 90_000;
 const SWEEP_WINDOW_MS = 2 * 60 * 60_000;
 
@@ -197,7 +243,7 @@ export async function sweepTelegram(config: TelegramBenchConfig, deps: BenchDeps
     now, graceMs: RESUME_GRACE_MS, leaseMs: ACQUIRED_LEASE_MS, giveUpMs: GIVE_UP_MS, settleMs: RESEND_SETTLE_MS, windowMs: SWEEP_WINDOW_MS,
   });
   const report: SweepReport = { resumed: 0, expired: 0, resent: 0, failed: 0 };
-  const each = async (events: repo.EventRow[], run: (job: TelegramJob, event: repo.EventRow, engine: EngineDeps) => Promise<boolean>, key: keyof SweepReport) => {
+  const each = async (events: repo.EventRow[], run: (job: TelegramJob, event: repo.EventRow, engine: ReturnType<typeof engineDeps>) => Promise<boolean>, key: keyof SweepReport) => {
     for (const event of events) {
       const job = inboundFromEvent(event);
       if (!job) continue;
@@ -210,14 +256,14 @@ export async function sweepTelegram(config: TelegramBenchConfig, deps: BenchDeps
     }
   };
   await each(work.expired, (job, event, engine) => expireAcquired(job.message, event, engine), 'expired');
-  await each(work.resume, async (job, event, engine) => (await processAcquired(job.message, event.id, engine), true), 'resumed');
-  await each(work.resend, (job, event, engine) => resendAcquired(job.message, event, engine), 'resent');
+  await each(work.resume, async (job, _event, engine) => (await processMedia(job, engine), true), 'resumed');
+  await each(work.resend, resendMedia, 'resent');
   if (report.resumed + report.expired + report.resent + report.failed > 0) console.info('[telegram] recupero', report);
   return report;
 }
 
 // Un passaggio alla volta per processo, e non più spesso di così (lo chiamano la route e l'avvio del server).
-const SWEEP_EVERY_MS = 30_000;
+const SWEEP_EVERY_MS = 15_000;
 let lastSweep = 0;
 let sweeping: Promise<unknown> | null = null;
 export async function sweepTelegramSoon(config: TelegramBenchConfig, deps: BenchDeps = {}): Promise<void> {

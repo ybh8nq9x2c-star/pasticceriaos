@@ -79,23 +79,51 @@ function requestOptions(timeoutMs = 7_000): RequestInit {
 }
 
 export type TelegramButton = { text: string; callback_data: string };
+export type TelegramSendFailure = {
+  kind: 'network' | 'timeout' | 'rate_limit' | 'server' | 'rejected' | 'unknown';
+  status?: number;
+  retryAfterSeconds?: number;
+};
+
+/** Al recupero arrivano solo il codice e l'eventuale attesa richiesta da Telegram. */
+function sendFailure(httpStatus: number, errorCode?: unknown, retryAfter?: unknown): TelegramSendFailure {
+  const status = httpStatus >= 400 ? httpStatus
+    : typeof errorCode === 'number' && Number.isInteger(errorCode) && errorCode >= 400 && errorCode < 600 ? errorCode : httpStatus;
+  if (status === 429) {
+    // Oltre il massimo del timer Node, setTimeout scatterebbe dopo un solo millisecondo.
+    const valid = typeof retryAfter === 'number' && Number.isInteger(retryAfter) && retryAfter > 0 && retryAfter * 1000 <= 2_147_483_647;
+    return { kind: 'rate_limit', status, ...(valid ? { retryAfterSeconds: retryAfter } : {}) };
+  }
+  if (status === 408) return { kind: 'timeout', status };
+  if (status >= 500 && status < 600) return { kind: 'server', status };
+  if (status >= 400 && status < 500) return { kind: 'rejected', status };
+  return { kind: 'unknown', status };
+}
 
 /** `base` cambia solo nei collaudi locali (finto server Telegram): il default è l'API ufficiale. */
 export function createTelegramClient(token: string, base: string = BASE) {
-  async function call(method: string, payload: object): Promise<unknown> {
+  async function call(method: string, payload: object, onFailure?: (reason: TelegramSendFailure) => void): Promise<unknown> {
+    let response: Response | undefined;
+    let failure: TelegramSendFailure;
     try {
-      const response = await fetch(base + '/bot' + token + '/' + method, {
+      response = await fetch(base + '/bot' + token + '/' + method, {
         ...requestOptions(),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(payload),
       });
-      if (!response.ok) return null;
+      if (!response.ok && !onFailure) return null;
       const body = await response.json();
-      return body?.ok === true ? body.result : null;
-    } catch {
-      return null;
+      if (response.ok && body?.ok === true && body.result) return body.result;
+      failure = sendFailure(response.status, body?.error_code, body?.parameters?.retry_after);
+    } catch (error) {
+      if (response && !response.ok) failure = sendFailure(response.status);
+      else if (error instanceof Error && (error.name === 'TimeoutError' || error.name === 'AbortError')) failure = { kind: 'timeout' };
+      else failure = response ? sendFailure(response.status) : { kind: 'network' };
     }
+    // Un errore nel gestore non deve interrompere l'elaborazione del messaggio.
+    try { await onFailure?.(failure); } catch { /* l'invio resta fallito */ }
+    return null;
   }
 
   return {
@@ -106,11 +134,11 @@ export function createTelegramClient(token: string, base: string = BASE) {
       }));
     },
     /** Testo già in HTML di Telegram, con un pulsante per riga (etichette lunghe leggibili). */
-    async sendHtml(chatId: number, html: string, rows?: TelegramButton[][]) {
+    async sendHtml(chatId: number, html: string, rows?: TelegramButton[][], onFailure?: (reason: TelegramSendFailure) => void) {
       return Boolean(await call('sendMessage', {
         chat_id: chatId, text: html, parse_mode: 'HTML', link_preview_options: { is_disabled: true },
         ...(rows && rows.length > 0 ? { reply_markup: { inline_keyboard: rows } } : {}),
-      }));
+      }, onFailure));
     },
     async answer(id: string, text?: string) {
       return Boolean(await call('answerCallbackQuery', { callback_query_id: id, text }));

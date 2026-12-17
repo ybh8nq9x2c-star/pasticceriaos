@@ -42,7 +42,8 @@ interface Sent { chatId: number; text: string; buttons: { text: string; callback
 const sent: Sent[] = [];
 const files = new Map<string, { dir: string; ext: string; bytes: Buffer }>();
 /** Esito dei prossimi sendMessage, in ordine: ok · fail (non consegnato, 502) · uncertain (consegnato, ma 502). */
-const sendPlan: ('ok' | 'fail' | 'uncertain')[] = [];
+const sendPlan: ('ok' | 'fail' | 'uncertain' | 'busy' | 'blocked')[] = [];
+const sendTimes: number[] = [];
 let downloads = 0;
 const mimoQueue: string[] = [];
 let mimoCalls = 0;
@@ -77,7 +78,10 @@ function fake(req: http.IncomingMessage, res: http.ServerResponse) {
     const method = url.startsWith(`/bot${TOKEN}/`) ? url.slice(`/bot${TOKEN}/`.length) : null;
     const payload = chunks.length ? JSON.parse(Buffer.concat(chunks).toString('utf8')) : {};
     if (method === 'sendMessage') {
+      sendTimes.push(performance.now());
       const outcome = sendPlan.shift() ?? 'ok';
+      if (outcome === 'busy') return json(429, { ok: false, error_code: 429, parameters: { retry_after: 120 } });
+      if (outcome === 'blocked') return json(403, { ok: false, error_code: 403 });
       const plain = String(payload.text).replace(/<\/?[bi]>/gu, '').replace(/&lt;/gu, '<').replace(/&gt;/gu, '>').replace(/&amp;/gu, '&');
       if (outcome !== 'fail') sent.push({ chatId: payload.chat_id, text: plain, buttons: (payload.reply_markup?.inline_keyboard ?? []).flat() });
       return outcome === 'ok' ? json(200, { ok: true, result: { message_id: sent.length } }) : json(502, { ok: false, description: 'Bad Gateway' });
@@ -250,7 +254,7 @@ describe('acquisizione: il webhook risponde prima della lettura', () => {
     // Mentre legge: solo il riscontro, nessuna proposta.
     expect(since(ownerChat, from).map((s) => s.text)).toEqual([acquiredNotice('image')]);
     // Non «non registra nulla»: acquisizione, lettura e proposta sono già salvate; nessuna OPERAZIONE parte senza tap.
-    expect(acquiredNotice('image')).toMatch(/non esegue nessuna operazione: magazzino, documenti e prezzi.*tap di conferma/u);
+    expect(acquiredNotice('image')).toBe('Sto leggendo la foto. Per le modifiche serve la tua conferma.');
     expect(acquiredNotice('image')).not.toMatch(/registra nulla/u);
     expect(await count(a, 'whatsapp_proposals')).toBe(before.proposals);
     reading.resolve();
@@ -304,9 +308,9 @@ describe('riavvii: il lavoro dopo la risposta non è la garanzia, il database s�
     expect(since(ownerChat, from)).toHaveLength(0);
     expect(await eventOf(a, ownerChat, photo)).toMatchObject({ status: 'received', processed_at: null });
     vi.restoreAllMocks();
-    // Entro un minuto il recupero non lo tocca: il lavoro potrebbe essere solo in ritardo.
-    expect((await sweepAt(30_000)).resumed).toBe(0);
-    expect((await sweepAt(61_000)).resumed).toBe(1);
+    // La finestra breve riguarda solo il lavoro mai iniziato, senza presa.
+    expect((await sweepAt(5_000)).resumed).toBe(0);
+    expect((await sweepAt(16_000)).resumed).toBe(1);
     await drainTelegramBackground();
     const replies = since(ownerChat, from);
     expect(replies[0].text).toBe(acquiredNotice('image')); // il riscontro non era mai partito
@@ -419,25 +423,129 @@ describe('riavvii: il lavoro dopo la risposta non è la garanzia, il database s�
 });
 
 describe('invio della risposta: i messaggi possono ripetersi, le operazioni no', () => {
+  it('foto con errore temporaneo, recupera il menu dopo due secondi senza riletture o altre proposte', async () => {
+    const { chat } = await bakerChat();
+    const calls = mimoCalls;
+    const before = await movements(a);
+    const index = sendTimes.length;
+    const update = photoUpdate(chat, DDT);
+    sendPlan.push('ok', 'fail', 'ok');
+    const { status, replies } = await send(chat, update);
+    expect(status).toBe(200);
+    expect(sendTimes.slice(index)).toHaveLength(3);
+    const delay = sendTimes[index + 2] - sendTimes[index + 1];
+    expect(delay).toBeGreaterThanOrEqual(1900);
+    expect(delay).toBeLessThan(8000);
+    expect(replies).toHaveLength(2);
+    expect(replies[0].text).toBe(acquiredNotice('image'));
+    expect(replies[1].buttons.map(b => b.text)).toContain('Merce arrivata');
+    const event = await eventOf(a, chat, update);
+    expect(event).toMatchObject({ status: 'done', reply_sent: true, transcript: { acquired: { resends: 1 } } });
+    expect(await proposalsOf(a, event!.id)).toHaveLength(1);
+    expect((await send(chat, update)).replies).toHaveLength(0);
+    expect((await sweepAt(3 * 60_000)).resent).toBe(0);
+    expect(mimoCalls).toBe(calls + 1);
+    expect(await movements(a)).toBe(before);
+  });
+
+  it('limite Telegram, due processi concorrenti e webhook riconsegnato rispettano la stessa attesa', async () => {
+    const { chat } = await bakerChat();
+    const update = photoUpdate(chat, DDT);
+    const from = sent.length;
+    const calls = mimoCalls;
+    sendPlan.push('ok', 'busy');
+    expect((await send(chat, update)).replies).toHaveLength(1);
+    const saved = await eventOf(a, chat, update);
+    expect(saved).toMatchObject({ status: 'done', reply_sent: false, transcript: { acquired: { delivery: { pending: [0] } } } });
+    expect((await send(chat, update)).replies).toHaveLength(0);
+    expect((await sweepAt(100_000)).resent).toBe(0);
+    expect(since(chat, from)).toHaveLength(1);
+    const results = await Promise.all([sweepAt(121_000), sweepAt(121_000)]);
+    expect(results[0].resent + results[1].resent).toBe(1);
+    expect(since(chat, from)).toHaveLength(2);
+    expect(await eventOf(a, chat, update)).toMatchObject({ reply_sent: true, transcript: { acquired: { resends: 1 } } });
+    expect(mimoCalls).toBe(calls + 1);
+  });
+
+  it('una risposta senza esito persistito può essere ancora in viaggio e conserva i 90 secondi di sicurezza', async () => {
+    const { chat } = await bakerChat();
+    const update = photoUpdate(chat, DDT);
+    const from = sent.length;
+    const calls = mimoCalls;
+    vi.spyOn(repo, 'planTelegramResend').mockResolvedValueOnce(null); // stop tra il primo invio e il salvataggio del suo esito
+    sendPlan.push('ok', 'fail');
+    await send(chat, update);
+    vi.restoreAllMocks();
+    expect((await sweepAt(30_000)).resent).toBe(0);
+    expect((await sweepAt(91_000)).resent).toBe(1);
+    expect(since(chat, from)).toHaveLength(2);
+    expect(mimoCalls).toBe(calls + 1);
+    expect(await eventOf(a, chat, update)).toMatchObject({ reply_sent: true });
+  });
+
+  it('il limite sulla prima parte del vocale rinvia anche i pulsanti. La revoca annulla il reinvio', async () => {
+    const { member, chat } = await bakerChat();
+    const voice = voiceUpdate(chat, 'ho contato 7 kg di farina');
+    const from = sent.length;
+    const start = sendTimes.length;
+    const before = await movements(a);
+    sendPlan.push('ok', 'busy');
+    await send(chat, voice);
+    expect(sendTimes.slice(start)).toHaveLength(2);
+    expect(await eventOf(a, chat, voice)).toMatchObject({
+      status: 'done', reply_sent: false, transcript: { acquired: { delivery: { pending: [0, 1] } } },
+    });
+    await member.site(() => revokeLink('telegram'));
+    expect(await eventOf(a, chat, voice)).toMatchObject({ reply: null, reply_sent: false });
+    expect((await sweepAt(121_000)).resent).toBe(0);
+    expect(sendTimes.slice(start)).toHaveLength(2);
+    const replies = since(chat, from);
+    expect(replies.map(r => r.text)).toEqual([acquiredNotice('audio')]);
+    expect(confirmsOf(replies)).toHaveLength(0);
+    expect(await movements(a)).toBe(before);
+  });
+
+  it('anche un media ripreso dopo cinque minuti conserva il limite di invio comunicato da Telegram', async () => {
+    const { chat } = await bakerChat();
+    const photo = photoUpdate(chat, DDT);
+    vi.spyOn(engine, 'processAcquired').mockResolvedValueOnce('handled');
+    await send(chat, photo);
+    vi.restoreAllMocks();
+    sendPlan.push('ok', 'busy');
+    expect((await sweepAt(6 * 60_000)).resumed).toBe(1);
+    expect(await eventOf(a, chat, photo)).toMatchObject({ reply_sent: false, transcript: { acquired: { delivery: { pending: [0] } } } });
+    expect((await sweepAt(7 * 60_000)).resent).toBe(0);
+    expect((await sweepAt(9 * 60_000)).resent).toBe(1);
+    expect(await eventOf(a, chat, photo)).toMatchObject({ reply_sent: true });
+  });
+
+  it('rifiuto permanente, nessun invio a vuoto dal webhook o dal recupero', async () => {
+    const { chat } = await bakerChat();
+    const update = photoUpdate(chat, DDT);
+    const start = sendTimes.length;
+    sendPlan.push('ok', 'blocked');
+    await send(chat, update);
+    expect((await sweepAt(3 * 60_000)).resent).toBe(0);
+    await send(chat, update);
+    expect(sendTimes.slice(start)).toHaveLength(2);
+    expect(await eventOf(a, chat, update)).toMatchObject({ status: 'done', reply_sent: false, transcript: { acquired: { delivery: { pending: [] } } } });
+  });
+
   it('invio parziale: la risposta salvata si rimanda una volta, stessa proposta e stessa revisione; un movimento', async () => {
     const { chat } = await bakerChat();
     const from = sent.length;
     sendPlan.push('ok', 'ok', 'fail'); // riscontro, «Ho sentito», riepilogo NON consegnato
     const voice = voiceUpdate(chat, 'ho contato 30 kg di farina');
     expect((await send(chat, voice)).status).toBe(200);
-    const first = since(chat, from);
-    expect(first[0].text).toBe(acquiredNotice('audio'));
-    expect(first[1].text).toMatch(/^🎙️/u);
-    expect(confirmsOf(first)).toHaveLength(0);
     const event = await eventOf(a, chat, voice);
-    expect(event).toMatchObject({ status: 'done', reply_sent: false });
-    // Finché il primo invio può essere ancora in corso, il recupero non rimanda.
+    expect(event).toMatchObject({ status: 'done', reply_sent: true, transcript: { acquired: { resends: 1, delivery: { pending: [1] } } } });
     expect((await sweepAt(30_000)).resent).toBe(0);
-    expect((await sweepAt(2 * 60_000)).resent).toBe(1);
+    expect((await sweepAt(2 * 60_000)).resent).toBe(0);
     const replies = since(chat, from);
     const confirms = confirmsOf(replies);
     expect(confirms).toHaveLength(1);
-    expect(replies.filter((r) => /^🎙️/u.test(r.text))).toHaveLength(2); // il messaggio già consegnato si ripete
+    expect(replies[0].text).toBe(acquiredNotice('audio'));
+    expect(replies.filter((r) => /^🎙️/u.test(r.text))).toHaveLength(1); // non ripete la trascrizione già consegnata
     const proposals = await proposalsOf(a, event!.id);
     expect(proposals).toHaveLength(1);
     expect(confirms[0].callback_data).toBe(`p:${proposals[0].id}:${proposals[0].revision}:confirm`);
@@ -456,8 +564,8 @@ describe('invio della risposta: i messaggi possono ripetersi, le operazioni no',
     sendPlan.push('ok', 'ok', 'uncertain');
     const voice = voiceUpdate(chat, 'ho contato 4 kg di burro');
     expect((await send(chat, voice)).status).toBe(200);
-    expect(await eventOf(a, chat, voice)).toMatchObject({ status: 'done', reply_sent: false });
-    expect((await sweepAt(2 * 60_000)).resent).toBe(1);
+    expect(await eventOf(a, chat, voice)).toMatchObject({ status: 'done', reply_sent: true });
+    expect((await sweepAt(2 * 60_000)).resent).toBe(0);
     const confirms = confirmsOf(since(chat, from));
     expect(confirms).toHaveLength(2);
     expect(new Set(confirms.map((c) => c.callback_data)).size).toBe(1); // stessa proposta, stessa revisione
@@ -471,13 +579,12 @@ describe('invio della risposta: i messaggi possono ripetersi, le operazioni no',
   it('nuovo invio che non parte nemmeno lui: uno solo; poi la risposta resta salvata e la proposta si conferma dal sito', async () => {
     const { member, chat } = await bakerChat();
     const from = sent.length;
-    sendPlan.push('ok', 'ok', 'fail'); // riscontro, «Ho sentito», riepilogo NON consegnato
+    sendPlan.push('ok', 'ok', 'fail', 'fail'); // falliscono il riepilogo e il suo unico recupero
     const voice = voiceUpdate(chat, 'ho contato 6 litri di latte');
     expect((await send(chat, voice)).status).toBe(200);
     const event = await eventOf(a, chat, voice);
     expect(event).toMatchObject({ status: 'done', reply_sent: false });
-    sendPlan.push('fail', 'fail'); // anche il nuovo invio del recupero non parte
-    expect((await sweepAt(2 * 60_000)).resent).toBe(1);
+    expect((await sweepAt(2 * 60_000)).resent).toBe(0);
     const after = await eventOf(a, chat, voice);
     expect(after).toMatchObject({ status: 'done', reply_sent: false });
     expect((after!.transcript as { acquired?: { resends?: number } }).acquired?.resends).toBe(1);

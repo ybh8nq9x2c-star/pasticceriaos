@@ -95,18 +95,21 @@ rielaborava senza presa in carico e poteva creare un secondo riepilogo confermab
 1. *Acquisizione prima della risposta* (`acquireInbound`): l'evento si salva con la deduplica di sempre e con ciò
    che serve a rielaborarlo senza l'aggiornamento originale (id e tipo del file, didascalia, nome:
    `transcript.acquired`). Il 200 dipende solo da questo salvataggio.
-2. *Elaborazione dopo la risposta* (`after()` → `processAcquired`): presa in carico atomica su `processed_at`
-   (5 minuti), destinatario ricontrollato prima di scaricare o leggere, riscontro in chat al primo tentativo
-   («Ho ricevuto la foto e la sto leggendo… Leggerla non esegue nessuna operazione: magazzino, documenti e prezzi
-   cambiano solo dopo il tuo tap di conferma»; non «non registra nulla», perché acquisizione, lettura e proposta si
-   salvano già. Il testo distribuito con `ce72e58` dice ancora «Leggerla non registra nulla: ogni modifica parte solo
-   dal tuo tap di conferma»: la correzione è locale, non distribuita), poi lo stesso percorso del motore. L'evento si chiude solo se la presa è ancora di quel tentativo
-   (`processed_at` invariato): un tentativo superato non risponde e ritira le proposte che ha creato.
-3. *Recupero dal database*, mai dalla memoria (`sweepTelegram`): dopo ogni richiesta (al più ogni 30 s per
-   processo) e, con Telegram in produzione, all'avvio del server e poi ogni minuto (`instrumentation.ts` →
-   `telegram-recovery.ts`). Riprende ciò che nessuno tiene (mai preso da 60 s, o presa scaduta, entro 30 minuti);
-   chiude con un avviso ciò che non si è concluso in 30 minuti; rimanda **una volta** una risposta salvata e non
-   partita (dopo 90 s).
+2. *Elaborazione dopo la risposta* (`after()` → `processMedia` → `processAcquired`). La presa in carico
+   atomica su `processed_at` dura 5 minuti. Prima del download o della lettura si ricontrolla il destinatario.
+   Al primo tentativo la chat riceve un avviso breve, per esempio «Sto leggendo la foto. Per le modifiche
+   serve la tua conferma». Si salvano già l'evento, la lettura e la proposta. Solo chi detiene ancora la presa
+   può chiudere l'evento. Un tentativo superato non risponde e ritira le proposte che ha creato.
+3. *Recupero dal database* (`sweepTelegram`). Il controllo parte dopo ogni richiesta, al massimo ogni 15 secondi
+   per processo. In produzione parte anche all'avvio e poi ogni 30 secondi (`telegram-recovery.ts`). Riprende
+   i media mai presi in carico da oltre 15 secondi o con presa scaduta. Oltre 30 minuti chiude con un avviso.
+   Per le risposte `done` è previsto **un solo reinvio**. Dal 17 dicembre 2026, dopo un errore temporaneo,
+   `processMedia` salva gli indici delle parti senza conferma e l'ora del prossimo tentativo in
+   `transcript.acquired.delivery`. Ritenta dopo 2 secondi. Per HTTP 429 attende almeno `retry_after`
+   (30 secondi se assente). Se l'attesa supera 10 secondi o il processo si interrompe, interviene il controllo
+   periodico. In entrambi i casi `claimResend` assegna il reinvio a un solo processo. Si ricontrollano i permessi
+   sull'intera risposta, poi si rimandano le sole parti mancanti. I rifiuti definitivi non vengono ritentati.
+   Senza un esito salvato, il primo invio potrebbe essere ancora in corso e restano i 90 secondi di attesa.
 4. *Ripresa di un tentativo interrotto*: le proposte portano l'evento che le ha generate
    (`payload.origin_event_id`). Se una è già confermata o in conferma, non si rilegge e la chat dice che
    l'operazione è partita; se è aperta, smette di valere (chat e sito) e la ripresa ne crea una nuova.
@@ -135,7 +138,7 @@ distribuita** (dopo `ce72e58`): l'evento di testo o pulsante nasce già preso in
   (`p:<id>:<revisione>:confirm`) e il secondo tap risponde «Già fatto, non lo ripeto».
 
 **Limiti.**
-- Una lettura interrotta da un riavvio riparte dopo 60 s (mai presa) o allo scadere della presa (5 minuti).
+- Dopo un riavvio il controllo può riprendere la lettura dopo 15 s (mai presa) o allo scadere della presa (5 minuti).
 - Se un tentativo restasse vivo oltre la presa la lettura AI potrebbe essere chiamata due volte; risponde uno
   solo. Con i timeout di oggi non succede: una sola lettura AI per messaggio, nessun nuovo tentativo, e prima della
   chiusura al più riscontro 7 s + `getFile` 7 s + download 30 s + OpenCode 90 s più il database, contro 5 minuti
@@ -143,7 +146,7 @@ distribuita** (dopo `ce72e58`): l'evento di testo o pulsante nasce già preso in
 - Un solo nuovo invio automatico; se non parte nemmeno quello, la risposta resta salvata e la proposta resta
   confermabile dal sito («Da confermare»).
 - Un media chiuso come `failed` (errore tecnico) o dal recupero dopo 30 minuti riceve un avviso; **se quell'avviso
-  non parte, nessuno lo rimanda**: la persona ha visto «ti rispondo qui tra poco» e poi nulla. Prima la riconsegna
+  non parte, nessuno lo rimanda**: la persona potrebbe vedere soltanto l'avviso iniziale. Prima la riconsegna
   di Telegram su 503 copriva questo caso; ora il 200 è già partito. Il nuovo invio del recupero riguarda solo le
   risposte `done`. Possibile seguito: estenderlo agli avvisi salvati.
 - Testo e pulsanti, **codice distribuito** (`ce72e58`): la ripresa dopo due minuti prende in carico l'evento (due

@@ -13,7 +13,7 @@ import { readTelegramChannel } from './telegram';
 import { sweepTelegramSoon } from './telegram-updates';
 
 const FIRST_MS = 5_000;
-const EVERY_MS = 60_000;
+const EVERY_MS = 30_000;
 let started = false;
 
 export function startTelegramRecovery(env: NodeJS.ProcessEnv = process.env): boolean {

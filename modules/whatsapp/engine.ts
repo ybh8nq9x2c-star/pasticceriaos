@@ -205,8 +205,13 @@ const gateNotice = (gate: Exclude<Gate, 'ok'>, channel: ChannelName): OutMessage
  */
 export type InboundOutcome = 'handled' | 'busy' | 'undelivered';
 const REDELIVERY_WINDOW_MS = 5 * 60_000;
-const afterDelivery = (delivered: boolean, event: Pick<repo.EventRow, 'created_at'>, deps: EngineDeps): InboundOutcome =>
-  delivered || deps.now().getTime() - new Date(event.created_at).getTime() >= REDELIVERY_WINDOW_MS ? 'handled' : 'undelivered';
+const afterDelivery = (delivered: boolean, event: repo.EventRow, deps: EngineDeps): InboundOutcome => {
+  if (delivered) return 'handled';
+  // La finestra dei 503 limita la riconsegna del webhook. Un media già acquisito ha invece ricevuto il 200,
+  // anche se dopo un riavvio è stato necessario attendere i cinque minuti della presa in carico.
+  if (deps.channel === 'telegram' && isAcquired(event)) return 'undelivered';
+  return deps.now().getTime() - new Date(event.created_at).getTime() >= REDELIVERY_WINDOW_MS ? 'handled' : 'undelivered';
+};
 
 /** Un evento non concluso si riprende solo dopo questo tempo, e uno solo alla volta (presa in carico). */
 const STALE_MS = 120_000;
@@ -318,14 +323,20 @@ async function settleRetake(link: repo.LinkRow, event: repo.EventRow): Promise<'
 }
 
 /** Riconsegna di una risposta salvata e non partita: identica, senza rielaborare, solo a chi può ancora riceverla. */
-async function resendStored(link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>, event: repo.EventRow, deps: EngineDeps): Promise<InboundOutcome> {
+async function resendStored(
+  link: repo.LinkRow, message: Pick<Inbound, 'userId' | 'phone'>, event: repo.EventRow, deps: EngineDeps,
+  select?: (reply: OutMessage[]) => OutMessage[],
+): Promise<InboundOutcome> {
   if (event.reply_sent || !Array.isArray(event.reply)) return 'handled';
   const recipient = { phone: message.phone, userId: message.userId };
   if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
   const gate = await recipientGate(link, message, event.reply);
   // Il contenuto memorizzato viene SOSTITUITO dall'avviso: nessuna riconsegna futura potrà rimandarlo.
   if (gate !== 'ok') return afterDelivery(await withhold(deps, recipient, event, link, gate), event, deps);
-  const sent = await deliver(deps.transport, recipient, event.reply as OutMessage[]);
+  // Il controllo precedente riguarda sempre la risposta intera, anche quando manca solo una parte.
+  const reply = event.reply as OutMessage[];
+  const messages = select ? select(reply) : reply;
+  const sent = messages.length > 0 && await deliver(deps.transport, recipient, messages);
   if (sent) await repo.patchEvent(event.id, { reply_sent: true });
   return afterDelivery(sent, event, deps);
 }
@@ -419,6 +430,8 @@ export async function acquireInbound(message: Inbound, deps: EngineDeps, replyTo
   });
   if (!duplicate) return { outcome: 'handled', eventId: event.id };
   if (event.link_id !== link.id) return none();
+  // Per i media Telegram il reinvio ha una sola porta (claimResend), anche se il webhook viene riconsegnato.
+  if (event.status === 'done' && channel === 'telegram' && isAcquired(event)) return none();
   if (event.status === 'done') return none(await resendStored(link, message, event, deps));
   if (event.status !== 'received') return none();
   if (!isAcquired(event)) {
@@ -480,14 +493,16 @@ export async function retryConcluded(message: Inbound, eventId: string, deps: En
   return reprocess(message, link, event, deps, fence);
 }
 
-/** Recupero: risposta salvata ma non partita (invio parziale o esito incerto). Un solo nuovo invio, identico. */
-export async function resendAcquired(message: Inbound, event: repo.EventRow, deps: EngineDeps): Promise<boolean> {
+/** Un solo reinvio della risposta salvata, limitato alle parti senza conferma se ne conosciamo gli esiti. */
+export async function resendAcquired(
+  message: Inbound, event: repo.EventRow, deps: EngineDeps, select?: (reply: OutMessage[]) => OutMessage[],
+): Promise<boolean> {
   const claimed = await repo.claimResend(event, deps.now());
   if (!claimed?.link_id) return false;
   const link = await repo.getLink(claimed.link_id);
   if (!link) return false;
   console.info('[whatsapp] risposta non partita: nuovo invio dal recupero', { event: event.id });
-  await resendStored(link, message, claimed, deps);
+  await resendStored(link, message, claimed, deps, select);
   return true;
 }
 
@@ -1083,7 +1098,10 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
     // L'istruzione è arrivata mentre la foto è ancora in lettura: vale come didascalia di quella foto.
     const reading = await repo.findMediaBeingRead(turn.link.id, new Date(turn.now.getTime() - LATE_CAPTION_MS).toISOString());
     if (reading && reading.id !== turn.event.id) {
-      turn.out.push(text(`Sto ancora leggendo ${reading.kind === 'image' ? 'la foto' : 'il documento'} che mi hai mandato: appena ho finito tengo conto di «${body.slice(0, 80)}».`));
+      const file = reading.kind === 'image' ? 'la foto' : 'il documento';
+      turn.out.push(text(turn.link.channel === 'telegram'
+        ? `Sto ancora leggendo ${file}. Terrò conto di «${body.slice(0, 80)}».`
+        : `Sto ancora leggendo ${file} che mi hai mandato: appena ho finito tengo conto di «${body.slice(0, 80)}».`));
       return;
     }
   }
