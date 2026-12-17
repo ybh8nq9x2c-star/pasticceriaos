@@ -6,6 +6,7 @@
 // prima di «consegnarla» (`reply`). Qui si traduce soltanto: nessuna regola, nessuna lettura.
 // =============================================================================
 import { uncertainOutcome, BUSY_APPLYING, STALE_APPLYING } from './render';
+import type { Receipt } from './contract';
 import type { WebButton, WebMessage, WebOutcome, WebThread } from './web-types';
 
 /** La parte di `EventRow` che serve al pannello. */
@@ -27,7 +28,7 @@ interface Acquired { caption?: string | null; filename?: string | null; text?: s
 export interface ThreadProposal {
   id: string;
   status: string;
-  receipt: { lines: string[] } | null;
+  receipt: Receipt | null;
   error: string | null;
   /** Conferma ferma oltre il tempo di una scrittura normale (`isInterrupted`). */
   interrupted: boolean;
@@ -44,7 +45,7 @@ export const confirmedProposal = (event: Pick<ThreadEvent, 'kind' | 'transcript'
   (event.kind === 'button' && CONFIRM_TAP.exec((event.transcript as { acquired?: Acquired } | null)?.acquired?.buttonId ?? '')?.[1]) || null;
 
 export function outcomeOf(p: ThreadProposal): WebOutcome | null {
-  if (p.status === 'applied') return { proposalId: p.id, status: 'applied', lines: ['Esito: fatto, una volta sola.', ...(p.receipt?.lines ?? [])] };
+  if (p.status === 'applied') return { proposalId: p.id, status: 'applied', lines: ['Esito: fatto, una volta sola.', ...(p.receipt?.ddt?.overview ?? p.receipt?.lines ?? [])] };
   if (p.status === 'applying') {
     return { proposalId: p.id, status: 'applying', lines: [p.interrupted ? 'La conferma è rimasta senza risposta: ne verifico l\'esito, senza ripeterla.' : 'La conferma è ancora in corso: l\'esito compare qui.'], ...(p.interrupted ? { verify: true } : {}) };
   }

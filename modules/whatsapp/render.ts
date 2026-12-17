@@ -4,13 +4,17 @@
 // al servizio di dominio: nessun testo libero di un modello.
 // =============================================================================
 import type { OutMessage } from './meta';
+import type { DdtCard, Receipt } from './contract';
 import { needsOriginalFile, siteLink } from './site-link';
 
 export const buttonId = (proposalId: string, revision: number, verb: string) => `p:${proposalId}:${revision}:${verb}`;
 
 export function parseButtonId(id: string): { proposalId: string; revision: number; verb: string; index: number | null } | null {
-  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit|resume|rows|remember|summary)(?::(\d{1,2}))?$/u.exec(id);
+  const m = /^p:([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}):(\d{1,6}):(confirm|fix|swap|cancel|choice|answer|calc|open|fit|resume|rows|remember|summary|items|prices|overview)(?::(\d{1,3}))?$/u.exec(id);
   if (!m) return null;
+  const page = m[3] === 'items' || m[3] === 'prices';
+  if (page && m[4] === undefined) return null;
+  if (!page && m[4] && (m[3] === 'overview' || m[3] === 'confirm' || m[4].length > 2)) return null;
   return { proposalId: m[1], revision: Number(m[2]), verb: m[3], index: m[4] === undefined ? null : Number(m[4]) };
 }
 
@@ -18,9 +22,47 @@ export function summaryText(title: string, lines: readonly string[], notes: read
   return [`*${title}*`, ...lines, ...notes.map((n) => `_${n}_`)].join('\n');
 }
 
+function detailButtons(id: string, revision: number, card: DdtCard) {
+  return [
+    ...(card.items.length ? [{ id: buttonId(id, revision, 'items:0'), title: 'Vedi prodotti' }] : []),
+    ...(card.prices.length ? [{ id: buttonId(id, revision, 'prices:0'), title: 'Vedi prezzi' }] : []),
+  ];
+}
+
+export function receiptMessage(id: string, revision: number, receipt: Receipt, channel: ChannelName, intro?: string): OutMessage {
+  if (channel === 'whatsapp' || !receipt.ddt) return text(intro ?? '', ...receipt.lines);
+  const buttons = detailButtons(id, revision, receipt.ddt);
+  const body = [intro, ...receipt.ddt.overview].filter(line => line !== undefined).join('\n');
+  return buttons.length ? { type: 'buttons', body, buttons } : text(body);
+}
+
+/** La pagina conserva assieme quantità, lotti e conversione della stessa riga. */
+export function ddtPage(id: string, revision: number, card: DdtCard, section: 'items' | 'prices', index: number): OutMessage {
+  const pages: string[][] = [];
+  for (const entry of card[section]) {
+    const last = pages.at(-1);
+    if (!last || last.length >= 5 || last.join('\n\n').length + entry.length > 3100) pages.push([entry]);
+    else last.push(entry);
+  }
+  const go = (i: number, title: string) => ({ id: buttonId(id, revision, `${section}:${i}`), title });
+  const title = section === 'items' ? 'Prodotti' : 'Prezzi del DDT';
+  const page = pages[index];
+  return {
+    type: 'buttons',
+    body: page
+      ? [card.overview[0], `*${title} · ${index + 1}/${pages.length}*`, '', page.join('\n\n')].join('\n')
+      : 'Questa pagina non è disponibile.',
+    buttons: [
+      ...(page && index > 0 ? [go(index - 1, 'Indietro')] : []),
+      ...(page && index + 1 < pages.length ? [go(index + 1, 'Avanti')] : []),
+      { id: buttonId(id, revision, 'overview'), title: 'Torna al riepilogo' },
+    ],
+  };
+}
+
 export function proposalMessage(args: {
   proposalId: string; revision: number; title: string; lines: readonly string[]; notes?: readonly string[]; confirmLabel: string; canFix: boolean;
-  channel?: ChannelName; actionId?: string; hasSource?: boolean; stockPlan?: boolean;
+  channel?: ChannelName; actionId?: string; hasSource?: boolean; stockPlan?: boolean; ddt?: DdtCard;
 }): OutMessage {
   // «Annulla» come seconda scelta è ambiguo quando la conferma è già un annullamento.
   const cancel = /^annulla/iu.test(args.confirmLabel) ? 'Lascia stare' : 'Annulla';
@@ -29,6 +71,23 @@ export function proposalMessage(args: {
   const url = args.channel === 'telegram' && !original
     ? siteLink(`/activity?coda=oggi&proposta=${args.proposalId}&revisione=${args.revision}`)
     : null;
+  if (args.ddt && args.actionId === 'receipts.practice' && (args.channel === 'telegram' || args.channel === 'web')) {
+    const id = (verb: string) => buttonId(args.proposalId, args.revision, verb);
+    return {
+      type: 'buttons',
+      body: [
+        ...args.ddt.overview,
+        ...(args.notes ?? []).map(n => `_${n}_`),
+        ...(url ? [`Apri il riepilogo nell’app · ${url}`] : []),
+      ].join('\n'),
+      buttons: [
+        ...detailButtons(args.proposalId, args.revision, args.ddt),
+        { id: id('confirm'), title: args.confirmLabel },
+        ...(args.canFix ? [{ id: id('fix'), title: 'Correggi' }] : []),
+        { id: id('cancel'), title: cancel },
+      ],
+    };
+  }
   const handoff = original
     ? 'Il file originale è in questa chat. Conferma qui sul riepilogo.'
     : url ? `Apri lo stesso riepilogo nell’app · ${url}` : null;

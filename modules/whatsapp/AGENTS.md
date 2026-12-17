@@ -1278,6 +1278,17 @@ Per più DDT dello stesso ordine, il ritorno alla pratica si basa sul documento 
   Si divide il netto per la quantità del DDT moltiplicata per il formato scelto. Il residuo contato non incide sul prezzo.
 - Collaudo: `__integration__/37-ddt-pratica-da-foto.itest.ts` (demo + matrice §7).
 
+### Riepilogo dei DDT lunghi in chat
+
+- Con più di cinque righe, Telegram e la chat del sito mostrano fornitore, date, importi disponibili,
+  anomalie ed effetti della conferma. La scheda `ddt` si aggiunge al testo integrale di proposta e ricevuta.
+  Il sito conserva `lines` complete. Per WhatsApp resta il testo integrale.
+- «Vedi prodotti» e «Vedi prezzi» aprono al massimo cinque voci per pagina. I pulsanti `items`, `prices`
+  e `overview` leggono la stessa proposta e revisione del collegamento attivo. Saltano il recupero
+  delle conferme interrotte. Dopo la registrazione mostrano solo la ricevuta e i dettagli.
+- Le prove 17 e 37 verificano i canali, la navigazione e le correzioni. I test unitari dedicati sono
+  `ddt-card.test.ts` e `telegram-ddt.test.ts`.
+
 ### DDT precedenti a oggi, confezioni e prezzi provvisori (147 e 148)
 
 - Se la descrizione riporta «PZ.2000» e sul DDT compare un’unità, `practice_pack_unit` chiede come contare la merce.

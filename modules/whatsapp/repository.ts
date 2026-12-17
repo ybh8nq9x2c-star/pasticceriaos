@@ -8,6 +8,7 @@
 // qui serve solo a riconoscere il mittente e a tenere eventi e proposte.
 // =============================================================================
 import 'server-only';
+import type { Receipt } from './contract';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
@@ -91,7 +92,7 @@ export interface ProposalRow {
   revision: number;
   status: ProposalStatus;
   request_key: string;
-  receipt: { lines: string[] } | null;
+  receipt: Receipt | null;
   error: string | null;
   expires_at: string;
   created_at: string;
@@ -538,8 +539,8 @@ export async function memberReceipts(userId: string, orgId: string) {
     .eq('user_id', userId).eq('organization_id', orgId).eq('status', 'applied').eq('kind', 'write')
     .not('receipt', 'is', null).order('applied_at', { ascending: false }).limit(5);
   if (error) throw mapSupabaseError(error);
-  const receipts = (data ?? []) as { id: string; receipt: { lines: string[] }; applied_at: string }[];
-  return receipts.map(p => ({ id: p.id, lines: p.receipt.lines, at: p.applied_at }));
+  const receipts = (data ?? []) as { id: string; receipt: Receipt; applied_at: string }[];
+  return receipts.map(p => ({ id: p.id, lines: p.receipt.lines, at: p.applied_at, overview: p.receipt.ddt?.overview }));
 }
 
 export function memberQuestions(active: Awaited<ReturnType<typeof memberOpenWork>>) {
@@ -667,6 +668,16 @@ export async function listOpenAppDrafts(userId: string, organizationId: string):
     .order('updated_at', { ascending: false }).limit(50);
   if (error) throw mapSupabaseError(error);
   return (data ?? []) as ProposalRow[];
+}
+
+/** Una correzione esplicita può riguardare un DDT precedente alle ultime dieci proposte. */
+export async function latestPracticeEdit(linkId: string): Promise<ProposalRow | null> {
+  const { data, error } = await db().from('whatsapp_proposals').select('*')
+    .eq('link_id', linkId).eq('status', 'open').eq('kind', 'write').eq('action_id', 'receipts.practice')
+    .eq('pending->>field', 'amend').gt('expires_at', new Date().toISOString())
+    .order('updated_at', { ascending: false }).limit(1).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data as ProposalRow | null;
 }
 
 export async function listOpenProposals(linkId: string): Promise<ProposalRow[]> {

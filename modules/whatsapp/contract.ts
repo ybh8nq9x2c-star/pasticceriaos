@@ -86,8 +86,16 @@ export interface SimulationView {
   fitLabel?: string | null;
 }
 
+/** Contenuto per la chat. La proposta completa resta in lines, i dati da applicare in resolved. */
+export interface DdtCard {
+  overview: string[];
+  items: string[];
+  prices: string[];
+  priceNotice?: string;
+}
+
 export type PreviewResult<R> =
-  | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown; sim?: SimulationView }
+  | { kind: 'ready'; title: string; lines: string[]; confirmLabel: string; resolved: R; state: unknown; sim?: SimulationView; ddt?: DdtCard }
   | { kind: 'blocked'; message: string }
   | { kind: 'choose'; question: string; options: ChooseOption[] }
   | {
@@ -102,6 +110,7 @@ export type PreviewResult<R> =
   | { kind: 'continue'; preface: string; next: { actionId: string; payload: Record<string, unknown> } };
 
 export interface Receipt {
+  ddt?: DdtCard;
   /** Esito verificato, già in forma di messaggio. */
   lines: string[];
   /**

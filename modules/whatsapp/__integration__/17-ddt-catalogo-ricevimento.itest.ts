@@ -20,7 +20,7 @@ import { COLUMNS_ISSUES, COLUMNS_ROWS, columnsDeliveredToday, type ColumnsDdt } 
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
-import { addMember, body as rawBody, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, titleId, verbId, type Member, type MimoScript, type World } from './world';
+import { addMember, body as rawBody, buttonsOf, count, createWorld, linkTelegramChat, png, stockOf, titleId, verbId, WEB_UNDER_TEST, type Member, type MimoScript, type World } from './world';
 
 afterEach(() => { vi.restoreAllMocks(); });
 
@@ -137,10 +137,23 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
     const summary = await settle(e, dump('0,25 kg', await e.chat.say('0,25 kg')));
     dump('riepilogo', summary);
     const shown = body(summary);
-    expect(shown).toMatch(/Registra carico · DDT 5101 · Molino Verdi/);
-    expect(shown).toMatch(/Pronte da caricare \(15\):/);
-    expect(shown).toMatch(/r\.1 nuovo «Farina 00 sacco 10kg» · 40 kg/);
-    expect(shown).toMatch(/r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
+    if (WEB_UNDER_TEST) {
+      expect(shown).toMatch(/DDT 5101 · Molino Verdi[\s\S]*15 righe[\s\S]*14 prodotti/u);
+      expect(shown).not.toContain('Farina 00 sacco');
+      const first = await e.chat.tap(titleId(summary, 'Vedi prodotti'));
+      expect(body(first)).toMatch(/Farina 00 sacco 10kg.*40 kg/u);
+      const second = await e.chat.tap(titleId(first, 'Avanti'));
+      expect(body(second)).toMatch(/Pasta vaniglia barattolo 250gr.*0,25 kg/u);
+      expect(hasConfirm(second)).toBe(false);
+      const back = await e.chat.tap(titleId(second, 'Torna al riepilogo'));
+      expect(verbId(back, 'confirm')).toBe(verbId(summary, 'confirm'));
+      expect(body(await e.chat.tap(titleId(back, 'Vedi prezzi')))).toContain('46,44 €');
+    } else {
+      expect(shown).toMatch(/Registra carico · DDT 5101 · Molino Verdi/);
+      expect(shown).toMatch(/Pronte da caricare \(15\):/);
+      expect(shown).toMatch(/r\.1 nuovo «Farina 00 sacco 10kg» · 40 kg/);
+      expect(shown).toMatch(/r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
+    }
     expect(shown).not.toMatch(/Restano aperte|Lettura parziale|IBAN|Tel\./);
     expect(titles(summary)).toContain('Registra carico');
     // Una sola lettura; fino a «Registra carico» nessun movimento di magazzino.
@@ -149,8 +162,16 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
 
     const done = dump('Registra carico', await e.chat.tap(verbId(summary, 'confirm')));
     const receiptText = body(done);
-    expect(receiptText).toMatch(/DDT 5101 di Molino Verdi: merce registrata a magazzino\./);
-    expect(receiptText).toMatch(/Righe ancora aperte: nessuna\./);
+    if (WEB_UNDER_TEST) {
+      expect(receiptText).toContain('Carico registrato · DDT 5101');
+      expect(receiptText).toContain('Pratica chiusa.');
+      const detail = await e.chat.tap(titleId(done, 'Vedi prodotti'));
+      expect(body(detail)).toMatch(/Farina 00 sacco 10kg.*40 kg/u);
+      expect(hasConfirm(await e.chat.tap(titleId(detail, 'Torna al riepilogo')))).toBe(false);
+    } else {
+      expect(receiptText).toMatch(/DDT 5101 di Molino Verdi: merce registrata a magazzino\./);
+      expect(receiptText).toMatch(/Righe ancora aperte: nessuna\./);
+    }
 
     const products = await productsOf(e);
     expect(products).toHaveLength(15);
@@ -222,11 +243,20 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
     expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
     const summary = await settle(e, dump('Lascia aperta', await e.chat.tap(titleId(asked, 'Lascia aperta'))));
     const shown = body(dump('5120 riepilogo', summary));
-    expect(shown).toMatch(/Pronte da caricare \(14\):/);
-    expect(shown).toMatch(/Restano aperte, non le carico \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr — Lasciata aperta: confezione da convertire/);
-    expect(shown).toMatch(/carico a magazzino 14 righe\. La pratica resta aperta per ciò che manca\./);
+    if (WEB_UNDER_TEST) {
+      expect(shown).toContain('Escludo dal carico 1 riga da completare.');
+      expect(shown).toContain('Carico 14 righe');
+      expect(shown).toContain('La pratica resta aperta.');
+      const first = await e.chat.tap(titleId(summary, 'Vedi prodotti'));
+      const second = await e.chat.tap(titleId(first, 'Avanti'));
+      expect(body(second)).toMatch(/8\. Pasta vaniglia barattolo 250gr · Esclusa dal carico · Lasciata aperta: confezione da convertire/u);
+    } else {
+      expect(shown).toMatch(/Pronte da caricare \(14\):/);
+      expect(shown).toMatch(/Restano aperte, non le carico \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr — Lasciata aperta: confezione da convertire/);
+      expect(shown).toMatch(/carico a magazzino 14 righe\. La pratica resta aperta per ciò che manca\./);
+    }
     const done = dump('5120 carico', await e.chat.tap(verbId(summary, 'confirm')));
-    expect(body(done)).toMatch(/Righe ancora aperte \(1\):/);
+    expect(body(done)).toMatch(WEB_UNDER_TEST ? /1 riga ancora aperta/ : /Righe ancora aperte \(1\):/);
     expect(body(done)).not.toMatch(/Pratica chiusa/);
     const [receipt] = await receiptsOf(e, '5120');
     expect(receipt.status).toBe('partial');
@@ -247,8 +277,16 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
     expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
     const summary = await settle(e, dump('0,25 kg', await e.chat.say('0,25 kg')));
     const shown = body(dump('5120 riepilogo 2', summary));
-    expect(shown).toMatch(/Pronte da caricare \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
-    expect(shown).toMatch(/carico a magazzino una riga\. La pratica si chiude\./);
+    if (WEB_UNDER_TEST) {
+      expect(shown).toContain('Carico 1 riga');
+      expect(shown).toContain('La pratica si chiude.');
+      const detail = await e.chat.tap(titleId(summary, 'Vedi prodotti'));
+      expect(body(detail)).toMatch(/8\. .*Pasta vaniglia barattolo 250gr.*0,25 kg/u);
+      expect(body(detail)).not.toContain('Farina 00 sacco');
+    } else {
+      expect(shown).toMatch(/Pronte da caricare \(1\):\n• r\.8 [^\n]*Pasta vaniglia barattolo 250gr[^\n]* · 0,25 kg/);
+      expect(shown).toMatch(/carico a magazzino una riga\. La pratica si chiude\./);
+    }
     await e.chat.tap(verbId(summary, 'confirm'));
     const found = await receiptsOf(e, '5120');
     expect(found).toHaveLength(1);
@@ -265,13 +303,18 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
     const again = await photoAndOpen(e.chat, null, ARRIVED, bytes);
     // Stesso file: nessuna seconda lettura.
     expect(e.chat.mimoCalls).toBe(calls);
-    expect(body(dump('stessa foto', again))).toMatch(/DDT 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
-    expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
+    if (WEB_UNDER_TEST) {
+      expect(body(again)).toContain('DDT 5120 · Molino Verdi');
+      expect(body(again)).toMatch(/Merce già registrata.*Nessun secondo carico\./u);
+    } else {
+      expect(body(dump('stessa foto', again))).toMatch(/DDT 5120 di Molino Verdi è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+      expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
+    }
     expect(hasConfirm(again)).toBe(false);
     // Un'altra foto dello stesso documento (file diverso, stessa identità): si legge, ma l'esito è lo stesso.
     const second = await photoAndOpen(e.chat, { text: columnsDeliveredToday({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
     expect(e.chat.mimoCalls).toBe(calls + 1);
-    expect(body(second)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
+    expect(body(second)).toMatch(WEB_UNDER_TEST ? /Merce già registrata.*Nessun secondo carico\./u : /è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(hasConfirm(second)).toBe(false);
     expect(await movements(e)).toBe(moved);
     expect(await receiptsOf(e, '5120')).toHaveLength(1);
@@ -1033,7 +1076,7 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
 });
 
 // ─────────────────────────────────────────────────────────────────────────────
-describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi effetti (16)', () => {
+describe('Telegram e WhatsApp simulato, stessi dati ed effetti (16)', () => {
   interface Sent { text: string; buttons: TelegramButton[] }
   const CHAT = 720_000_000 + Math.floor(Math.random() * 70_000_000);
   const sent: Sent[] = [];
@@ -1087,7 +1130,7 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
   });
   afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
 
-  it('catalogo vuoto, 15 righe: stesso menu, stessa domanda, stesso riepilogo, stessa ricevuta, stessi prodotti e giacenze', async () => {
+  it('catalogo vuoto e 15 righe, su Telegram i dettagli si aprono dai pulsanti e le giacenze coincidono', async () => {
     const script = (): MimoScript => ({ text: columnsDeliveredToday({ number: '5901' }), issues: COLUMNS_ISSUES });
     const waMenu = await wa.chat.photo(script());
     const tgMenu = await tgPhoto(script());
@@ -1104,16 +1147,48 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
     const tgSave = await tgSay('0,25 kg');
     same(tgSave, waSave);
     expect(tgTitles(tgSave)).toEqual(titles(waSave));
-    // «Salva» nella pratica, poi il riepilogo: stessi testi e pulsanti sui due canali.
+    // Dopo «Salva» Telegram mostra solo il riepilogo. La scheda nell’app conserva tutte le righe.
     const waSummary = await wa.chat.tap(verbId(waSave, 'confirm'));
     const tgSummary = await tgTap(tgSave, 'Salva');
-    same(tgSummary, waSummary);
-    expect(tgTitles(tgSummary)).toEqual(titles(waSummary));
+    const card = tgSummary.filter(m => m.buttons.length);
+    expect(card).toHaveLength(1);
+    expect(tgTitles(card)).toEqual(WEB_UNDER_TEST ? titles(waSummary) : ['Vedi prodotti', 'Vedi prezzi', ...titles(waSummary)]);
+    expect(card[0].text).toContain('DDT 5901 · Molino Verdi');
+    expect(card[0].text).toContain('15 righe');
+    // La vaniglia è già stata creata quando l’operatore ha indicato 0,25 kg.
+    expect(await productsOf(twin)).toHaveLength(1);
+    expect(card[0].text).toContain('14 prodotti');
+    expect(card[0].text).toContain('La pratica si chiude.');
+    expect(card[0].text).not.toMatch(/Farina 00 sacco|sconto|€\/kg/u);
+    const [proposal] = await twin.site(() => listMyProposals());
+    if (WEB_UNDER_TEST) {
+      const [inApp] = await wa.site(() => listMyProposals());
+      expect(inApp.lines).toEqual(proposal.lines);
+    } else {
+      expect(buttonsOf(waSummary).body).toBe(['*' + proposal.title + '*', ...proposal.lines].join('\n'));
+    }
+    const products = await tgTap(card, 'Vedi prodotti');
+    expect(tgTexts(products).join('\n')).toMatch(/Farina 00 sacco 10kg.*40 kg/u);
+    const next = await tgTap(products, 'Avanti');
+    expect(tgTexts(next).join('\n')).toMatch(/Pasta vaniglia barattolo 250gr.*0,25 kg/u);
+    const back = await tgTap(next, 'Torna al riepilogo');
+    expect(back).toEqual(card);
+    expect(await movements(twin)).toBe(0);
 
     const waDone = await wa.chat.tap(verbId(waSummary, 'confirm'));
-    const tgDone = await tgTap(tgSummary, 'Registra carico');
-    same(tgDone, waDone);
-    expect(tgDone.map((m) => m.text).join('\n')).toMatch(/merce registrata a magazzino/);
+    const tgDone = await tgTap(back, 'Registra carico');
+    expect(tgDone).toHaveLength(1);
+    expect(tgTitles(tgDone)).toEqual(['Vedi prodotti', 'Vedi prezzi']);
+    expect(tgDone[0].text).toContain('Carico registrato · DDT 5901');
+    expect(tgDone[0].text).toContain('15 righe caricate');
+    expect(tgDone[0].text).toContain('Pratica chiusa.');
+    if (WEB_UNDER_TEST) {
+      expect(tgTitles(tgDone)).toEqual(titles(waDone));
+      expect(body(waDone)).toContain('15 righe caricate');
+    } else {
+      const { data: saved } = await twin.db.from('whatsapp_proposals').select('receipt').eq('id', proposal.id).single();
+      expect(neutral(saved!.receipt.lines.join('\n'))).toEqual(neutral(body(waDone)));
+    }
 
     const names = (list: Product[]) => list.map((p) => `${p.name}|${p.sku}|${p.unit}`).sort();
     expect(names(await productsOf(twin))).toEqual(names(await productsOf(wa)));

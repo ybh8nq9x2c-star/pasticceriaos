@@ -162,14 +162,14 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
   if (row && row.fingerprint !== seen) {
     row = await repo.transitionProposal(row.id, { status: 'open', revision: row.revision, notExpired: true }, {
       revision: row.revision + 1, fingerprint: seen, summary: summaryText(r.title, r.lines),
-      payload: { ...row.payload, draft: { actionId: PRACTICE, payload: out.payload }, title: r.title, lines: r.lines, confirmLabel: r.confirmLabel },
+      payload: { ...row.payload, draft: { actionId: PRACTICE, payload: out.payload }, title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, ddt: r.ddt },
     });
     if (!row) return { outcome: 'closed', message: 'La proposta è cambiata. Riapri la pratica per controllare le quantità.' };
   }
   if (!row) {
     const stored: StoredPayload = {
       draft: { actionId: PRACTICE, payload: out.payload }, frame: null, notes: [],
-      title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, origin: 'site',
+      title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, ddt: r.ddt, origin: 'site',
     } as unknown as StoredPayload;
     row = await repo.insertProposal({
       organizationId: session.organizationId, linkId: null, userId: session.userId, kind: 'write', actionId: PRACTICE,

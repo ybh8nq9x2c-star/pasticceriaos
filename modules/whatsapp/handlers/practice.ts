@@ -29,6 +29,8 @@ import { documentSupplier, matchSuppliers, spokenSupplier, supplierKey, supplier
 import { answerQty, fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { arrivalChoice, checkSharedOrder, orderForDdt } from './shared-arrival';
+import { ddtPreview } from './ddt-preview';
+import { closedDdtMessage, longDdt, receiptOverview } from './ddt-receipt';
 import { practiceLink, siteLink } from '../site-link';
 import { WRITERS, blocked, type ActionContext, type PreviewResult, type WriteAction } from '../contract';
 
@@ -128,8 +130,13 @@ function closedHints(p: PracticeState, today: string): string[] {
 }
 
 /** La pratica è chiusa: l'esito, senza pulsanti di conferma (mai un secondo carico). */
-async function alreadyReceived(receiptId: string, name: string, how: string, today: string, documentId: string | null): Promise<PreviewResult<OpenResolved>> {
+async function alreadyReceived(receiptId: string, name: string, how: string, ctx: ActionContext, documentId: string | null): Promise<PreviewResult<OpenResolved>> {
   const p = await loadPractice(receiptId, documentId);
+  const { today } = ctx;
+  if ((ctx.channel === 'telegram' || ctx.channel === 'web') && longDdt(p)) {
+    const prices = missingPrices(p).length ? ['Riprendi la pratica per completare i prezzi sul DDT.'] : priceHint(p.number, p.lines.some(l => (l.read?.normalized ?? 0) > 0));
+    return { kind: 'done', message: closedDdtMessage(p, today, prices, how) };
+  }
   const link = practiceLink(p.id, p.documentId);
   const document = ddtLink(p.documentId);
   return {
@@ -186,7 +193,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   const sameFile = ctx.source.sha256 ? await documentBySha(ctx.source.sha256) : null;
   const existing = sameFile ? await practiceOfDocument(sameFile) : null;
   if (existing && sameFile) {
-    if (practiceClosed(await loadPractice(existing.id, sameFile))) return alreadyReceived(existing.id, name, 'con questa stessa foto', ctx.today, sameFile);
+    if (practiceClosed(await loadPractice(existing.id, sameFile))) return alreadyReceived(existing.id, name, 'con questa stessa foto', ctx, sameFile);
     return {
       kind: 'continue',
       preface: [`Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`, ddtLink(sameFile)].filter(Boolean).join('\n'),
@@ -205,7 +212,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       const mine = payload.lines.map((l) => keyOf(l.description));
       const same = mine.filter((d, i) => theirs[i] === d).length;
       const all = same === mine.length && theirs.length === mine.length;
-      if (all && practiceClosed(current)) return alreadyReceived(current.id, name, 'da un\'altra foto con le stesse righe', ctx.today, current.documentId);
+      if (all && practiceClosed(current)) return alreadyReceived(current.id, name, 'da un\'altra foto con le stesse righe', ctx, current.documentId);
       if (all) {
         return {
           kind: 'continue',
@@ -381,6 +388,13 @@ const leftOpen = (l: PracticeLineState) => (l.openReason ?? '').startsWith(LEFT_
 /** Le righe del foglio ancora da lavorare (nulla caricato, non lasciate aperte). */
 // Una riga già caricata, anche solo nelle sue parti (residuo a zero: la riga resta a 0, le parti fuori ordine caricate), non si ripropone.
 const workable = (p: PracticeState) => p.lines.filter((l) => l.read && loadedOf(l) <= EPS && !leftOpen(l));
+
+/** Un totale da solo non corregge la ripartizione tra lotti né le righe già registrate. */
+export function practiceEditHint(line: PracticeLineState): string | null {
+  if (loadedOf(line) > EPS || leftOpen(line)) return `Per modificare la riga ${line.position}, apri il ricevimento nell’app.`;
+  if (lotsOf(line).length > 1) return `La riga ${line.position} ha più lotti. Correggi le quantità dei singoli lotti nel ricevimento nell’app.`;
+  return null;
+}
 
 interface Question { kind: PracticeAnswer['kind'] | 'pack_unit' | 'remember' | 'supplier_missing' | 'residual'; line: PracticeLineState | null; similar?: PracticeLineState[] }
 
@@ -859,8 +873,15 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
   }
   const ready: string[] = [];
   const expired: string[] = [];
-  const checkExpiry = (l: PracticeLineState, lot: string | null, expiry: string | null) => {
-    if (isExpired(expiry, today)) expired.push(`• ${headOf(l)} · ${lot ? 'lotto ' + lot : 'lotto senza codice'} già scaduto il ${dmy(expiry)}`);
+  const expiredLots: string[] = [];
+  const differences: string[] = [];
+  const priceChecks: number[] = [];
+  const rowPrices = new Map<number, ReturnType<typeof priceFacts>>();
+  const items = new Map<number, string>();
+  const checkExpiry = (l: PracticeLineState, lot: string | null, expiry: string | null, amount: number, unit: UnitOfMeasure) => {
+    if (!isExpired(expiry, today)) return;
+    expired.push(`• ${headOf(l)} · ${lot ? 'lotto ' + lot : 'lotto senza codice'} già scaduto il ${dmy(expiry)}`);
+    if (amount > EPS) expiredLots.push(`Riga ${l.position} · ${nameOf(l)} · ${qty(amount, unit)}\nLotto${lot ? ' ' + lot : ''} scaduto il ${dmy(expiry)}.`);
   };
   const conversions: string[] = [];
   const open: string[] = [];
@@ -873,7 +894,7 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
   for (const l of rest) {
     const s = sheetOf(l)!;
     const docInLine = documentQuantity(s, l.unit, l.packSize);
-    checkExpiry(l, l.lot, l.expiry);
+    checkExpiry(l, l.lot, l.expiry, round4(l.qtyReceived - l.qtyPosted), l.unit);
     const reason = docInLine !== null && l.qtyReceived < docInLine - EPS ? `arrivati ${qty(l.qtyReceived, l.unit)} su ${qty(docInLine, l.unit)} del DDT` : null;
     // Con l'ordine, la differenza oltre il residuo entra separata (come sulle righe nuove): mai un riepilogo che il database rifiuta (P0046).
     const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
@@ -887,6 +908,10 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
       ...(oli ? { seenOrderReceived: oli.quantityReceived } : {}),
     });
     ready.push(`• r.${l.position} ${nameOf(l)} · ${qty(delta, l.unit)} · già caricati ${qty(l.qtyPosted, l.unit)}${extra !== null ? ` (${splitText(round4(delta - extra), extra, l.unit)})` : ''}${reason ? ` — ${reason}` : ''}`);
+    const row = ready.at(-1)!;
+    const lot = lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
+    items.set(l.position!, [row, lot, isExpired(l.expiry, today) && '⚠️ Lotto scaduto'].filter(Boolean).join('\n'));
+    differences.push(row);
   }
   for (const l of workable(p)) {
     const s = sheetOf(l)!;
@@ -962,9 +987,15 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
     });
     if (product.link === 'new') creating++;
     const target = product.link === 'existing' ? state.products.find((x) => x.id === product.productId)?.name ?? nameOf(l) : product.link === 'new' ? `nuovo «${product.newName}»` : nameOf(l);
-    if (total === null) { open.push(`• r.${l.position} ${target} — ${reason}`); continue; }
+    if (total === null) {
+      open.push(`• r.${l.position} ${target} — ${reason}`);
+      items.set(l.position!, `${l.position}. ${target} · Esclusa dal carico · ${reason}`);
+      continue;
+    }
+    const before = expiredLots.length;
     if (total > EPS) {
-      for (const batch of lotsCmd ?? [l]) checkExpiry(l, batch.lot, batch.expiry);
+      if (lotsCmd) for (const batch of lotsCmd) checkExpiry(l, batch.lot, batch.expiry, batch.quantity, stockUnit);
+      else checkExpiry(l, l.lot, l.expiry, total, stockUnit);
     }
     // Più lotti e una parte fuori ordine: dove va ogni kg, lotto per lotto, prima del tocco.
     const split = lotsCmd && extra !== null ? splitLotsOnOrder(lotsCmd, round4(total - extra)).filter((x) => x.quantity > EPS) : null;
@@ -975,6 +1006,7 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
       : lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
     const ordered = oli ? ` (ordinati ${qty(oli.quantity, oli.unitSnapshot)})` : order ? ' (non nell\'ordine)' : '';
     const documented = initial && docInLine !== null ? ` (sul DDT ${qty(docInLine, stockUnit)})` : '';
+    const start = ready.length;
     ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${documented}${split ? ' sul DDT' : ''}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown && !split ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
     if (split) {
       const on = split.filter((x) => !x.off);
@@ -982,13 +1014,37 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
       if (on.length > 0) ready.push(`   sull'ordine ${qty(round4(total - extra!), stockUnit)}: ${partText(on)}`);
       ready.push(`   ${qty(extra!, stockUnit)} fuori ordine, dalla riga del DDT: ${partText(off)}`);
     }
+    const priorConversions = conversions.length;
     if (l.packSize && s.quantity !== null && (initial || suggestedPack(s.description, s.unit ?? s.unitSaid, s.quantity))) {
       conversions.push(`• ${nameOf(l)} · ${s.quantity} × ${l.packSize} = ${qty(docInLine!, stockUnit)} sul documento${l.packSize === 1 ? ' (ogni confezione vale un pezzo)' : ''}.`);
     } else if (l.packSize && s.unitSaid && s.quantity !== null) {
       conversions.push(`• ${nameOf(l)}: Sul DDT: ${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${pieces(l, stockUnit)} (1 ${s.unitSaid} = ${formatQty(l.packSize)} ${stockUnit}${l.packBasis === 'remembered' ? ', formato ricordato' : ''})`);
     }
+    const name = product.link === 'new' ? product.newName : target;
+    const row = [
+      `${l.position}. ${name} · ${qty(total, stockUnit)}${documented}${ordered}${product.link === 'new' ? ' · Nuovo' : ''}`,
+      ...(split ? ready.slice(start + 1) : [
+        ...(extra !== null ? [splitText(round4(total - extra), extra, stockUnit)] : []),
+        ...(lotsShown ? [lotsShown] : []),
+      ]),
+      ...(reason ? [reason] : []),
+    ];
+    if (conversions.length !== priorConversions) {
+      const pack = l.packSize && s.unitSaid && s.quantity !== null && docInLine === total && !initial
+        ? `${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) = ${formatQty(total)} ${pieces(l, stockUnit)}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}`
+        : conversions.at(-1)!;
+      row.push(pack);
+    }
+    if (expiredLots.length > before) row.push('⚠️ Lotto scaduto');
+    items.set(l.position!, row.join('\n'));
+    let difference = reason;
+    if (extra !== null) difference = `${qty(extra, stockUnit)} fuori ordine`;
+    else if (order && !oli) difference = 'fuori ordine';
+    else if (!initial && docInLine !== null && total > docInLine + EPS) difference = `arrivati ${qty(total, stockUnit)} su ${qty(docInLine, stockUnit)} del DDT`;
+    if (difference) differences.push(`Riga ${l.position} · ${name} · ${difference}`);
     // Prezzo: sul documento, normalizzato sulla quantità DEL DOCUMENTO (mai sulla ricevuta).
     const facts = priceFacts(s, stockUnit, l.packSize);
+    rowPrices.set(l.position!, facts);
     if (facts.status !== 'unknown' || facts.lineNet !== null) {
       const docStock = documentQuantity(s, stockUnit, l.packSize);
       prices.push({ position: l.position!, normalized: facts.normalized, normalizedUnit: facts.normalizedUnit, quantity: docStock, unit: docStock !== null ? stockUnit : null, name: nameOf(l) });
@@ -996,7 +1052,10 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
     }
   }
   const leftAlready = p.lines.filter((l) => l.read && leftOpen(l));
-  for (const l of leftAlready) open.push(`• r.${l.position} ${nameOf(l)} — ${l.openReason}`);
+  for (const l of leftAlready) {
+    open.push(`• r.${l.position} ${nameOf(l)} — ${l.openReason}`);
+    items.set(l.position!, `${l.position}. ${nameOf(l)} · Esclusa dal carico · ${l.openReason}`);
+  }
   const sheet = p.lines.flatMap((l) => (l.read ? [sheetOf(l)!] : []));
   const a = p.document?.amounts;
   const eur = (v: number | null | undefined) => (v === null || v === undefined ? '—' : `${v.toFixed(2).replace('.', ',')} €`);
@@ -1023,7 +1082,30 @@ async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake,
   };
   const repeat = initial ? null : await receiving.previewRepeat(command);
   if (repeat) command.repeatReview = repeat.review;
+  // I prezzi sono quelli del documento, anche per le righe rimaste aperte o caricate in precedenza.
+  const detailPrices: string[] = [];
+  if (longDdt(p)) {
+    for (const l of p.lines) {
+      if (!l.read) continue;
+      const facts = rowPrices.get(l.position!) ?? priceFacts(sheetOf(l)!, l.unit, l.packSize);
+      const label = priceText(facts);
+      if (!label) continue;
+      if (facts.status === 'to_verify') priceChecks.push(l.position!);
+      detailPrices.push(`${l.position}. ${nameOf(l)}\n${label}${facts.status === 'to_verify' ? ' · ⚠️ Da verificare' : ''}`);
+    }
+  }
+  const ddt = longDdt(p) ? ddtPreview({
+    number: p.number, supplier: p.supplierName!, date: p.date, delivery: p.document?.deliveryDate ?? null,
+    orderDate: order?.orderDate ?? null, amounts: a, goods, initial, loading: loading.length, moves, creating,
+    zero: initial ? lines.length - loading.length : 0, open: open.length, partial, stays, foreign: p.foreignPending.length,
+    repeat: repeat?.message, expired: expiredLots, differences, checkPrices: priceChecks, prices: detailPrices,
+    items: [
+      ...[...items].sort(([i], [j]) => i - j).map(([, row]) => row.replace(/^• r\.(\d+) /u, '$1. ')),
+      ...p.foreignPending.map(x => `Altro DDT${x.documentNumber ? ' ' + x.documentNumber : ''} · ${x.description} · ${qty(x.quantity, x.unit)} · Resta in bozza`),
+    ],
+  }) : undefined;
   return {
+    ...(ddt ? { ddt } : {}),
     kind: 'ready',
     title: `${initial ? 'Giacenze iniziali' : 'Registra carico'} · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
     confirmLabel: repeat ? 'È un’altra consegna' : 'Registra carico',
@@ -1096,6 +1178,10 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
   }
   // Chiusa anche quando il ricevimento resta aperto per un altro DDT della sessione (la farina in bozza): questo DDT è registrato.
   if (practiceClosed(p)) {
+    if ((ctx.channel === 'telegram' || ctx.channel === 'web') && longDdt(p)) {
+      const prices = priceHint(p.number, p.lines.some(l => (l.read?.normalized ?? 0) > 0));
+      return { kind: 'done', message: closedDdtMessage(p, ctx.today, prices) };
+    }
     const posted = p.lines.filter((l) => loadedOf(l) > EPS || p.initialStock);
     return {
       kind: 'done',
@@ -1178,29 +1264,48 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
       // Chiusa = la pratica di QUESTO DDT (nella sessione di un ordine il ricevimento può restare aperto per un altro).
       const after = await loadPractice(resolved.receiptId, resolved.documentId).catch(() => null);
       const status = outcome.status === 'completed' || (after && practiceClosed(after)) ? 'chiusa' : outcome.status === 'partial' ? 'aperta per ciò che manca' : outcome.status ?? 'aperta';
+      const posted = outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${quantitySource(x)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}${expirySource(after, x.lineId, x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : split.has(x.partOf ?? x.lineId) ? ' · sull\'ordine' : ''}`);
+      const zero = resolved.command.initialStock ? resolved.command.lines.filter(l => l.quantity === 0).map(l => `• ${l.description} · 0 ${l.unit}, nessun movimento.`) : [];
+      // Una riga del DDT divisa fra ordine e fuori ordine: dove sono finiti tutti i suoi kg, in una riga.
+      const splitLines = [...split.values()].map((g) => {
+        const sum = (xs: typeof g) => round4(xs.reduce((t, x) => t + x.quantity, 0));
+        const lots = (xs: typeof g) => xs.map((x) => `${qty(x.quantity, x.unit)}${x.lot ? ` lotto ${x.lot}` : ''}`).join(' + ');
+        const on = g.filter((x) => !x.offOrder);
+        const off = g.filter((x) => x.offOrder);
+        return `Dalla stessa riga del DDT, ${g[0].name} ${qty(sum(g), g[0].unit)}: ${on.length > 0 ? `${qty(sum(on), g[0].unit)} sull'ordine (${lots(on)}) + ` : ''}${qty(sum(off), g[0].unit)} fuori ordine (${lots(off)}).`;
+      });
+      const hints = priceHint(resolved.number, !!priceOutcome?.saved && resolved.prices.some(x => (x.normalized ?? 0) > 0));
+      const prices = [...resolved.priceLines, ...(resolved.amountsLine ? [resolved.amountsLine] : [])];
+      const lines = [
+        `DDT${resolved.number ? ` ${resolved.number}` : ''} di ${resolved.supplierName}: ${resolved.command.initialStock ? 'giacenze iniziali registrate' : 'merce registrata a magazzino'}${outcome.replayed ? ' (già registrata: nessun secondo carico)' : ''}.`,
+        ...(outcome.created.length > 0 ? [`Prodotti creati (${outcome.created.length}, senza prezzo): ${outcome.created.map((x) => x.name).join(', ')}.`] : []),
+        ...(outcome.posted.length ? [`Caricato (${outcome.posted.length} ${outcome.posted.length === 1 ? 'riga' : 'righe'}):`] : []),
+        ...posted, ...zero, ...splitLines,
+        ...(outcome.open.length > 0 ? [`Righe ancora aperte (${outcome.open.length}):`, ...outcome.open.map((o) => `• ${o.description} — ${o.reason}`)] : ['Righe ancora aperte: nessuna.']),
+        ...(priceOutcome ? [priceOutcome.message] : []),
+        ...hints, ...prices,
+        ...[ddtLink(resolved.documentId)].filter((line): line is string => !!line),
+        `Pratica ${status}.${link ? ` ${link}` : ''}`,
+      ];
+      if (!longDdt(after, resolved.command)) return { lines };
+
+      // La ricevuta integrale resta disponibile anche sul sito. In chat ogni voce è consultabile separatamente.
+      const created = new Map(outcome.created.map(x => [x.id, x.name]));
+      const items = outcome.posted.map((x, i) => [
+        posted[i],
+        ...(created.delete(x.productId) ? ['prodotto nuovo, senza prezzo'] : []),
+        ...(isExpired(x.expiry, ctx.today) ? ['⚠️ lotto scaduto'] : []),
+      ].join(' · '));
+      items.push(...zero, ...splitLines,
+        ...outcome.open.map(o => `• ${o.description} · riga aperta · ${o.reason}`),
+        ...[...created.values()].map(name => `• ${name} · prodotto nuovo, senza prezzo`));
+      const notices = priceOutcome && !priceOutcome.saved ? [`⚠️ ${priceOutcome.message}`] : hints;
+      const overview = receiptOverview(resolved, outcome, ctx.today, status === 'chiusa', notices);
       return {
-        lines: [
-          `DDT${resolved.number ? ` ${resolved.number}` : ''} di ${resolved.supplierName}: ${resolved.command.initialStock ? 'giacenze iniziali registrate' : 'merce registrata a magazzino'}${outcome.replayed ? ' (già registrata: nessun secondo carico)' : ''}.`,
-          ...(outcome.created.length > 0 ? [`Prodotti creati (${outcome.created.length}, senza prezzo): ${outcome.created.map((x) => x.name).join(', ')}.`] : []),
-          ...(outcome.posted.length ? [`Caricato (${outcome.posted.length} ${outcome.posted.length === 1 ? 'riga' : 'righe'}):`] : []),
-          ...outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${quantitySource(x)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}${expirySource(after, x.lineId, x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : split.has(x.partOf ?? x.lineId) ? ' · sull\'ordine' : ''}`),
-          ...(resolved.command.initialStock ? resolved.command.lines.filter(l => l.quantity === 0).map(l => `• ${l.description} · 0 ${l.unit}, nessun movimento.`) : []),
-          // Una riga del DDT divisa fra ordine e fuori ordine: dove sono finiti tutti i suoi kg, in una riga.
-          ...[...split.values()].map((g) => {
-            const sum = (xs: typeof g) => round4(xs.reduce((t, x) => t + x.quantity, 0));
-            const lots = (xs: typeof g) => xs.map((x) => `${qty(x.quantity, x.unit)}${x.lot ? ` lotto ${x.lot}` : ''}`).join(' + ');
-            const on = g.filter((x) => !x.offOrder);
-            const off = g.filter((x) => x.offOrder);
-            return `Dalla stessa riga del DDT, ${g[0].name} ${qty(sum(g), g[0].unit)}: ${on.length > 0 ? `${qty(sum(on), g[0].unit)} sull'ordine (${lots(on)}) + ` : ''}${qty(sum(off), g[0].unit)} fuori ordine (${lots(off)}).`;
-          }),
-          ...(outcome.open.length > 0 ? [`Righe ancora aperte (${outcome.open.length}):`, ...outcome.open.map((o) => `• ${o.description} — ${o.reason}`)] : ['Righe ancora aperte: nessuna.']),
-          ...(priceOutcome ? [priceOutcome.message] : []),
-          ...priceHint(resolved.number, !!priceOutcome?.saved && resolved.prices.some(x => (x.normalized ?? 0) > 0)),
-          ...resolved.priceLines,
-          ...(resolved.amountsLine ? [resolved.amountsLine] : []),
-          ...[ddtLink(resolved.documentId)].filter((line): line is string => !!line),
-          `Pratica ${status}.${link ? ` ${link}` : ''}`,
-        ],
+        lines, ddt: {
+          overview, items, prices: [...prices, ...(priceOutcome ? [priceOutcome.message] : [])],
+          ...(priceOutcome ? { priceNotice: priceOutcome.message } : {}),
+        },
       };
     }
   }

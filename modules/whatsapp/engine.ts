@@ -44,14 +44,14 @@ import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
-import { buttonId, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
+import { buttonId, ddtPage, receiptMessage, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
 import { addition, costFollowUp, describeScenario, naturalAnswer, restoreScenario, scenarioFrame, scenarioRequest, type Scenario } from './scenario';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
 import { PREPARE_SHARED } from './handlers/shared-arrival';
-import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride, type PracticePayload } from './handlers/practice';
+import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceEditHint, practiceOpenPayload, type PracticeOverride, type PracticePayload } from './handlers/practice';
 import { matchSuppliers, ordinalOf } from '@/modules/goods-receipts/supplier-names';
 import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
 import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/practice-state';
@@ -616,6 +616,11 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     }
     return;
   }
+  // Sfogliare un DDT non deve neppure tentare il recupero di altre conferme interrotte.
+  if (message.kind === 'button') {
+    const parsed = parseButtonId(message.buttonId ?? '');
+    if (!parsed || isDdtView(parsed.verb)) return onButton(turn, message.buttonId ?? '');
+  }
   if (message.kind !== 'text' && message.kind !== 'audio') {
     if (message.media?.caption && await consultAnalytics(turn, message.media.caption, true)) return;
     await beginOperations(turn);
@@ -867,7 +872,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
     if (!receipts.length) turn.out.push(text('Non trovo ricevute delle tue conferme in chat.'));
     for (const receipt of receipts) {
       const when = new Date(receipt.at).toLocaleString('it-IT', { timeZone: 'Europe/Rome', dateStyle: 'short', timeStyle: 'short' });
-      turn.out.push(text(`Ricevuta del ${when}`, ...receipt.lines));
+      turn.out.push(text(`Ricevuta del ${when}`, ...(turn.link.channel === 'whatsapp' ? receipt.lines : receipt.overview ?? receipt.lines)));
     }
     return;
   }
@@ -1508,8 +1513,13 @@ async function amendOpenReceiving(turn: Turn, open: repo.ProposalRow[], body: st
  * nessuna scrittura finché non si tocca «Registra carico»; i pulsanti del riepilogo di prima smettono di valere.
  */
 async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: string): Promise<boolean> {
-  const proposal = open.find((p) => p.kind === 'write' && draftOf(p)?.actionId === PRACTICE
+  // «Correggi» può riguardare un riepilogo precedente a quello arrivato per ultimo in chat.
+  const earlier = open.length >= 10 ? await repo.latestPracticeEdit(turn.link.id) : null;
+  const candidates = earlier && !legacyInterpretation(earlier) ? [earlier, ...open] : open;
+  const cards = candidates.filter((p) => p.kind === 'write' && draftOf(p)?.actionId === PRACTICE
     && !(draftOf(p)!.payload as { answer?: unknown }).answer && ['Registra carico', 'È un’altra consegna'].includes((p.payload as unknown as StoredPayload).confirmLabel ?? ''));
+  const selected = cards.filter(p => p.pending?.field === 'amend').sort((a, b) => b.updated_at.localeCompare(a.updated_at))[0];
+  const proposal = selected ?? cards[0];
   if (!proposal) return false;
   const draft = draftOf(proposal)!;
   const payload = draft.payload as PracticePayload;
@@ -1518,7 +1528,11 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
   const read = practice.lines.filter((l) => l.read && l.position !== null).sort((a, b) => a.position! - b.position!);
   const rows = read.map((l) => ({ description: l.read!.description, product: l.productName }));
   const amend = amendReceiving(body, rows, turn.catalog.ingredients);
-  if (!amend) return false;
+  if (!amend) {
+    if (!selected || !(selected.payload as unknown as StoredPayload).ddt || !/^(?:la )?riga\b/iu.test(body.trim())) return false;
+    turn.out.push(text('Non ho modificato il DDT.', selected.summary));
+    return true;
+  }
   if (amend.kind === 'ambiguous') {
     turn.out.push(text(
       'Più righe del DDT corrispondono a quello che hai scritto:',
@@ -1532,6 +1546,11 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
   for (const patch of amend.patches) {
     const line = read[patch.index];
     if (!line) return false;
+    const hint = practiceEditHint(line);
+    if (hint) {
+      turn.out.push(text(hint, 'Non ho modificato il DDT.'));
+      return true;
+    }
     const prior = overrides.findIndex((o) => o.position === line.position);
     const next: PracticeOverride = { ...(prior >= 0 ? overrides[prior] : { position: line.position! }) };
     if (patch.received && intake?.mode === 'initial') {
@@ -2044,6 +2063,7 @@ async function showPrepared(
       const stored: StoredPayload = {
         draft, frame, notes, title: result.title, lines: result.lines, confirmLabel: result.confirmLabel,
         ...(result.sim ? { sim: result.sim, origin: 'chat' as const } : {}),
+        ...(result.ddt ? { ddt: result.ddt } : {}),
       };
       const summary = summaryText(result.title, result.lines);
       const proposal = replace
@@ -2065,7 +2085,7 @@ async function showPrepared(
         ? simulationMessage({ proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes, confirmLabel: result.confirmLabel, verdict: result.sim.verdict, fit: result.sim.fitLabel })
         : proposalMessage({
           proposalId: proposal.id, revision: proposal.revision, title: result.title, lines: result.lines, notes,
-          confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct' && draft.actionId !== 'recipes.set_yield',
+          ddt: result.ddt, confirmLabel: result.confirmLabel, canFix: frame?.kind !== 'direct' && draft.actionId !== 'recipes.set_yield',
           stockPlan: draft.actionId === 'production.plan_set' && frame?.kind === 'plan' && !!frame.stockCount,
           channel: turn.deps.channel ?? 'whatsapp', actionId: draft.actionId, hasSource: !!sourceEventId,
         }));
@@ -2300,6 +2320,7 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   }
 
   if (pending.field === 'amend') {
+    if (stored.draft?.actionId === PRACTICE && stored.ddt) return amendOpenPractice(turn, [proposal], reply);
     if (stored.frame) {
       const amended = amendFrame(amendBase(stored)!, reply, ictx);
       if (!amended || (amended.type !== 'write' && amended.type !== 'ask')) return false;
@@ -2400,7 +2421,8 @@ async function presentBuilt(turn: Turn, built: Built, sourceEventId: string | nu
 function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage {
   if (!proposal) return text('Questo pulsante non è più valido.');
   switch (proposal.status) {
-    case 'applied': return text('Già fatto, non lo ripeto. La ricevuta era:', ...(proposal.receipt?.lines ?? []));
+    case 'applied': return receiptMessage(proposal.id, proposal.revision, proposal.receipt ?? { lines: [] }, turn.link.channel,
+      proposal.receipt?.ddt && turn.link.channel !== 'whatsapp' ? 'Già fatto, non lo ripeto.' : 'Già fatto, non lo ripeto. La ricevuta era:');
     case 'applying':
       return text(turn.now.getTime() - new Date(proposal.created_at).getTime() > PROPOSAL_TTL_MS + 180_000
         ? STALE_APPLYING
@@ -2415,6 +2437,36 @@ function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage 
   }
 }
 
+const isDdtView = (verb: string) => verb === 'items' || verb === 'prices' || verb === 'overview';
+
+/** Solo lettura della revisione vista in questa chat. Una conferma già conclusa mostra solo la ricevuta. */
+function viewDdt(turn: Turn, p: repo.ProposalRow, request: NonNullable<ReturnType<typeof parseButtonId>>): OutMessage {
+  const channel = turn.link.channel;
+  if (channel === 'whatsapp' || p.kind !== 'write' || p.action_id !== PRACTICE
+    || !ACTIONS.get(PRACTICE)?.roles.some(role => role === turn.role)) return text('Questo pulsante non è valido.');
+  if (p.revision !== request.revision || p.pending) return text('Il DDT è cambiato. Usa i pulsanti del riepilogo più recente.');
+  const stored = p.payload as unknown as StoredPayload;
+  const { verb, index } = request;
+  if (p.status === 'applied' && p.receipt?.ddt) {
+    if (verb === 'overview') return receiptMessage(p.id, p.revision, p.receipt, channel);
+    const card = p.receipt.ddt;
+    // Anche i prezzi senza sconto fanno parte della proposta vista prima della conferma.
+    const prices = stored.ddt?.prices.length ? [...stored.ddt.prices, ...(card.priceNotice ? [card.priceNotice] : [])] : card.prices;
+    return ddtPage(p.id, p.revision, { ...card, prices }, verb === 'prices' ? 'prices' : 'items', index!);
+  }
+  if (p.status !== 'open') return statusReply(turn, p);
+  if (new Date(p.expires_at).getTime() <= turn.now.getTime()) return statusReply(turn, { ...p, status: 'expired' });
+  if (legacyInterpretation(p) || stored.draft?.actionId !== PRACTICE || !stored.ddt || !stored.title || !stored.lines || !stored.confirmLabel) {
+    return text('Riapri il DDT per vedere il riepilogo aggiornato.');
+  }
+  if (verb === 'items' || verb === 'prices') return ddtPage(p.id, p.revision, stored.ddt, verb, index!);
+  return proposalMessage({
+    proposalId: p.id, revision: p.revision, channel, actionId: PRACTICE, hasSource: !!p.source_event_id,
+    title: stored.title, lines: stored.lines, notes: stored.notes, confirmLabel: stored.confirmLabel,
+    ddt: stored.ddt, canFix: stored.frame?.kind !== 'direct',
+  });
+}
+
 async function onButton(turn: Turn, rawId: string): Promise<void> {
   const parsed = parseButtonId(rawId);
   if (!parsed) { turn.out.push(text('Questo pulsante non è valido.')); return; }
@@ -2422,6 +2474,10 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
   // La proposta deve appartenere a QUESTO collegamento, utente e organizzazione.
   if (!proposal || proposal.link_id !== turn.link.id || proposal.user_id !== turn.link.user_id || proposal.organization_id !== turn.link.organization_id) {
     turn.out.push(text('Questo pulsante non è valido.'));
+    return;
+  }
+  if (isDdtView(parsed.verb)) {
+    turn.out.push(viewDdt(turn, proposal, parsed));
     return;
   }
   if (proposal.status !== 'open' || proposal.revision !== parsed.revision) {
@@ -2533,7 +2589,11 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       if (proposal.kind !== 'write' || proposal.action_id === 'recipes.set_yield' || stored.frame?.kind === 'direct') { turn.out.push(text('Questo pulsante non è valido.')); return; }
       // Nuova revisione: i pulsanti del riepilogo precedente smettono di valere.
       const options: StoredOption[] = (stored.sim?.fixOptions ?? []).map((o) => ({ label: o.label, value: o.value }));
+      const edit = stored.ddt && stored.draft?.actionId === PRACTICE && turn.link.channel !== 'whatsapp'
+        ? [stored.ddt.overview[0], 'Scrivi la riga e la quantità corretta, per esempio «riga 3, 8 kg». Ti mostro il nuovo riepilogo prima di registrare il carico.'].join('\n')
+        : null;
       const bumped = await repo.transitionProposal(proposal.id, { status: 'open', revision: proposal.revision }, {
+        ...(edit ? { summary: edit } : {}),
         revision: proposal.revision + 1, pending: { field: 'amend', ...(options.length > 0 ? { options } : {}) } satisfies StoredPending,
       });
       if (!bumped) { turn.out.push(statusReply(turn, await repo.getProposal(proposal.id))); return; }
@@ -2561,6 +2621,10 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
       }
       if (stored.frame?.kind === 'preparation') {
         turn.out.push(text('Scrivi la correzione, ad esempio «3 dosi» oppure «7,5 kg». Tengo il resto e ti mostro il nuovo riepilogo.'));
+        return;
+      }
+      if (edit) {
+        turn.out.push(text(edit));
         return;
       }
       if (stored.draft?.actionId === 'documents.archive_source') {
@@ -2649,7 +2713,7 @@ async function confirm(turn: Turn, proposal: repo.ProposalRow): Promise<void> {
   switch (settled.outcome) {
     case 'taken': turn.out.push(statusReply(turn, settled.current)); return;
     case 'applied':
-      turn.out.push(text(...settled.receipt.lines));
+      turn.out.push(receiptMessage(proposal.id, proposal.revision, settled.receipt, turn.link.channel));
       if (proposal.action_id === 'recipes.set_yield') {
         const frame = (proposal.payload as unknown as StoredPayload).frame;
         if (frame?.kind === 'plan') {
@@ -2696,7 +2760,7 @@ async function recoverInterrupted(turn: Turn): Promise<void> {
   const stuck = (await repo.listApplyingProposals(turn.link.id)).filter((p) => isInterrupted(p, turn.now, turn.deps.interruptedAfterMs));
   for (const proposal of stuck) {
     const recovered = await recoverProposal(proposal, turn.role, (requestKey, sourceEventId) => contextFor(turn, requestKey, sourceEventId));
-    if (recovered.outcome === 'applied') turn.out.push(text('Ho verificato un\'operazione rimasta senza risposta: è registrata, una volta sola.', ...recovered.receipt.lines));
+    if (recovered.outcome === 'applied') turn.out.push(receiptMessage(proposal.id, proposal.revision, recovered.receipt, turn.link.channel, 'Ho verificato un\'operazione rimasta senza risposta: è registrata, una volta sola.'));
     else if (recovered.outcome === 'failed') turn.out.push(text(recovered.message));
     else if (recovered.outcome === 'uncertain') {
       turn.out.push(text('Un\'operazione di prima risulta avviata ma non ho la conferma dell\'esito. Controlla nel sito prima di riprovare: non la ripeto da solo.', `Era: ${proposal.summary.split('\n')[0]}`));

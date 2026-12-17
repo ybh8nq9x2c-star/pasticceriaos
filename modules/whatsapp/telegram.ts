@@ -21,7 +21,8 @@
 // scrive nulla: riceve solo le istruzioni per collegarsi.
 // =============================================================================
 import type { TelegramButton, TelegramClient, TelegramUpdate } from '@/modules/agent-capture/telegram';
-import { splitForDelivery, type Inbound, type OutMessage, type Transport } from './meta';
+import { splitForDelivery, type Inbound, type OutButton, type OutMessage, type Transport } from './meta';
+import { siteLink } from './site-link';
 
 const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '::1', '[::1]']);
 const OFFICIAL_API = 'https://api.telegram.org';
@@ -180,10 +181,30 @@ export function telegramToInbound(update: TelegramUpdate): Inbound | null {
 
 const escapeHtml = (value: string) => value.replace(/&/gu, '&amp;').replace(/</gu, '&lt;').replace(/>/gu, '&gt;');
 
+const uuid = '[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}';
+const ddtLinks = [
+  ['Apri il riepilogo nell’app', new RegExp(`^/activity\\?coda=oggi&proposta=${uuid}&revisione=\\d{1,6}$`, 'u')],
+  ['Apri il ricevimento', new RegExp(`^/receipts/${uuid}(?:#pratica|\\?ddt=${uuid}#pratica-in-chat)$`, 'u')],
+  ['Apri il DDT', new RegExp(`^/documents/${uuid}$`, 'u')],
+] as const;
+
+/** Un nome o una nota possono contenere indirizzi. Nascondiamo solo gli URL esatti dell’app. */
+function ddtLinkHtml(line: string): string | null {
+  const link = ddtLinks.find(([label]) => line.startsWith(label + ' · '));
+  if (!link) return null;
+  const [label, route] = link;
+  const href = line.slice(label.length + 3);
+  const url = URL.parse(href);
+  if (!url || url.username || url.password) return null;
+  const path = url.pathname + url.search + url.hash;
+  if (!route.test(path) || siteLink(path) !== href) return null;
+  return `<a href="${escapeHtml(href).replace(/"/gu, '&quot;')}">${label}</a>`;
+}
+
 /**
  * I testi del canale usano i segni di WhatsApp su righe intere (`*titolo*`,
- * `_nota_`). Telegram li mostra uguali con l'HTML; tutto il resto è testo
- * letterale, quindi un nome con «_» o «*» non rompe l'invio.
+ * `_nota_`). Telegram li mostra con l'HTML e rende cliccabili i link del DDT.
+ * I nomi con «_» o «*» restano leggibili.
  */
 export function telegramHtml(body: string): string {
   return body.split('\n').map((line) => {
@@ -191,12 +212,26 @@ export function telegramHtml(body: string): string {
     if (bold) return `<b>${escapeHtml(bold[1])}</b>`;
     const italic = /^_(.+)_$/u.exec(line);
     if (italic) return `<i>${escapeHtml(italic[1])}</i>`;
-    return escapeHtml(line);
+    return ddtLinkHtml(line) ?? escapeHtml(line);
   }).join('\n');
 }
 
-/** La fattura ha anche un quarto pulsante per consultare le righe. */
+const ddtCallback = new RegExp(`^p:${uuid}:\\d{1,6}:(?:(?:items|prices):\\d{1,3}|overview)$`, 'u');
+const ddtNavigation = ({ id }: OutButton) => ddtCallback.test(id);
+
 export function telegramButtons(message: Extract<OutMessage, { type: 'buttons' }>): TelegramButton[][] {
+  if (message.buttons.some(ddtNavigation)) {
+    // Prima i dettagli o le frecce di pagina. Conferma e ritorno al riepilogo hanno una riga propria.
+    const pages = message.buttons.filter(b => ddtNavigation(b) && !b.id.endsWith(':overview'));
+    const edits = message.buttons.filter(b => /:(?:fix|cancel)$/u.test(b.id));
+    const single = message.buttons.filter(b => !pages.includes(b) && !edits.includes(b));
+    const rows: OutButton[][] = [];
+    for (let i = 0; i < pages.length; i += 2) rows.push(pages.slice(i, i + 2));
+    rows.push(...single.map(b => [b]));
+    if (edits.length) rows.push(edits);
+    return rows.map(row => row.map(b => ({ text: b.title, callback_data: b.id })));
+  }
+  // La fattura ha anche un quarto pulsante per consultare le righe.
   const documentNavigation = /:(?:rows:0|summary)$/u.test(message.buttons[3]?.id ?? '');
   return message.buttons.slice(0, documentNavigation ? 4 : 3).map((b) => [{ text: b.title.slice(0, 20), callback_data: b.id }]);
 }
@@ -215,7 +250,9 @@ export function createTelegramTransport(client: Pick<TelegramClient, 'sendHtml' 
   return {
     async send(_to, message) {
       let ok = true;
-      for (const part of splitForDelivery(message)) {
+      // I dettagli del DDT sono già paginati. Teniamo ogni pagina con i suoi pulsanti anche oltre il limite di Meta.
+      const card = message.type === 'buttons' && message.body.length <= 3900 && message.buttons.some(ddtNavigation);
+      for (const part of card ? [message] : splitForDelivery(message)) {
         const sent = part.type === 'text'
           ? await client.sendHtml(chatId, telegramHtml(part.body))
           : await client.sendHtml(chatId, telegramHtml(part.body), telegramButtons(part));

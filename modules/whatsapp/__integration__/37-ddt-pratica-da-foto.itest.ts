@@ -5,6 +5,8 @@
 // Poi le prove della §7: doppio tocco, aggiornamento riconsegnato, foto rimandata, ordine 4 + 3 kg, collega che
 // cambia una riga dopo il riepilogo, accesso revocato, due organizzazioni con lo stesso numero, fattura successiva.
 import { beforeAll, describe, expect, it } from 'vitest';
+import { businessToday, addDays } from '@/lib/business-calendar';
+import { dmy } from '@/modules/goods-receipts/ddt-practice';
 import { addPracticeSupplier } from '@/modules/goods-receipts/document-receiving';
 import { getPracticeDocument } from '@/modules/documents/practice';
 import { listDocumentsPage } from '@/modules/documents/service';
@@ -34,6 +36,27 @@ const button = (out: TelegramSent[], label: string) => {
   if (!found) throw new Error(`Nessun pulsante «${label}» in: ${tgText(out)} [${out.flatMap((m) => m.buttons).map((b) => b.text).join(' | ')}]`);
   return found.callback_data;
 };
+/** Segue solo i pulsanti consegnati da Telegram e verifica che puntino alla stessa revisione. */
+async function pagesOf(card: TelegramSent[], section: 'items' | 'prices') {
+  const first = button(card, section === 'items' ? 'Vedi prodotti' : 'Vedi prezzi');
+  const prefix = first.split(':').slice(0, 3).join(':');
+  const pages: string[] = [];
+  let page = card;
+  for (let i = 0; i < 5; i++) {
+    const id = i === 0 ? first : button(page, 'Avanti');
+    expect(id).toBe([prefix, section, i].join(':'));
+    page = await tg.tap(id);
+    expect(page).toHaveLength(1);
+    expect(() => tgVerb(page, 'confirm')).toThrow();
+    expect(button(page, 'Torna al riepilogo')).toBe(prefix + ':overview');
+    pages.push(tgText(page));
+    if (!page[0].buttons.some(b => b.text === 'Avanti')) {
+      expect(await tg.tap(button(page, 'Torna al riepilogo'))).toEqual(card);
+      return pages;
+    }
+  }
+  throw new Error('Il DDT sintetico supera cinque pagine.');
+}
 const say = async (label: string, said: string) => { typedFields++; const o = await tg.say(said); show(`${label} — scrive «${said}»`, o); return o; };
 let photoBytes: Buffer;
 const COUNTS: Record<string, Record<string, number>> = {};
@@ -141,7 +164,7 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     expect(tgText(out)).toContain('scadenza 20/12/2026');
     out = await tg.tap(tgVerb(out, 'confirm'));
     show('«Salva» (panna)', out);
-    expect(tgText(out)).toMatch(/Registra carico/u);
+    expect(button(out, 'Registra carico')).toBe(tgVerb(out, 'confirm'));
     expect(w.chat.mimoCalls).toBe(reads);
     // Nessun carico finora: le risposte sono nella pratica, visibili dall'app.
     const practice = await w.site(() => loadPractice(receiptId));
@@ -156,14 +179,58 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const latte = practice.lines.find((l) => l.position === 10)!;
     await w.site(() => updateLine({ lineId: latte.id, qtyReceived: 8 }));
     const reads = w.chat.mimoCalls;
+    const oldPage = button(out, 'Vedi prodotti');
     out = await tg.say('riprendi DDT 3304');
     typedFields++;
     const t = show('«riprendi DDT 3304»', out);
-    expect(t).toMatch(/arrivati 8 l su 12 l del DDT/u);
-    expect(t).toContain('Sul DDT: 1 confezione (CFZ) · Ricevute: 180 uova');
-    expect(t).toContain('Uova fresche cat. A: 45,00 €/CFZ · sconto 10% · netto 40,50 € · 0,225 €/pz');
-    expect(t).toMatch(/Importi del DDT: merce 364,00 € \(= somma delle righe\) · trasporto 15,00 € · IVA 37,90 €/u);
+    expect(out).toHaveLength(1);
+    expect(t).toContain('DDT 3304 · Dolce Forniture Sintetiche S.r.l.');
+    expect(t).toContain('416,90 €');
+    expect(t).toContain('15 righe');
+    expect(t).toContain('arrivati 8 l su 12 l del DDT');
+    expect(t).toContain('La pratica resta aperta.');
+    expect(t).not.toMatch(/sconto|€\/CFZ|Farina 00 sacco/iu);
+    expect(button(out, 'Vedi prodotti')).not.toBe(oldPage);
+    const stale = await tg.tap(oldPage);
+    expect(() => tgVerb(stale, 'confirm')).toThrow();
+    expect(tgText(stale)).toContain('riepilogo più recente');
+    expect(tgText(stale)).not.toContain('A2611');
     expect(w.chat.mimoCalls).toBe(reads);
+  });
+
+  it('sfogliare i lotti e i prezzi lascia invariati proposta, magazzino e documento', async () => {
+    const confirm = tgVerb(out, 'confirm');
+    const [, id, revision] = confirm.split(':');
+    const snapshot = async () => {
+      const { data, error } = await w.db.from('whatsapp_proposals').select('status, revision, request_key, fingerprint, updated_at').eq('id', id).single();
+      expect(error).toBeNull();
+      return data;
+    };
+    const before = await snapshot();
+    expect(before).toMatchObject({ status: 'open', revision: Number(revision) });
+    const stock = await counts(w);
+    const reads = w.chat.mimoCalls;
+    const products = await pagesOf(out, 'items');
+    expect(products).toHaveLength(3);
+    expect(products[0]).toContain('1 confezione (CFZ) = 180 uova');
+    expect(products[0]).toMatch(/6 kg.*A2611.*4 kg.*B2614/u);
+    expect(products[1]).toContain('arrivati 8 l su 12 l del DDT');
+    expect(products[2]).toMatch(/Sale fino/iu);
+    const prices = await pagesOf(out, 'prices');
+    expect(prices[0]).toMatch(/Uova fresche cat\. A[\s\S]*45,00 €\/CFZ · sconto 10% · netto 40,50 € · 0,225 €\/pz/iu);
+    expect(prices[2]).toMatch(/Sale fino[\s\S]*0,60 €\/kg/iu);
+    expect(prices.join('\n')).toMatch(/merce 364,00 €.*trasporto 15,00 €.*IVA 37,90 €/iu);
+    expect(await snapshot()).toEqual(before);
+    expect(await counts(w)).toEqual(stock);
+    expect(w.chat.mimoCalls).toBe(reads);
+  });
+
+  it('un totale unico non sostituisce le quantità dei due lotti di burro', async () => {
+    const before = await counts(w);
+    const reply = await tg.say('riga 4, 8 kg');
+    expect(tgText(reply)).toContain('La riga 4 ha più lotti');
+    expect(tgText(reply)).not.toContain('Corretto');
+    expect(await counts(w)).toEqual(before);
   });
 
   it('«Registra carico»: una registrazione per quantità ricevuta, lotti separati, prezzo solo sul documento', async () => {
@@ -174,8 +241,15 @@ describe('pratica DDT da una foto: la demo del magazziniere', () => {
     const again = show('secondo tocco su «Registra carico»', await tg.tap(confirmId));
     expect(again).toMatch(/^Già fatto, non lo ripeto/u);
     const t = show('«Registra carico»', out);
-    expect(t).toContain('merce registrata a magazzino');
-    expect(t).toMatch(/Prezzi: salvati sul DDT come prezzi solo documentali/u);
+    expect(out).toHaveLength(1);
+    expect(t).toContain('Carico registrato · DDT 3304');
+    expect(t).toContain('15 righe caricate · 16 movimenti');
+    expect(t).not.toContain('Pratica chiusa');
+    expect(() => tgVerb(out, 'confirm')).toThrow();
+    expect((await pagesOf(out, 'items')).join('\n')).toMatch(/6 kg.*A2611[\s\S]*4 kg.*B2614/u);
+    const savedPrices = (await pagesOf(out, 'prices')).join('\n');
+    expect(savedPrices).toContain('0,225 €/pz');
+    expect(savedPrices).toContain('Prezzi: salvati sul DDT come prezzi solo documentali');
     const { data: lines } = await w.db.from('purchase_receipt_lines').select('raw_product_name, document_position, qty_received, qty_posted, unit, lot_number, expiry_date, lot_basis, expiry_basis, part_of, pack_size').eq('receipt_id', receiptId).order('document_position').order('created_at');
     console.info(JSON.stringify(lines, null, 1));
     const { data: dl } = await w.db.from('document_line_items').select('position, description, doc_quantity, doc_unit, quantity, unit, list_price, discount, line_total, normalized_price, normalized_unit, price_status').eq('document_id', (await w.site(() => loadPractice(receiptId))).documentId!).order('position');
@@ -378,4 +452,38 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     console.info(`CONTEGGI dopo la fattura: ${JSON.stringify(COUNTS.invoice)}`);
     console.info(`CONTEGGI dopo la demo: ${JSON.stringify(COUNTS.after)}`);
   });
+});
+
+it('«Correggi» resta sul DDT selezionato e la vecchia pagina non consente di confermare', async () => {
+  const local = await createWorld('ddtscelta', { link: false, emptyCatalog: true });
+  const chatId = CHAT + 1_000_000;
+  await linkTelegramChat(local, chatId);
+  const chat = new TelegramTestChat(chatId, local.chat);
+  const yesterday = dmy(addDays(businessToday(), -1));
+  const open = async (number: string) => {
+    const rows = ['FARINA', 'ORZO', 'AVENA', 'FARRO', 'RISO', 'SEGALE'].map((product, i) =>
+      `M${number}${i} | ${product} | 1 | KG | 10.0 | L${number} | ${i ? '' : yesterday} | 1.20000 | | 12.00`);
+    const text = practiceDeliveredToday({ number, rows, supplier: 'MOLINO VERDI S.R.L.', supplierDetails: [], footer: false });
+    const media = local.chat.photoMessage({ text, issues: [] }, null).media!;
+    const menu = await chat.deliver(chat.message({ photo: [{ file_id: media.id, width: 1200, height: 980, file_size: 700 }] }));
+    const response = await chat.tap(button(menu, 'Merce arrivata'));
+    expect(tgText(response)).toContain(`scaduto il ${yesterday}`);
+    return response;
+  };
+  const first = await open('6191');
+  const second = await open('6192');
+  const before = await counts(local);
+  const prompt = await chat.tap(tgVerb(first, 'fix'));
+  expect(tgText(prompt)).toContain('DDT 6191');
+  expect(tgText(prompt)).not.toContain('SEGALE');
+  const corrected = await chat.say('riga 3, 8 kg');
+  expect(tgText(corrected)).toContain('DDT 6191');
+  expect(tgText(corrected)).toContain('arrivati 8 kg su 10 kg');
+  expect(tgVerb(corrected, 'confirm').split(':')[1]).toBe(tgVerb(first, 'confirm').split(':')[1]);
+  const stale = await chat.tap(button(first, 'Vedi prodotti'));
+  expect(() => tgVerb(stale, 'confirm')).toThrow();
+  expect(tgText(stale)).not.toContain('Farina');
+  const other = await chat.tap(button(second, 'Vedi prodotti'));
+  expect(tgText(other)).toMatch(/3\. .*Avena.*10 kg/iu);
+  expect(await counts(local)).toEqual(before);
 });
