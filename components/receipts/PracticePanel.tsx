@@ -7,26 +7,29 @@
 import type { ReactNode } from 'react';
 import { ButtonLink } from '@/components/ui/Button';
 import { formatDateShort } from '@/lib/utils';
-import { PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
-import { loadPractice, sheetOf, type Basis } from '@/modules/goods-receipts/practice-state';
+import { documentQuantity, PRICE_STATUS_TEXT, priceFacts, priceText } from '@/modules/goods-receipts/ddt-practice';
+import { canInitialize, loadPractice, sheetOf, type Basis, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import { listSuppliers } from '@/modules/catalog/service';
 import { documentSupplier, supplierWarning } from '@/modules/goods-receipts/supplier-names';
 import { practicePreview } from '@/modules/whatsapp/site-practice';
 import { PracticeRegister } from './PracticeRegister';
 import { PracticeSupplierLink } from './PracticeSupplierLink';
+import { businessToday } from '@/lib/business-calendar';
+import { intakeDate, isExpired, suggestedPack } from '@/modules/goods-receipts/ddt-checks';
 
 const BASIS: Record<Basis, string> = { read: 'letto dal DDT', confirmed: 'confermato', corrected: 'corretto' };
 const n = (v: number) => v.toLocaleString('it-IT', { maximumFractionDigits: 7 });
 const eur = (v: number | null) => (v === null ? '—' : `${v.toLocaleString('it-IT', { minimumFractionDigits: 2, maximumFractionDigits: 2 })} €`);
 
-export async function PracticePanel({ receiptId, documentId, canWrite, origin, children }: {
+export async function PracticePanel({ receiptId, documentId, canWrite, origin, children, loaded }: {
+  loaded?: PracticeState | null;
   receiptId: string;
   documentId?: string;
   canWrite: boolean;
   origin?: 'chat' | 'document';
   children: ReactNode;
 }) {
-  const practice = await loadPractice(receiptId, documentId).catch(() => null);
+  const practice = loaded === undefined ? await loadPractice(receiptId, documentId).catch(() => null) : loaded;
   // Un allegato caricato dal sito può non avere righe lette. Resta apribile anche senza pannello.
   if (!practice?.document || !practice.lines.some((l) => l.read)) return (
     <div id={origin === 'document' ? 'pratica-documento' : undefined} className="scroll-mt-24">
@@ -42,6 +45,17 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
   const identity = read && suppliers.length ? documentSupplier(read, suppliers) : null;
   const warning = supplierWarning(identity?.notice ?? null, read?.name ?? null);
   const a = practice.document.amounts;
+  const today = businessToday();
+  const arrival = intakeDate(practice);
+  const counted = practice.initialStock;
+  const rows = practice.lines.flatMap(l => {
+    const sheet = sheetOf(l);
+    if (!sheet || !l.position) return [];
+    const unit = l.unit;
+    const max = documentQuantity(sheet, unit, l.packSize);
+    return [{ position: l.position, name: l.productName ?? l.description, unit, max, expiry: l.expiry }];
+  });
+  const expired = rows.filter(r => isExpired(r.expiry, today));
   // «Registra questo DDT»: solo chi scrive, a pratica aperta e con un fornitore; l'anteprima è quella della chat.
   // Un errore imprevisto dell'anteprima non rompe la pagina del ricevimento: il pulsante semplicemente non c'è.
   const register = open && canWrite && practice.supplierId
@@ -50,6 +64,8 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
       return null;
     })
     : null;
+  const question = register?.outcome === 'not_ready' ? register.question : undefined;
+  const packKey = question?.field.startsWith('practice_pack') ? question.position : null;
   const ddtLabel = `DDT${practice.number ? ` ${practice.number}` : ''}${practice.date ? ` del ${formatDateShort(practice.date)}` : ''}`;
   return (
     <section id={documentId ? `pratica-${documentId}` : 'pratica'} data-testid="receipt-practice" className="scroll-mt-24 rounded-xl border border-border bg-surface-2 p-4 space-y-3">
@@ -59,6 +75,15 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
         {practice.document.deliveryDate && <span className="font-normal text-ink-muted"> · consegna {formatDateShort(practice.document.deliveryDate)}</span>}
       </h2>
       {children}
+      {counted && <p className="font-semibold">Giacenze iniziali registrate. Le quantità sul documento restano quelle originali.</p>}
+      {open && arrival && arrival < today && <p className="text-sm font-semibold text-warning-strong">
+        DDT arretrato · {formatDateShort(arrival)}. Verifica quanto è rimasto prima di caricare la merce.
+      </p>}
+      {expired.length > 0 && <div role="alert" data-testid="practice-expired" className="rounded-lg border border-warning-soft bg-warning-light p-3 text-sm text-warning-strong">
+        <p className="font-semibold">Scadenza superata. Verifica le confezioni.</p>
+        <ul>{expired.map(r => <li key={r.position}>{r.name} · {formatDateShort(r.expiry!)}</li>)}</ul>
+        <p>I pezzi scaduti restano in giacenza fino allo scarico. La produzione li esclude dal calcolo delle scorte disponibili.</p>
+      </div>}
 
       {!practice.supplierId && (
         <div className="rounded-lg border border-warning-soft bg-warning-light p-3 space-y-2" data-testid="practice-supplier">
@@ -97,8 +122,8 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
                 Sul DDT: {s.quantity !== null ? `${n(s.quantity)} ${s.unitSaid ?? s.unit ?? ''}` : 'quantità non leggibile'}
                 {correction
                   ? <strong className="text-warning-strong"> · Correzione in chat da confermare · {n(correction.quantity)} {correction.unit || l.unit}</strong>
-                  : <> · Ricevute: {received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}</>}
-                {l.packSize && s.unitSaid ? ` · 1 ${s.unitSaid} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
+                  : <> · {counted ? 'Rimaste' : 'Ricevute'}: {counted || received > 0 ? `${n(received)} ${l.unit}` : 'da indicare'}</>}
+                {l.packSize ? ` · 1 ${s.unitSaid ?? 'confezione'} = ${n(l.packSize)} ${l.unit}${l.packBasis === 'remembered' ? ' (formato ricordato)' : ''}` : ''}
                 {l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0) > 0 ? ` · caricate ${n(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0))} ${l.unit}` : ''}
               </p>
               {/* Bozza salvata (chat o app) e non ancora caricata: la conferma di QUESTO DDT la caricherà. */}
@@ -125,6 +150,8 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
                   ))}
                 </p>
               )}
+              {!l.packSize && suggestedPack(s.description, s.unit ?? s.unitSaid, s.quantity) !== null &&
+                <p className="font-semibold text-warning-strong">Verifica il formato indicato nella descrizione. {open ? 'Scegli sotto come contare le confezioni.' : 'Il carico è chiuso. Controlla la giacenza prima di fare una rettifica.'}</p>}
               {price && <p className="text-ink-muted">Prezzo sul DDT: {price} · <span className={facts.status === 'to_verify' ? 'text-danger' : ''}>{PRICE_STATUS_TEXT[facts.status]}</span></p>}
               {l.openReason && <p className="text-warning-strong">{l.openReason}</p>}
             </li>
@@ -139,8 +166,15 @@ export async function PracticePanel({ receiptId, documentId, canWrite, origin, c
       {register && (
         // Stessa posizione per «pronto» e «non pronto»: dopo il tocco la pagina si rilegge (il DDT risulta registrato)
         // e la ricevuta mostrata resta, invece di sparire con il pulsante.
-        <PracticeRegister receiptId={practice.id} documentId={practice.documentId ?? null} label={`Registra questo DDT · ${ddtLabel}`}
+        <PracticeRegister key={[practice.id, practice.documentId, packKey].join('/')} receiptId={practice.id} documentId={practice.documentId ?? null} label={`Registra questo DDT · ${ddtLabel}`}
+          rows={rows} allowInitial={canInitialize(practice)} question={question}
           initial={register.outcome === 'ready' ? register.preview : null} message={register.outcome === 'not_ready' ? register.message : null} />
+      )}
+      {!open && practice.status !== 'cancelled' && canWrite && practice.documentId && (
+        <div className="space-y-2 border-t border-border pt-3">
+          <p className="text-sm">Il carico è chiuso. Puoi controllare i prezzi per le ricette senza muovere la merce.</p>
+          <ButtonLink href={`/documents/${practice.documentId}#prezzi-ddt`} size="sm">Verifica i prezzi provvisori</ButtonLink>
+        </div>
       )}
     </section>
   );

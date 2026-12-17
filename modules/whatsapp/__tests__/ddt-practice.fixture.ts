@@ -2,6 +2,8 @@
 // fornitore nuovo, uova in CFZ da convertire con sconto 10%, due righe «FARINA 00» con valori diversi,
 // burro su due lotti, panna con la scadenza illeggibile, pirottini in «n.», latte per una consegna
 // parziale, farina con 4 colli e 40 kg (i colli non moltiplicano), importi del piede separati.
+import { businessToday } from '@/lib/business-calendar';
+
 export const PRACTICE_SUPPLIER = 'DOLCE FORNITURE SINTETICHE S.R.L.';
 export const PRACTICE_HEADER = 'Codice | Descrizione | Colli | U.M. | Quantità | Lotto | Scadenza | Prezzo | Sconto | Importo';
 
@@ -23,7 +25,10 @@ export const PRACTICE_ROWS = [
   'SAL01 | SALE FINO | 1 | KG | 1.0 | LS1 | 31/12/2029 | 0.60000 | | 0.60',
 ];
 
-export interface PracticeDdt { number?: string; date?: string; rows?: string[]; supplier?: string; footer?: boolean; supplierDetails?: string[] }
+export interface PracticeDdt { number?: string; date?: string; transport?: string | null; rows?: string[]; supplier?: string; footer?: boolean; supplierDetails?: string[] }
+
+/** I test sul ricevimento ordinario simulano la consegna nella giornata di lavoro. */
+export const practiceDeliveredToday = (o: PracticeDdt = {}) => practiceDdt({ transport: businessToday().split('-').reverse().join('/'), ...o });
 
 export function practiceDdt(o: PracticeDdt = {}): string {
   return [
@@ -36,7 +41,7 @@ export function practiceDdt(o: PracticeDdt = {}): string {
     ]),
     'DOCUMENTO DI TRASPORTO (D.D.T.)',
     `Codice Cliente: 000123 | Partita IVA o Codice Fiscale: IT 00000000000 | Data Documento: ${o.date ?? '05/12/2026'} | Numero Documento: ${o.number ?? '3304'}`,
-    'Data trasporto: 06/12/2026',
+    ...(o.transport === null ? [] : ['Data trasporto: ' + (o.transport ?? '06/12/2026')]),
     '',
     PRACTICE_HEADER,
     ...(o.rows ?? PRACTICE_ROWS),

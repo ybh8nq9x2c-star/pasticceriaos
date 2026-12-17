@@ -111,6 +111,8 @@ export interface DashboardSummary {
 // ---------------------------------------------------------------------------
 
 export interface RecipeCost {
+  /** Almeno un ingrediente valorizzato con un DDT in attesa di fattura. */
+  hasProvisionalPrices?: boolean;
   recipeId: string;
   name: string;
   emoji: string | null;

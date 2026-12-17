@@ -67,3 +67,23 @@ export const resolveAnomalySchema = z.object({
 export type DocumentLineInput = z.infer<typeof documentLineSchema>;
 export type CreateDocumentInput = z.infer<typeof createDocumentSchema>;
 export type SupplierUploadInput = z.infer<typeof supplierUploadSchema>;
+
+// DDT già ricevuto. Solo impronta e chiave in ingresso, mai prezzi dal client.
+export const ddtPriceDocumentId = z.string().uuid();
+const ddtPriceFingerprint = z.string().regex(/^[0-9a-f]{64}$/);
+export const ddtPriceCommand = z.object({
+  documentId: ddtPriceDocumentId, fingerprint: ddtPriceFingerprint, requestKey: z.string().uuid(),
+}).strict();
+const ddtPriceLine = z.object({
+  lineId: z.string().uuid(), position: z.number().int().nullable(), name: z.string(),
+  before: z.number().nullable(), unit: z.enum(UNITS).nullable(), price: z.number().nullable(),
+  checkPack: z.boolean().optional(),
+});
+export const ddtPriceProposalSchema = z.object({
+  fingerprint: ddtPriceFingerprint,
+  rows: z.array(z.discriminatedUnion('status', [
+    ddtPriceLine.extend({ status: z.literal('apply'), price: z.number().positive(), unit: z.enum(UNITS), before: z.null() }),
+    ddtPriceLine.extend({ status: z.enum(['existing', 'applied', 'conflict', 'duplicate', 'check', 'unlinked']) }),
+  ])),
+});
+export const ddtPriceResult = z.object({ applied: z.number().int().positive(), replayed: z.boolean() });

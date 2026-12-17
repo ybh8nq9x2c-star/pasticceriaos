@@ -20,6 +20,7 @@ import { login } from '../helpers/flows';
 import { note, snap } from '../helpers/audit';
 import { db, freshChatWindow, homeFixturesAvailable, telegramCountFixture } from '../helpers/home-fixtures';
 import { practiceDdt } from '../../modules/whatsapp/__tests__/ddt-practice.fixture';
+import { businessToday, addDays } from '../../lib/business-calendar';
 
 const SECRET = process.env.E2E_TELEGRAM_WEBHOOK_SECRET?.trim() ?? '';
 const TOKEN = process.env.E2E_TELEGRAM_BOT_TOKEN?.trim() ?? '';
@@ -484,13 +485,13 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     const asked: string[] = [];
     for (let i = 0; i < 8 && confirmOf(step)?.text !== 'Registra carico'; i++) {
       const save = buttons(step).find((b) => b.text === 'Salva');
-      const choice = save ?? buttons(step).find((b) => b.text === 'Prodotti nuovi' || b.text === 'Prodotto nuovo' || b.text === 'Lascia aperta');
+      const choice = save ?? buttons(step).find((b) => b.text === 'Prodotti nuovi' || b.text === 'Prodotto nuovo' || b.text === 'Lascia aperta' || b.text === 'Arrivo effettivo');
       expect(choice, textOf(step)).toBeTruthy();
       asked.push(textOf(step));
       if (!save) chosen.push(choice!.text);
       step = await tap(request, choice!.callback_data);
     }
-    expect([...chosen].sort()).toEqual(['Lascia aperta', 'Prodotti nuovi']);
+    expect([...chosen].sort()).toEqual(['Arrivo effettivo', 'Lascia aperta', 'Prodotti nuovi']);
     // Su uno stack già usato la stessa pratica si riprende, non se ne apre una seconda.
     expect(asked.join('\n')).toMatch(/Pratica aperta: DDT 7790|Il DDT 7790 di Molino Verdi del 03\/12\/2026 ha già una pratica/);
     expect(asked.join('\n')).toContain('r.1 Farina per croissant 10kg → «Farina 00» (kg)');
@@ -597,7 +598,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     /** «Salva» e «Collega» finché arriva «Registra carico»; dove serve sceglie `choose` (es. «Lascia aperta»). */
     const drive = async (step: Sent[], choose: string[] = []) => {
       for (let i = 0; i < 10 && confirmOf(step)?.text !== 'Registra carico'; i++) {
-        const b = buttons(step).find((x) => x.text === 'Salva' || x.text === 'Collega') ?? buttons(step).find((x) => choose.includes(x.text));
+        const b = buttons(step).find((x) => x.text === 'Salva' || x.text === 'Collega' || x.text === 'Arrivo effettivo') ?? buttons(step).find((x) => choose.includes(x.text));
         expect(b, textOf(step)).toBeTruthy();
         step = await tap(request, b!.callback_data);
       }
@@ -736,7 +737,7 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     /** I tocchi di chi riceve («Salva», «Collega», poi `choose`) finché il testo dice `until`. */
     const drive = async (step: Sent[], until: RegExp, choose: string[] = []) => {
       for (let i = 0; i < 10 && !until.test(textOf(step)); i++) {
-        const b = buttons(step).find((x) => x.text === 'Salva' || x.text === 'Collega') ?? buttons(step).find((x) => choose.includes(x.text));
+        const b = buttons(step).find((x) => x.text === 'Salva' || x.text === 'Collega' || x.text === 'Arrivo effettivo') ?? buttons(step).find((x) => choose.includes(x.text));
         expect(b, textOf(step)).toBeTruthy();
         step = await tap(request, b!.callback_data);
       }
@@ -1028,5 +1029,53 @@ test.describe('Telegram di prova — stesso motore, effetto nel sito', () => {
     await snap(page, 'T13-ricevimento-fattura');
     await page.goto('/documents?stato=archived&q=' + num);
     await expect(page.getByTestId('doc-amount').filter({ visible: true })).toHaveAttribute('data-source', 'summary');
+  });
+
+  test('T14 · DDT arretrato, confezione, scadenza, residui e prezzi dal telefono', async ({ request, page }) => {
+    test.setTimeout(150_000);
+    const tag = String(Date.now()).slice(-8);
+    const day = (delta: number) => addDays(businessToday(), delta).split('-').reverse().join('/');
+    files.set(tag, png(Date.now() % 16_000_000));
+    const text = practiceDdt({
+      number: tag, date: day(-5), transport: day(-4), supplier: 'MOLINO VERDI S.R.L.', supplierDetails: [], footer: false,
+      rows: [
+        'V' + tag + ' | VASSOI ' + tag + ' PZ.2000 | 1 | n. | 1,00 | | | 10,00 | | 10,00',
+        'B' + tag + ' | BACCHE ' + tag + ' | 1 | KG | 2,00 | B14 | ' + day(-1) + ' | 4,00 | | 8,00',
+      ],
+    });
+    mimo.next = { text, issues: [], status: 'leggibile' };
+    const from = sent.length;
+    const photo = { update_id: ++updateId, message: { message_id: updateId, chat: { id: CHAT, type: 'private' }, photo: [{ file_id: tag, width: 960, height: 1280, file_size: files.get(tag)!.length }] } };
+    expect((await post(request, photo)).status()).toBe(200);
+    await expect.poll(() => buttons(sent.slice(from)).length, { timeout: 30_000 }).toBeGreaterThan(0);
+    let opened = await tap(request, buttons(sent.slice(from)).find(b => b.text === 'Merce arrivata')!.callback_data);
+    const receipt = textOf(opened).match(/\/receipts\/([0-9a-f-]{36})/)?.[1];
+    expect(receipt).toBeTruthy();
+    // Un test precedente sullo stesso stack può aver lasciato un articolo simile.
+    const fresh = buttons(opened).find(b => b.text === 'Prodotti nuovi');
+    if (fresh) {
+      const links = await tap(request, fresh.callback_data);
+      opened = await tap(request, buttons(links).find(b => b.text === 'Salva')!.callback_data);
+    }
+    expect(textOf(opened)).toContain('2000 pezzi');
+    await page.setViewportSize({ width: 390, height: 860 });
+    await login(page, TELEGRAM_OWNER!.email, TELEGRAM_OWNER!.password);
+    await page.goto('/receipts/' + receipt);
+    await expect(page.getByTestId('practice-expired')).toContainText('Scadenza superata');
+    await page.getByRole('button', { name: '2000 pezzi' }).click();
+    await page.getByRole('button', { name: 'Salva formato in bozza' }).click();
+    await page.getByRole('button', { name: 'Inserisci giacenze iniziali' }).click();
+    await page.getByLabel(/Residuo Vassoi/i).fill('345');
+    await page.getByRole('button', { name: 'Controlla giacenze' }).click();
+    await expect(page.getByTestId('practice-register-note')).toContainText('Scrivi zero');
+    await page.getByLabel(/Residuo Bacche/i).fill('0');
+    await page.getByRole('button', { name: 'Controlla giacenze' }).click();
+    await expect(page.getByTestId('practice-register-preview')).toContainText('345 pz');
+    await page.getByRole('button', { name: 'Conferma giacenze iniziali' }).click();
+    await page.getByRole('link', { name: 'Verifica i prezzi provvisori' }).click();
+    await page.getByRole('button', { name: 'Usa 2 prezzi provvisori' }).click();
+    await expect(page.getByTestId('ddt-prices')).toContainText('Nessun prezzo da aggiungere');
+    await page.goto('/inventory?vista=tutti');
+    await expect(page.getByTestId('inventory-row').filter({ hasText: 'Vassoi ' + tag })).toContainText(/345\s*pz/i);
   });
 });

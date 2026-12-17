@@ -102,9 +102,9 @@ export async function getSupplierWithChannel(
 // IngredientProducts
 // ---------------------------------------------------------------------------
 
-export async function listIngredients(activeOnly = true) {
+export async function listIngredients(activeOnly = true, withPriceSource = false) {
   const orgId = await requireOrgId();
-  return repo.listIngredients(orgId, activeOnly);
+  return repo.listIngredients(orgId, activeOnly, withPriceSource);
 }
 
 export async function listOrderIngredients() {
@@ -448,15 +448,15 @@ export async function importPricesFromLastReceivedOrder(
 // Origine e storico del prezzo (V4 → ADR 007). Vedi `price-origin.ts`.
 // ---------------------------------------------------------------------------
 
-/** Eventi del registro arricchiti con fonte (fattura/ordine) e ruolo di chi li ha scritti. */
+/** Eventi del registro arricchiti con fonte (fattura, DDT o ordine) e ruolo di chi li ha scritti. */
 async function enrichPriceEvents(orgId: string, events: repo.PriceEventRow[]): Promise<PriceEventFact[]> {
   if (events.length === 0) return [];
-  const invoiceLines = [...new Set(events.filter((e) => e.source === 'invoice' && e.sourceId).map((e) => e.sourceId!))];
+  const documentLines = [...new Set(events.filter((e) => (e.source === 'invoice' || e.source === 'ddt_provisional') && e.sourceId).map((e) => e.sourceId!))];
   const orderIds = [...new Set(events.filter((e) => e.source === 'order_receipt' && e.sourceId).map((e) => e.sourceId!))];
-  const [session, roles, invoices, orders] = await Promise.all([
+  const [session, roles, documents, orders] = await Promise.all([
     requireSession().catch(() => null),
     repo.listMemberRoles(orgId).catch(() => null),
-    repo.resolveInvoiceLines(orgId, invoiceLines).catch(() => new Map<string, repo.InvoiceLineRef>()),
+    repo.resolveInvoiceLines(orgId, documentLines).catch(() => new Map<string, repo.InvoiceLineRef>()),
     repo.resolveOrders(orgId, orderIds).catch(() => new Map<string, repo.OrderRef>()),
   ]);
   const supplierIds = [...new Set([...orders.values()].map((o) => o.supplierId).filter((x): x is string => !!x))];
@@ -466,12 +466,13 @@ async function enrichPriceEvents(orgId: string, events: repo.PriceEventRow[]): P
     const recordedBy: PriceRecorder = e.recordedBy === null ? null
       : session?.userId === e.recordedBy ? 'you'
       : roles?.get(e.recordedBy) ?? (roles ? 'former' : null);
-    const inv = e.source === 'invoice' && e.sourceId ? invoices.get(e.sourceId) ?? null : undefined;
+    const doc = e.sourceId ? documents.get(e.sourceId) ?? null : null;
     const ord = e.source === 'order_receipt' && e.sourceId ? orders.get(e.sourceId) ?? null : undefined;
     return {
       id: e.id, source: e.source, sourceId: e.sourceId, unitPrice: e.unitPrice, unit: e.unit,
       recordedAt: e.recordedAt, recordedBy, notes: e.notes,
-      ...(inv !== undefined ? { invoice: inv && { documentId: inv.documentId, number: inv.number, date: inv.date } } : {}),
+      ...(e.source === 'invoice' ? { invoice: doc } : {}),
+      ...(e.source === 'ddt_provisional' ? { ddt: doc } : {}),
       ...(ord !== undefined ? {
         order: ord && { orderId: ord.orderId, orderDate: ord.orderDate, supplierName: ord.supplierId ? names.get(ord.supplierId) ?? null : null },
       } : {}),
@@ -498,6 +499,12 @@ export async function getPriceOrigins(rawIds: unknown): Promise<Map<string, Pric
     : new Map((await enrichPriceEvents(orgId, [...latest.values()])).map((f, i) => [[...latest.keys()][i], f]));
 
   for (const h of heads) {
+    // Il limite di righe dello storico può escludere un ingrediente dalla lettura
+    // degli eventi. La vista delle testate conserva comunque la fonte provvisoria.
+    if (h.provisional && facts?.get(h.id)?.source !== 'ddt_provisional') {
+      out.set(h.id, { kind: 'ddt_provisional', label: 'Prezzo provvisorio da DDT', href: null, note: 'Dettagli del DDT non disponibili.' });
+      continue;
+    }
     out.set(h.id, priceOrigin({
       unitPrice: h.unitPrice,
       productUnit: h.unit as UnitOfMeasure,

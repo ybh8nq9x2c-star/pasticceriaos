@@ -14,6 +14,7 @@ import { saveReadVatSummary } from '@/modules/documents/vat';
 import { normalizeTranscript, readAmounts, readVatSummary, type VatSummaryRead } from '../reading';
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
+import * as ddtPrices from '@/modules/documents/ddt-prices';
 import * as documents from '@/modules/documents/service';
 import { ANOMALY_TYPE_LABELS, DOCUMENT_TYPE_LABELS } from '@/modules/documents/types';
 import { VERIFICATION_LIMIT_LABEL } from '@/modules/documents/compare';
@@ -21,7 +22,7 @@ import { verifiedUnitPrice } from '@/modules/goods-receipts/ddt-table';
 import { commonItem, matchProgress } from '@/modules/documents/matching';
 import { documentCause } from '@/modules/documents/cause';
 import type { AnomalyType, UnitOfMeasure } from '@/lib/database.types';
-import { derivedUnitPrice, formatPriceAmount } from '@/lib/price-format';
+import { derivedUnitPrice, formatPriceAmount, formatUnitPrice } from '@/lib/price-format';
 import * as ordering from '@/modules/ordering/service';
 import { loadReceivingState, resolveItemLinks, setItemLink } from '@/modules/goods-receipts/document-receiving';
 import { itemKey, proposeLink } from '@/modules/goods-receipts/item-links';
@@ -605,6 +606,20 @@ async function pickDocument(payload: RefPayload, statuses: string[], supplierNam
     (!payload.number || fold(d.documentNumber ?? '') === fold(payload.number)) &&
     (!supplierName || fold(d.supplierName ?? '') === fold(supplierName)));
   if (pool.length === 0) return { none: true as const };
+  if (pool.length > 1 && types?.[0] === 'delivery_note') {
+    // Numeri uguali fra fornitori o anni diversi richiedono una scelta esplicita.
+    const options = pool.slice(0, 3).map((d, index) => ({
+      label: `DDT ${index + 1}`, payload: { ...payload, documentId: d.id },
+    }));
+    return { choose: {
+      kind: 'choose' as const, options,
+      question: [
+        `Quale DDT devo ${verb}?`,
+        ...pool.slice(0, 3).map((d, i) => `${i + 1}. ${label(d)} · ${d.supplierName ?? 'Fornitore da verificare'} · ${d.documentDate.split('-').reverse().join('/')}`),
+        ...(pool.length > 3 ? ['Per gli altri DDT apri Documenti nell’app.'] : []),
+      ].join('\n'),
+    } };
+  }
   if (pool.length > 1) {
     return {
       choose: {
@@ -762,7 +777,7 @@ export const applyPrices: WriteAction<RefPayload, PricesResolved> = {
       confirmLabel: toApply.length === 1 ? 'Applica il prezzo' : `Applica ${toApply.length} prezzi`,
       lines: [
         `Fattura ${ofDate(doc.documentDate, ctx.today)}, verificata. Cambio il prezzo corrente di ${toApply.length === 1 ? 'un ingrediente' : `${toApply.length} ingredienti`}:`,
-        ...toApply.slice(0, 8).map((r) => `• ${r.ingredientName}: ${r.before === null ? 'nessun prezzo' : chatPrice(r.before, r.productUnit)} → ${chatPrice(r.after as number, r.productUnit)}`),
+        ...toApply.slice(0, 8).map((r) => `• ${r.ingredientName}: ${r.before === null ? 'nessun prezzo' : chatPrice(r.before, r.productUnit)}${r.beforeProvisional ? ' (provvisorio da DDT)' : ''} → ${chatPrice(r.after as number, r.productUnit)}`),
         ...(toApply.length > 8 ? [`…e altri ${toApply.length - 8}`] : []),
         ...(late.length > 0 ? [`NON cambio ${late.length === 1 ? 'un prezzo' : `${late.length} prezzi`} perché il prezzo corrente è più recente della fattura:`, ...lateLines] : []),
         'I costi delle ricette si ricalcolano con i prezzi nuovi. Nessun movimento di magazzino.',
@@ -785,5 +800,50 @@ export const applyPrices: WriteAction<RefPayload, PricesResolved> = {
         'Nessun movimento di magazzino.',
       ],
     };
+  },
+};
+
+const ddtPriceRef = refSchema.omit({ anomalyId: true }).strict().refine(p => !!(p.number || p.documentId));
+type DdtPriceResolved = { documentId: string; name: string; fingerprint: string };
+
+export const applyDdtPrices: WriteAction<z.infer<typeof ddtPriceRef>, DdtPriceResolved> = {
+  id: 'documents.apply_ddt_prices', kind: 'write', domain: 'documenti', roles: WRITERS, idempotent: true,
+  effects: 'Aggiunge prezzi provvisori solo agli ingredienti senza prezzo. Non registra un altro carico.',
+  service: 'documents.getDdtPriceProposal + documents.applyDdtPrices',
+  schema: ddtPriceRef,
+  async preview(payload, ctx) {
+    const supplier = ctx.catalog.suppliers.find(s => s.id === payload.supplierId)?.name ?? null;
+    const found = await pickDocument(payload, ['received', 'archived', 'anomaly', 'matched'], supplier, 'usare per i prezzi provvisori', ['delivery_note']);
+    if ('choose' in found && found.choose) return found.choose;
+    if ('none' in found) return blocked('Non trovo il DDT. Controlla il numero, compresi gli zeri iniziali e le eventuali sigle.');
+    const doc = found.document!;
+    const name = [label(doc), doc.supplierName, doc.documentDate.split('-').reverse().join('/')].filter(Boolean).join(' · ');
+    const { rows, toApply, fingerprint } = await ddtPrices.getDdtPriceProposal(doc.id);
+    const skipped = rows.length - toApply.length;
+    const packages = rows.filter(r => r.status === 'check' && r.checkPack);
+    const hint = packages.length
+      ? `Per ${packages.map(r => r.name).join(', ')} verifica il formato e il numero di pezzi per confezione sul DDT.`
+      : rows.some(r => r.status === 'check' || r.status === 'conflict' || r.status === 'unlinked')
+      ? 'Controlla le righe escluse in Documenti nell’app.' : '';
+    if (!toApply.length) {
+      return { kind: 'done', message: [name, 'Nessun prezzo da aggiungere. Le giacenze restano invariate.', hint, ...documentLink(doc.id)].filter(Boolean).join('\n') };
+    }
+    const lines = [
+      'Prezzi provvisori per il costo delle ricette, in attesa della fattura.',
+      ...toApply.map(r => `• ${r.name} · ${formatUnitPrice(r.price, r.unit)}`),
+      ...(skipped ? [`Righe escluse dal calcolo dei nuovi prezzi · ${skipped}`, hint] : []),
+      'Aggiungo solo i prezzi mancanti. Le giacenze restano invariate.',
+    ].filter(Boolean);
+    return {
+      kind: 'ready', title: name, confirmLabel: 'Usa prezzi DDT', lines,
+      resolved: { documentId: doc.id, name, fingerprint }, state: { fingerprint },
+    };
+  },
+  async apply({ documentId, name, fingerprint }, ctx) {
+    const result = await ddtPrices.applyDdtPrices(documentId, fingerprint, ctx.requestKey);
+    return { lines: [
+      name, result.applied === 1 ? 'Un prezzo provvisorio registrato.' : `${result.applied} prezzi provvisori registrati.`,
+      'Le ricette usano i nuovi prezzi. Nessun movimento di magazzino.', ...documentLink(documentId),
+    ] };
   },
 };

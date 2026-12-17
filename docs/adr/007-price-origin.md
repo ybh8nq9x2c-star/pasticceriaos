@@ -5,6 +5,19 @@
 **Schema:** `supabase/migrations_v2/069_ingredient_price_events.sql`. Test: `supabase/tests/ingredient_price_events.test.sql`.
 Le sezioni «Contesto» e «Opzioni» descrivono lo stato **prima** della 069; la decisione e l'implementazione sono in fondo.
 
+## Estensione del 17 dicembre 2026 per i DDT
+
+La migrazione 148 aggiunge la provenienza `ddt_provisional`. Dopo la registrazione del DDT,
+il titolare o un collaboratore con permessi di scrittura può controllare l’anteprima e scegliere
+se applicare al catalogo i soli prezzi mancanti. Il netto si divide per la quantità documentata
+nell’unità del prodotto, anche quando il conteggio iniziale è zero. I formati da chiarire e i prezzi
+in conflitto restano esclusi. La funzione `ddt_prices` ricontrolla l’anteprima prima di scrivere.
+
+L’evento rimanda alla riga del documento. Il catalogo e i costi delle ricette distinguono i valori
+provvisori. Una fattura verificata può sostituirli anche a parità di importo. La sola conferma del
+ricevimento continua a lasciare invariati i prezzi. La prova SQL è in
+`supabase/tests/ddt_provisional_prices.test.sql`.
+
 ## Contesto
 
 Il food cost (`v_recipe_costs`, `v_recipe_cost_breakdown`, 021) usa `ingredient_products.unit_price`, una

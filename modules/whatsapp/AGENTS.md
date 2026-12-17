@@ -1224,7 +1224,7 @@ cambia: una frase che l'interprete riconosce non fa nessuna chiamata.
 Una foto di DDT → «Merce arrivata» → `receipts.practice_open`: il tocco su «Merce arrivata» **è** la conferma
 dell'apertura (`engine.showPrepared`, nessun «Apri pratica»). Una sola lettura, il documento salvato
 (`documents/practice.ts`), un ricevimento-pratica scritto da `receive_delivery_note` v2 con `practice: true` e
-**nessun carico**; segue subito la prima domanda o il riepilogo «Registra carico». Un DDT pulito: due tocchi.
+**nessun carico**. Segue la prima domanda o il riepilogo «Registra carico». Per un DDT di oggi senza dubbi bastano due tocchi.
 La riga d'attenzione del menu dice subito che cosa richiede attenzione (senza confezioni e quantità, chieste dopo).
 
 Il nuovo DDT si trova in **Magazzino › Documenti › Attivi** (`received`) anche prima del carico.
@@ -1274,9 +1274,27 @@ Per più DDT dello stesso ordine, il ritorno alla pratica si basa sul documento 
   `receipts.practice` porta `documentId`, che va conservato in ogni passo (anche nelle rettifiche di `amendOpenPractice`).
 - **Riepilogo finale «Registra carico»**: «Sul DDT: 1 confezione (CFZ) · Ricevute: 180 uova», lotti/scadenze con
   provenienza, righe aperte, eccedenza d'ordine «4 kg sull'ordine + 3 kg fuori ordine», importi del DDT separati
-  (merce / trasporto / IVA / totale). Prezzo: **solo documentale** (ADR 007), netto ÷ (quantità del DDT × confezione),
-  mai ÷ quantità ricevuta; nessun evento di prezzo. Il catalogo lo cambia solo una fattura verificata.
+  (merce / trasporto / IVA / totale). Il carico conserva sul documento il prezzo per unità di magazzino.
+  Si divide il netto per la quantità del DDT moltiplicata per il formato scelto. Il residuo contato non incide sul prezzo.
 - Collaudo: `__integration__/37-ddt-pratica-da-foto.itest.ts` (demo + matrice §7).
+
+### DDT precedenti a oggi, confezioni e prezzi provvisori (147 e 148)
+
+- Se la descrizione riporta «PZ.2000» e sul DDT compare un’unità, `practice_pack_unit` chiede come contare la merce.
+  «1 confezione» vale una sola unità di magazzino. «2000 pezzi» vale duemila unità. Il formato si applica
+  solo dopo «Salva». Per CFZ resta la domanda sul contenuto con la possibilità di ricordarlo per il fornitore.
+- Per stabilire il giorno della consegna vale la data di trasporto, in mancanza quella del DDT.
+  Se la consegna precede oggi a Roma, `practice_intake` chiede se registrare un arrivo effettivo.
+  Quando `canInitialize` lo consente si possono scegliere le giacenze iniziali. In questo caso
+  `practice_remaining` chiede il residuo di ogni riga, anche zero. La scelta resta nella proposta fino al tocco
+  di conferma. La RPC verifica anche che i prodotti non abbiano movimenti precedenti.
+- Il riepilogo segnala i lotti già scaduti. La ricevuta distingue la fonte della quantità da quella della scadenza.
+  Se sul DDT compare il peso totale e l’operatore lo ripartisce fra i lotti, la ricevuta indica chi ha fornito
+  la ripartizione. Le scadenze lette sul documento conservano la loro fonte anche per i lotti fuori ordine.
+  Se si riprende una pratica conclusa con «riprendi DDT 8701», il canale mostra il carico già registrato.
+- «Usa i prezzi del DDT 8701» prepara una proposta separata (`documents.apply_ddt_prices`).
+  Solo «Usa prezzi DDT» registra i prezzi provvisori degli ingredienti senza prezzo. Il magazzino rimane invariato.
+  Prove con Telegram simulato in `__integration__/87-ddt-giacenze.itest.ts`.
 
 ## IVA: ogni cifra dice la sua base (104, 11 dicembre 2026)
 

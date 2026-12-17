@@ -34,6 +34,7 @@ import {
   type ReceiptDetail,
   type ReceiptMode,
 } from '@/modules/goods-receipts/types';
+import type { ManualDdtAdvice } from '@/modules/goods-receipts/manual-ddt';
 import type { CatalogProductRef } from '@/modules/goods-receipts/matching';
 import {
   ISSUE_COPY,
@@ -56,7 +57,9 @@ export function CompleteReceiptBar({
   receipt,
   mode,
   catalog = [],
+  advice,
 }: {
+  advice?: ManualDdtAdvice;
   receipt: ReceiptDetail;
   mode: ReceiptMode;
   catalog?: CatalogProductRef[];
@@ -89,7 +92,8 @@ export function CompleteReceiptBar({
     .filter((l) => l.orderLineItemId === o.orderLineItemId && l.qtyReceived > l.qtyPosted && (l.documentKey ?? '').includes('·'))
     .map((l) => l.documentKey!.split('·')[0])))], [overOrder, receipt.lines]);
   const hasWork = toPost.length > 0 || draft.dirtyCount > 0;
-  const canComplete = editable && hasWork && blocking.length === 0;
+  const usePractice = advice?.kind === 'practice';
+  const canComplete = editable && !usePractice && hasWork && blocking.length === 0;
   const canCancel = editable && receipt.lines.every((l) => l.qtyPosted === 0);
   // «Segna tutto arrivato»: righe associate attese non ancora piene → in bozza.
   const fillable = receipt.lines.filter(
@@ -104,7 +108,7 @@ export function CompleteReceiptBar({
   const canFillAll = editable && !practice && fillable.length > 0 &&
     fillable.every(l => canFillExpected(l, residualOf(l)));
   const asDocument = practice?.asDocument.length ?? 0;
-  const canFillDoc = editable && asDocument > 0;
+  const canFillDoc = editable && !usePractice && asDocument > 0;
   const fillDocLabel = `${practice && practice.differences.length > 0 ? (asDocument === 1 ? 'L\'altra riga arrivata' : `Le altre ${asDocument} righe arrivate`) : (asDocument === 1 ? 'La riga arrivata' : `Le ${asDocument} righe arrivate`)} come sul DDT`;
 
   // U1.4: P0212 indica la riga da correggere (fieldErrors.line = nome dal DDT).
@@ -227,7 +231,12 @@ export function CompleteReceiptBar({
         )}
 
         {/* Riepilogo dell'effetto, sempre visibile prima del tap (principio 8). */}
-        {hasWork && (
+        {advice && (
+          <p data-testid="receipt-manual-ddt" className="mb-2 rounded-md bg-warning-light px-3 py-2 text-sm text-warning-strong">
+            {advice.message}
+          </p>
+        )}
+        {hasWork && !usePractice && (
           <div className="mb-2 rounded-md bg-warning-light px-3 py-2 text-xs text-warning-strong">
             <p className="flex items-start gap-1.5 font-medium">
               <AlertTriangle size={14} className="mt-0.5 shrink-0" aria-hidden="true" />
@@ -315,7 +324,11 @@ export function CompleteReceiptBar({
               {fillDocLabel}
             </Button>
           )}
-          {!hasWork && canFillDoc ? null : !hasWork && canFillAll ? (
+          {usePractice ? (
+            <a className="inline-flex min-h-11 items-center font-semibold text-primary link" href="#pratica">
+              Vai alla pratica del DDT
+            </a>
+          ) : !hasWork && canFillDoc ? null : !hasWork && canFillAll ? (
             <Button variant="secondary" loading={pending} onClick={fillAll} className={cn(WRAP, 'grow basis-40')}>
               <ListChecks size={16} aria-hidden="true" />
               Segna tutto arrivato
@@ -323,7 +336,7 @@ export function CompleteReceiptBar({
           ) : (
             <Button loading={pending} disabled={!canComplete} onClick={complete} className={cn(WRAP, 'grow basis-40')}>
               <CheckCircle2 size={16} aria-hidden="true" />
-              {phase === 'saving' ? 'Salvo le righe…' : repeatReview ? 'È un’altra consegna, registra il carico' : 'Conferma e aggiorna magazzino'}
+              {phase === 'saving' ? 'Salvo le righe…' : repeatReview ? 'È un’altra consegna, registra il carico' : advice?.kind === 'arrival' ? 'Registra come arrivo' : 'Conferma e aggiorna magazzino'}
             </Button>
           )}
         </div>
@@ -343,7 +356,7 @@ export function CompleteReceiptBar({
             Segna in bozza anche le altre righe come attese →
           </button>
         )}
-        {!hasWork && !canFillAll && !canFillDoc && (
+        {!usePractice && !hasWork && !canFillAll && !canFillDoc && (
           <p className="mt-1.5 text-xs text-ink-muted">
             {unmatched.length > 0
               ? `${unmatched.length} rig${unmatched.length === 1 ? 'a' : 'he'} da associare a un prodotto prima di completare.`

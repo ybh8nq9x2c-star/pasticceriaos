@@ -19,7 +19,7 @@ import { unitConversionFactor } from '@/lib/units';
 import type { OrgRole, UnitOfMeasure } from '@/lib/database.types';
 import { formatPriceAmount } from '@/lib/price-format';
 
-export type PriceSource = 'production' | 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
+export type PriceSource = 'ddt_provisional' | 'production' | 'manual' | 'invoice' | 'order_receipt' | 'price_list' | 'import' | 'unknown';
 
 /** Chi ha registrato il prezzo, detto senza inventare nomi (l'app non ha profili). */
 export type PriceRecorder = 'you' | OrgRole | 'former' | null;
@@ -36,6 +36,8 @@ export interface PriceEventFact {
   /** null = processo di sistema (backfill, seed). */
   recordedBy: PriceRecorder;
   notes: string | null;
+  /** DDT di origine. Un prezzo provvisorio resta distinto anche a parità di importo. */
+  ddt?: { documentId: string; number: string | null; date: string } | null;
   /** Fattura di origine (source = invoice); null = non più leggibile. */
   invoice?: { documentId: string; number: string | null; date: string } | null;
   /** Ordine di origine (source = order_receipt); null = non più leggibile. */
@@ -114,6 +116,15 @@ export function describePriceEvent(e: PriceEventFact, productUnit: UnitOfMeasure
   const join = (...parts: (string | null)[]) => parts.filter(Boolean).join(' · ') || null;
 
   switch (e.source) {
+    case 'ddt_provisional': {
+      const d = e.ddt;
+      return {
+        kind: 'ddt_provisional',
+        label: d ? `Prezzo provvisorio da DDT${d.number ? ` n. ${d.number}` : ''} del ${dateIt(d.date)}` : 'Prezzo provvisorio da DDT',
+        href: d ? `/documents/${d.documentId}#prezzi-ddt` : null,
+        note: join(`Applicato ${who ? `${who} ` : ''}il ${when}. In attesa della fattura.`, converted),
+      };
+    }
     case 'production':
       return { kind: 'production', label: `Costo del lotto prodotto il ${when}`, href: '/production#semilavorati', note: join(e.notes, converted) };
     case 'invoice': {

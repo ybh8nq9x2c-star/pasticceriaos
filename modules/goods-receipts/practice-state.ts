@@ -13,7 +13,7 @@ import { createClient } from '@/lib/supabase/server';
 import { requireOrgId } from '@/modules/identity/service';
 import { getPracticeDocument, type PracticeDocumentView } from '@/modules/documents/practice';
 import * as repo from './repository';
-import type { SheetLine } from './ddt-practice';
+import { documentQuantity, type SheetLine } from './ddt-practice';
 
 export type Basis = 'read' | 'confirmed' | 'corrected';
 
@@ -48,6 +48,7 @@ export interface PracticeLineState {
 export interface ForeignPending { description: string; quantity: number; unit: UnitOfMeasure; documentNumber: string | null }
 
 export interface PracticeState {
+  initialStock?: boolean;
   id: string; status: ReceiptStatus;
   supplierId: string | null; supplierName: string | null;
   number: string | null; date: string | null; orderId: string | null;
@@ -90,7 +91,7 @@ export async function loadPractice(receiptId: string, documentId?: string | null
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
   const { data: r, error } = await supabase.from('purchase_receipts')
-    .select('id, organization_id, status, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, updated_at, suppliers!purchase_receipts_supplier_id_fkey(name)')
+    .select('id, organization_id, status, initial_stock, supplier_id, ddt_number, ddt_date, purchase_order_id, source_document_id, updated_at, suppliers!purchase_receipts_supplier_id_fkey(name)')
     .eq('id', receiptId).maybeSingle();
   if (error) throw mapSupabaseError(error);
   if (!r || r.organization_id !== orgId) throw new BusinessRuleError('Pratica non trovata.');
@@ -158,7 +159,7 @@ export async function loadPractice(receiptId: string, documentId?: string | null
     };
   });
   return {
-    id: r.id, status: r.status as ReceiptStatus,
+    id: r.id, status: r.status as ReceiptStatus, initialStock: r.initial_stock,
     supplierId: r.supplier_id, supplierName: (r.suppliers as { name: string } | null)?.name ?? null,
     // Numero e data sono quelli del documento della pratica (nella sessione condivisa il ricevimento porta il primo DDT).
     number: document?.number ?? r.ddt_number, date: document?.date ?? r.ddt_date, orderId: r.purchase_order_id, documentId: docId,
@@ -231,7 +232,7 @@ export async function documentBySha(sha: string): Promise<string | null> {
   return data?.[0]?.id ?? null;
 }
 
-/** Le pratiche ancora aperte con questo numero di DDT («riprendi DDT 3304»), anche dentro la sessione di un ordine. */
+/** Prima le pratiche aperte. Se esiste un unico DDT già chiuso, mostra la ricevuta e gli eventuali prezzi da completare. */
 export async function findPracticeByNumber(number: string): Promise<{ receiptId: string; documentId: string | null }[]> {
   const orgId = await requireOrgId();
   const supabase = await createClient<GeneratedDatabase>();
@@ -239,14 +240,18 @@ export async function findPracticeByNumber(number: string): Promise<{ receiptId:
     .eq('organization_id', orgId).eq('document_type', 'delivery_note').ilike('document_number', number.trim()).limit(5);
   if (error) throw mapSupabaseError(error);
   const found: { receiptId: string; documentId: string | null }[] = [];
+  let closed: { receiptId: string; documentId: string } | null = null;
   for (const d of docs ?? []) {
     const practice = await practiceOfDocument(d.id);
+    if (practice && docs?.length === 1 && practice.status === 'completed') closed = { receiptId: practice.id, documentId: d.id };
     if (practice && ['draft', 'expected', 'partial', 'discrepancy'].includes(practice.status) && !found.some((f) => f.receiptId === practice.id && f.documentId === d.id)) {
       const p = await loadPractice(practice.id, d.id);
       if (!practiceClosed(p)) found.push({ receiptId: practice.id, documentId: d.id });
+      else if (docs?.length === 1) closed = { receiptId: practice.id, documentId: d.id };
     }
   }
   if (found.length > 0) return found.slice(0, 3);
+  if (closed) return [closed];
   const { data, error: rErr } = await supabase.from('purchase_receipts').select('id')
     .eq('organization_id', orgId).ilike('ddt_number', number.trim()).not('source_document_id', 'is', null)
     .in('status', ['draft', 'expected', 'partial', 'discrepancy']).order('created_at', { ascending: false }).limit(3);
@@ -289,4 +294,17 @@ export function sheetOf(l: PracticeLineState): SheetLine | null {
     expiry: r.expiryRead, expiryUnreadable: r.expiryUnreadable, lots,
     listed: r.listPrice === null && r.lineNet === null ? null : { price: r.listPrice, discount: r.discount, factor: null, amount: r.lineNet },
   };
+}
+
+/** Il formato può richiedere ancora una scelta prima di determinare il totale. */
+export function canReviewInitialStock(p: PracticeState): boolean {
+  return !!p.documentId && p.document?.coverage === 'complete' && !p.orderId && !p.shared
+    && (p.status === 'draft' || p.status === 'expected') && p.lines.length > 0
+    && p.lines.every(l => l.read && l.position && !l.orderLineItemId && !l.qtyPosted && !l.parts.length
+      && !l.openReason?.startsWith('Lasciata aperta') && l.read.docQuantity !== null
+      && !l.read.expiryUnreadable && (l.read.lotsRead?.length ?? 0) < 2);
+}
+
+export function canInitialize(p: PracticeState): boolean {
+  return canReviewInitialStock(p) && p.lines.every(l => documentQuantity(sheetOf(l)!, l.unit, l.packSize) !== null);
 }

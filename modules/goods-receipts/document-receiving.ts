@@ -89,6 +89,7 @@ export const deliveryNoteCommandSchema = z.object({
   supplierId: uuid.nullable(),
   /** 100 — pratica del DDT: documento archiviato (identità senza fornitore), bozza senza carico. */
   practice: z.boolean().optional(),
+  initialStock: z.boolean().optional(),
   draft: z.boolean().optional(),
   documentId: uuid.nullable().optional(),
   invoiceId: uuid.optional(),
@@ -105,6 +106,11 @@ export const deliveryNoteCommandSchema = z.object({
   if (command.mode === 'receive' && !command.date) ctx.addIssue({ code: 'custom', message: 'Per registrare la merce serve la data del documento.' });
   if (command.mode === 'catalog' && command.lines.some((l) => l.link === 'open')) ctx.addIssue({ code: 'custom', message: 'Nel solo catalogo ogni riga ha un prodotto.' });
   if (new Set(command.lines.map((l) => l.key)).size !== command.lines.length) ctx.addIssue({ code: 'custom', message: 'Due righe del documento hanno la stessa chiave.' });
+  if (command.initialStock && (command.mode !== 'receive' || command.draft || !command.receiptId || !command.documentId
+    || command.orderId || command.invoiceId || command.incomplete || command.lines.some(l => l.quantity === null
+      || l.seenPosted !== 0 || !l.position || l.link === 'open' || l.openReason))) {
+    ctx.addIssue({ code: 'custom', message: 'Per inizializzare le scorte serve un DDT completo senza ordine. Indica ogni residuo, anche zero.' });
+  }
   if (command.invoiceId) {
     if (command.documentId || command.practice || command.draft || command.repeatReview || command.receiptId || !command.supplierId ||
         command.lines.some(l => !l.invoiceLineId || !l.position || l.key !== 'invoice·' + l.invoiceLineId ||
@@ -217,6 +223,7 @@ const toRpc = (command: DeliveryNoteCommand): Json => ({
     ...(l.seenOrderReceived !== undefined && l.seenOrderReceived !== null ? { seen_order_received: l.seenOrderReceived } : {}),
   })),
   ...(command.practice ? { practice: true } : {}), ...(command.draft ? { draft: true } : {}),
+  ...(command.initialStock ? { initial_stock: true } : {}),
   ...(command.documentId ? { document_id: command.documentId } : {}),
   ...(command.invoiceId ? { invoice_id: command.invoiceId } : {}),
 });

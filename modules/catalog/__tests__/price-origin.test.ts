@@ -121,3 +121,13 @@ describe('toProductUnitPrice', () => {
     expect(toProductUnitPrice(8, 'pz', 'kg')).toBeNull();
   });
 });
+
+it('un prezzo provvisorio rimanda al DDT e non diventa verificato se il documento manca', () => {
+  const ddt = { documentId: DOC, number: '148', date: '2026-11-20' };
+  const origin = describePriceEvent(ev({ source: 'ddt_provisional', ddt }), 'kg');
+  expect(origin.label).toContain('provvisorio da DDT n. 148');
+  expect(origin.href).toBe(`/documents/${DOC}#prezzi-ddt`);
+  expect(describePriceEvent(ev({ source: 'ddt_provisional' }), 'kg')).toMatchObject({
+    href: null, label: 'Prezzo provvisorio da DDT',
+  });
+});

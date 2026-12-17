@@ -7,7 +7,7 @@ import * as goodsReceipts from '@/modules/goods-receipts/service';
 import { listMovementsWithSources } from '@/modules/inventory/service';
 import * as ordering from '@/modules/ordering/service';
 import type { OutMessage } from '../meta';
-import { ddtColumns } from '../__tests__/ddt-columns.fixture';
+import { columnsDeliveredToday } from '../__tests__/ddt-columns.fixture';
 import { addMember, body, buttonsOf, createWorld, png, stockOf, titleId, verbId, type Member, type MimoScript, type World } from './world';
 
 afterEach(() => { vi.restoreAllMocks(); });
@@ -16,7 +16,7 @@ const DUMP = false; // true: stampa i dialoghi
 const show = (label: string, out: OutMessage[]) => { if (DUMP) console.info(`\n── ${label} ──\n${body(out)}\n[${titles(out).join(' | ')}]`); return out; };
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const HEAD = 'Codice | Descrizione | Colli | U.M. | Quantità | Scadenza';
-const note = (number: string, rows: string[]): MimoScript => ({ text: ddtColumns({ number, rows, header: HEAD, total: null }), issues: [] });
+const note = (number: string, rows: string[]): MimoScript => ({ text: columnsDeliveredToday({ number, rows, header: HEAD, total: null }), issues: [] });
 const ARRIVED = 'è arrivato tutto come da ddt';
 const hasButtons = (m: OutMessage[]) => m.some((x) => x.type === 'buttons');
 const titles = (m: OutMessage[]) => (hasButtons(m) ? buttonsOf(m).buttons.map((b) => b.title) : []);

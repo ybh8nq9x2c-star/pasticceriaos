@@ -67,7 +67,8 @@ export interface ChooseOption {
  */
 export type OpenField = 'production_doses' | 'supplier' | 'date' | 'number' | 'lot' | 'line_quantity' | 'arrival_amount'
   /** 100 — pratica del DDT: la risposta va a `practiceAnswer` (handlers/practice), sulla riga `index` (posizione sul foglio). */
-  | 'practice_supplier' | 'practice_pack' | 'practice_remember' | 'practice_lots' | 'practice_expiry' | 'practice_quantity' | 'practice_link' | 'practice_links';
+  | 'practice_supplier' | 'practice_pack' | 'practice_remember' | 'practice_lots' | 'practice_expiry' | 'practice_quantity' | 'practice_link' | 'practice_links'
+  | 'practice_pack_unit' | 'practice_intake' | 'practice_remaining';
 
 /**
  * Simulazione del piano di un giorno (`production.plan_check`): il riepilogo è la risposta stessa, con pulsanti

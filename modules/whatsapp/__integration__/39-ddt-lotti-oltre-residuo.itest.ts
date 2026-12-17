@@ -7,7 +7,7 @@ import { beforeAll, describe, expect, it } from 'vitest';
 import * as ordering from '@/modules/ordering/service';
 import * as goodsReceipts from '@/modules/goods-receipts/service';
 import { loadPractice, practiceClosed as practiceClosedOf } from '@/modules/goods-receipts/practice-state';
-import { ddtColumns } from '../__tests__/ddt-columns.fixture';
+import { columnsDeliveredToday } from '../__tests__/ddt-columns.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, body, createWorld, linkTelegramChat, png, stockOf, verbId, type Member, type MimoScript, type World } from './world';
 
@@ -15,7 +15,7 @@ const DUMP = false; // true: stampa i dialoghi
 const CHAT = 39_000_000 + Math.floor(Math.random() * 900_000);
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const HEAD = 'Codice | Descrizione | Colli | U.M. | Quantità | Lotto | Scadenza';
-const note = (number: string, rows: string[]): MimoScript => ({ text: ddtColumns({ number, rows, header: HEAD, total: null }), issues: [] });
+const note = (number: string, rows: string[]): MimoScript => ({ text: columnsDeliveredToday({ number, rows, header: HEAD, total: null }), issues: [] });
 const ARRIVED = 'è arrivato tutto come da ddt';
 
 let w: World;
@@ -165,7 +165,7 @@ describe('più lotti sulla stessa riga del DDT, oltre il residuo dell\'ordine', 
     const receipt = show('5912 carico', done);
     receipts.push(receipt);
     expect(receipt).toMatch(/DDT 5912 di Molino Verdi: merce registrata a magazzino\./u);
-    expect(receipt).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg · lotto LZA · scad\. 31\/03\/2027 · sull'ordine[^\n]*\n• Zucchero: 1 kg · lotto LZB · scad\. 30\/09\/2027 · sull'ordine[^\n]*\n• Zucchero: 3 kg · lotto LZB · scad\. 30\/09\/2027 · fuori ordine/u);
+    expect(receipt).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg \(ripartizione per lotto indicata da te\) · lotto LZA · scad\. 31\/03\/2027 \(letta sul DDT\) · sull'ordine[^\n]*\n• Zucchero: 1 kg \(ripartizione per lotto indicata da te\) · lotto LZB · scad\. 30\/09\/2027 \(letta sul DDT\) · sull'ordine[^\n]*\n• Zucchero: 3 kg \(ripartizione per lotto indicata da te\) · lotto LZB · scad\. 30\/09\/2027 \(letta sul DDT\) · fuori ordine/u);
     expect(receipt).toContain('Dalla stessa riga del DDT, Zucchero 5 kg: 2 kg sull\'ordine (1 kg lotto LZA + 1 kg lotto LZB) + 3 kg fuori ordine (3 kg lotto LZB).');
     expect(receipt).not.toMatch(/Farina/u);
     expect(await stockOf(w, w.ingredients.zucchero)).toBe(sugar0 + 13);
@@ -265,7 +265,7 @@ describe('residuo già a zero e due lotti: tutto fuori ordine, la riga non si ri
     expect(shown).not.toMatch(/sull'ordine \d/u);
     expect(shown).toMatch(/carico a magazzino 2 righe\./u);
     const done = show('5922 carico', await tg.tap(tgVerb(out, 'confirm')));
-    expect(done).toMatch(/Caricato \(2 righe\):\n• Zucchero: 1 kg · lotto LZA[^\n]*fuori ordine[^\n]*\n• Zucchero: 4 kg · lotto LZB[^\n]*fuori ordine/u);
+    expect(done).toMatch(/Caricato \(2 righe\):\n• Zucchero: 1 kg \(ripartizione per lotto indicata da te\) · lotto LZA[^\n]*fuori ordine[^\n]*\n• Zucchero: 4 kg \(ripartizione per lotto indicata da te\) · lotto LZB[^\n]*fuori ordine/u);
     expect(await stockOf(w, w.ingredients.zucchero)).toBe(sugar0 + 7);
     expect(await orderReceived(orderId, w.ingredients.zucchero)).toBe(2);
     const lines = (await linesOf(session)).filter((l) => l.document_key?.startsWith('5922'));

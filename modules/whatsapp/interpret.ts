@@ -2292,7 +2292,18 @@ export function invoiceRequest(text: string): Outcome[] | null {
     : [{ type: 'write', frame: { kind: 'direct' }, notes: [], draft: { actionId: 'documents.confirm_vat', payload } }];
 }
 
+// Solo una richiesta esplicita e completa. Il numero resta esattamente quello scritto.
+export function ddtPriceRequest(text: string): Outcome[] | null {
+  const match = /^(?:usa|applica|utilizza|aggiorna)\s+(?:i\s+)?prezzi\s+(?:provvisori\s+)?(?:del|dal)\s+ddt\s+(?:(?:n|nr|numero)\.?\s+)?([a-z0-9][a-z0-9./_-]{0,99})(?:\s+per\s+(?:il\s+costo\s+delle|le)\s+ricette)?$/iu.exec(text.trim());
+  if (!match) return null;
+  return [{ type: 'write', frame: { kind: 'direct' }, notes: [], draft: {
+    actionId: 'documents.apply_ddt_prices', payload: { number: match[1], documentId: null, supplierId: null },
+  } }];
+}
+
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  const ddtPrices = ddtPriceRequest(text);
+  if (ddtPrices) return ddtPrices;
   const invoice = invoiceRequest(text);
   if (invoice) return invoice;
   if (recipeRequest(text) === '') {

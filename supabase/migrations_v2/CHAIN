@@ -173,3 +173,5 @@
 144_shared_receiving.sql
 145_shared_receipt_review.sql
 146_pickup_checkout.sql
+147_ddt_initial_stock.sql
+148_ddt_provisional_prices.sql

@@ -55,6 +55,8 @@ import { sha256OfFile } from '@/lib/file-hash';
 import { isDocumentPractice, partitionPractice, wholeLineQuantity } from './review';
 import { codeKey, nameKey } from './item-links';
 import { checkRepeatError } from './receipt-errors';
+import { needsManualDdtCheck, manualDdtAdvice } from './manual-ddt';
+import { loadPractice } from './practice-state';
 export { ReceiptRepeatError } from './receipt-errors';
 import type { ReceiptDetail, ReceiptListItem } from './types';
 
@@ -1080,6 +1082,12 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
 // Completamento / annullamento
 // ---------------------------------------------------------------------------
 
+async function checkManualDdt(detail: ReceiptDetail) {
+  if (!needsManualDdtCheck(detail)) return;
+  const advice = manualDdtAdvice(await loadPractice(detail.id), businessToday());
+  if (advice?.kind === 'practice') throw new BusinessRuleError(advice.message);
+}
+
 /** Contabilizza il ricevimento (RPC transazionale). Ritorna lo stato finale. */
 export async function completeReceipt(id: string, review?: string, newReceipt = false): Promise<ReceiptStatus> {
   const orgId = await requireOrgId();
@@ -1088,6 +1096,7 @@ export async function completeReceipt(id: string, review?: string, newReceipt = 
   assertOpen(receipt.status);
 
   const detail = await repo.getReceiptDetail(id);
+  await checkManualDdt(detail);
   const toPost = detail.lines.filter((l) => l.qtyReceived > l.qtyPosted);
   if (toPost.length === 0) {
     throw new BusinessRuleError('Nessuna quantità ricevuta da contabilizzare.');
@@ -1131,6 +1140,9 @@ export async function receiveAllAndComplete(id: string, review?: string): Promis
   const receipt = await repo.getReceiptRow(id);
   if (receipt.organization_id !== orgId) throw new NotFoundError('Ricevimento');
   assertOpen(receipt.status);
+  if (receipt.mode === 'bakery' && receipt.source_document_id && !receipt.purchase_order_id) {
+    await checkManualDdt(await repo.getReceiptDetail(id));
+  }
   return postInFull({ p_receipt_id: id }, receipt.purchase_order_id, review);
 }
 

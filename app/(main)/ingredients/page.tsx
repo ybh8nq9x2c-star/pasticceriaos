@@ -15,7 +15,7 @@ export default async function IngredientsPage() {
   const [session, { values, reads }] = await Promise.all([
     requireSession(),
     settleSources(
-      { ingredients: listIngredients(false), suppliers: listSuppliers(false) },
+      { ingredients: listIngredients(false, true), suppliers: listSuppliers(false) },
       { ingredients: 'ingredienti', suppliers: 'fornitori' },
     ),
   ]);

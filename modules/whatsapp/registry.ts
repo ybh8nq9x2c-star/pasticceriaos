@@ -63,7 +63,7 @@ const LIST: Action[] = [
   // 100: pratica del DDT da UNA foto. Il fornitore nuovo si aggiunge dall'app (link con i dati letti); dalla chat
   // la pratica si collega solo a un fornitore GIÀ in anagrafica, come la scelta del fornitore di un DDT.
   practice.openPractice, practice.practice,
-  documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices,
+  documents.query, documents.archiveSource, documents.archiveExisting, documents.match, documents.resolveAnomaly, documents.applyPrices, documents.applyDdtPrices,
   invoiceSteps, confirmVat,
   inventory.stock, inventory.lowStock, inventory.expiring, inventory.count, inventory.waste,
   counter.remaining, counter.wasteFinished, counter.close, counter.sale, counter.today,

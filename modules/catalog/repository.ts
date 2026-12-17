@@ -82,7 +82,7 @@ export async function patchSupplier(id: string, input: UpdateSupplierInput): Pro
 // IngredientProducts
 // ---------------------------------------------------------------------------
 
-export async function listIngredients(orgId: string, activeOnly = true): Promise<IngredientListItem[]> {
+export async function listIngredients(orgId: string, activeOnly = true, withPriceSource = false): Promise<IngredientListItem[]> {
   const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await readAllPages((start, end) => {
     const query = supabase.from('ingredient_products')
@@ -91,7 +91,15 @@ export async function listIngredients(orgId: string, activeOnly = true): Promise
     return activeOnly ? query.eq('is_active', true) : query;
   });
   if (error) throw mapSupabaseError(error);
-  return data.map(row => ({ ...toIngredient(row), isPreparation: !!row.preparations }));
+  if (!withPriceSource) return data.map(row => ({ ...toIngredient(row), isPreparation: !!row.preparations }));
+  const provisional = await readAllPages((start, end) => supabase.from('v_price_heads')
+    .select('id, unit_price').eq('organization_id', orgId).eq('source', 'ddt_provisional')
+    .order('id').range(start, end));
+  if (provisional.error) throw mapSupabaseError(provisional.error);
+  const prices = new Map(provisional.data.map(row => [row.id, row.unit_price]));
+  return data.map(row => ({
+    ...toIngredient(row), isPreparation: !!row.preparations, provisional: prices.get(row.id) === row.unit_price,
+  }));
 }
 
 /** Per gli acquisti bastano unità, prezzo e riferimenti per la ricerca.
@@ -546,18 +554,18 @@ function toRecipe(row: any): Recipe {
 // Origine del prezzo (V4 → ADR 007): testata prezzo + registro prezzi.
 // ---------------------------------------------------------------------------
 
-export interface PriceHead { id: string; name: string; unitPrice: number | null; unit: string }
+export interface PriceHead { id: string; name: string; unitPrice: number | null; unit: string; provisional: boolean }
 
 export async function listPriceHeads(orgId: string, ids: string[]): Promise<PriceHead[]> {
   if (ids.length === 0) return [];
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
-    .from('ingredient_products')
-    .select('id, name, unit_price, unit')
+    .from('v_price_heads')
+    .select('id, name, unit_price, unit, source')
     .eq('organization_id', orgId)
     .in('id', ids);
   if (error) throw mapSupabaseError(error);
-  return (data ?? []).map((r) => ({ id: r.id, name: r.name, unitPrice: r.unit_price === null ? null : Number(r.unit_price), unit: r.unit }));
+  return (data ?? []).map((r) => ({ id: r.id, name: r.name, unitPrice: r.unit_price === null ? null : Number(r.unit_price), unit: r.unit, provisional: r.source === 'ddt_provisional' }));
 }
 
 // ---------------------------------------------------------------------------
@@ -690,7 +698,7 @@ export async function listAppliedInvoiceLineIds(orgId: string, lineIds: string[]
 
 export interface InvoiceLineRef { lineId: string; documentId: string; number: string | null; date: string }
 
-/** Righe di fattura → documento (solo documenti dell'org). */
+/** Righe di fattura o DDT → documento (solo documenti dell'org). */
 export async function resolveInvoiceLines(orgId: string, lineIds: string[]): Promise<Map<string, InvoiceLineRef>> {
   const out = new Map<string, InvoiceLineRef>();
   if (lineIds.length === 0) return out;

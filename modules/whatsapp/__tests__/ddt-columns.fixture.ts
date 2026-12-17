@@ -4,6 +4,8 @@
 // tabella Codice · Descrizione · Colli · U.M. · Quantità · Scadenza · Prezzo · Sconto ·
 // Importo con celle vuote omesse dal trascrittore, totale, data del trasporto, piede).
 // Ogni dato è inventato: nessun nome, numero, importo o recapito del documento vero.
+import { businessToday } from '@/lib/business-calendar';
+
 export type FixtureIssue = { where: string; kind: 'inaudibile' | 'illeggibile' | 'associazione_incerta' | 'fonte_tagliata'; zone?: 'tabella' | 'intestazione' | 'piede' | 'fuori_dal_documento' };
 
 export const COLUMNS_HEADER = 'Codice | Descrizione della merce o servizio | Colli | U.M. | Quantità | Scadenza | Prezzo | Sconto | Importo';
@@ -67,6 +69,12 @@ export interface ColumnsDdt {
   footer?: boolean;
   /** Righe da mettere prima della riga «chiave: valore» (per provare l'ordine della trascrizione). */
   before?: string[];
+}
+
+/** Il trasporto è nel piede del foglio. Per un foglio tagliato fa fede il giorno del DDT. */
+export function columnsDeliveredToday(o: ColumnsDdt = {}): string {
+  const date = businessToday().split('-').reverse().join('/');
+  return ddtColumns({ ...(o.footer === false ? { date } : { transport: date }), ...o });
 }
 
 export function ddtColumns(o: ColumnsDdt = {}): string {

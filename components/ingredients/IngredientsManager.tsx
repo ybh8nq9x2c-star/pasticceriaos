@@ -55,6 +55,7 @@ const IngredientRow = memo(function IngredientRow({ item, canEdit, selectable, c
         {item.unitPrice === null
           ? <span className="text-ink-muted">{item.isPreparation ? 'Costo non disponibile' : 'Prezzo mancante'}</span>
           : formatUnitPrice(item.unitPrice, item.unit)}
+        {item.provisional && <div className="text-xs font-semibold text-warning-strong">Provvisorio da DDT</div>}
       </td>
       <td className="col-start-2 text-ink-muted md:px-3 md:py-3">
         {item.isPreparation ? <span>Prodotto in laboratorio</span> : item.supplierId

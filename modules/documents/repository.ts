@@ -774,3 +774,14 @@ export async function packHistory(supplier: string, codes: string[]): Promise<Re
     return row.success ? [row.data] : [];
   });
 }
+
+/** 148. L'anteprima e la conferma leggono gli stessi dati sotto la stessa identità. */
+export async function ddtPrices(documentId: string, confirmation?: { fingerprint: string; requestKey: string }) {
+  const db = await createClient<Generated>();
+  const { data, error } = await db.rpc('ddt_prices', {
+    p_document_id: documentId,
+    ...(confirmation && { p_expected: confirmation.fingerprint, p_request_key: confirmation.requestKey }),
+  });
+  if (error) throw mapSupabaseError(error);
+  return data;
+}

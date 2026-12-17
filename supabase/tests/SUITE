@@ -69,3 +69,5 @@ analytics_costs.test.sql
 analytics_vat_perf.test.sql
 edit_ingredient.test.sql
 shared_receiving.test.sql
+ddt_initial_stock.test.sql
+ddt_provisional_prices.test.sql

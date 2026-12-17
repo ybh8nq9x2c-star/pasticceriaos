@@ -7,7 +7,7 @@
 import { beforeAll, describe, expect, it } from 'vitest';
 import { getDocument } from '@/modules/documents/service';
 import { insertDocument, patchLineMatch } from '@/modules/documents/repository';
-import { COLUMNS_HEADER, ddtColumns } from '../__tests__/ddt-columns.fixture';
+import { COLUMNS_HEADER, columnsDeliveredToday } from '../__tests__/ddt-columns.fixture';
 import { body, buttonsOf, createWorld, stockOf, verbId, type World } from './world';
 
 let w: World;
@@ -52,7 +52,7 @@ describe('DDT con due righe uguali per descrizione', () => {
   let shown: Shown[];
 
   it('lettura e archivio: tutte le righe, duplicati compresi, ciascuna con quantità, unità e prezzo suoi, nella sequenza del foglio', async () => {
-    const out = await w.chat.photo({ text: ddtColumns({ number: '7701', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, 'archivia');
+    const out = await w.chat.photo({ text: columnsDeliveredToday({ number: '7701', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, 'archivia');
     console.info(`\n── lettura ──\n${body(out)}\n── fine ──`);
     // La chat elenca le righe nell'ordine del foglio, le due del burro con la loro quantità.
     expect(body(out)).toMatch(/• BURRO PANETTO CONFEZIONE DA 1: 5 kg · 5501\n• ZUCCHERO SEMOLATO - SACCO KG10: 10 kg · ZUC0055\n• BURRO PANETTO CONFEZIONE DA 1: 3 kg · 5501/u);
@@ -116,7 +116,7 @@ describe('DDT con due righe uguali per descrizione: ricevimento e correzione', (
 
   it('riepilogo a righe separate; «riga 3: 2 kg» cambia solo la terza; per nome chiede quale; alla conferma ogni riga è la sua', async () => {
     const stock = (await stockOf(w, w.ingredients.burro)) ?? 0;
-    const opening = await w.chat.photo({ text: ddtColumns({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
+    const opening = await w.chat.photo({ text: columnsDeliveredToday({ number: '7702', header: COLUMNS_HEADER, rows: ROWS, total: '78,31' }), issues: [] }, ARRIVED);
     expect(buttonsOf(opening).buttons[0].title).toBe('Apri pratica');
     expect(await stockOf(w, w.ingredients.burro)).toBe(stock);
     const asked = await w.chat.tap(verbId(opening, 'confirm'));

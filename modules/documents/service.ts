@@ -539,7 +539,7 @@ async function invoicePricesFor(doc: CommercialDocument): Promise<InvoicePricePr
       unitPrice: l.unitPrice === null ? null : Number(l.unitPrice), unit: l.unit,
     }]),
     ingredients: new Map([...heads].map(([id, h]) => [id, {
-      name: h.name, unit: h.unit as UnitOfMeasure, unitPrice: h.unitPrice,
+      name: h.name, unit: h.unit as UnitOfMeasure, unitPrice: h.unitPrice, provisional: h.provisional,
     }])),
     appliedLineIds: applied,
   });

@@ -13,8 +13,25 @@ compra anche da chi non usa BakeryOs).
 
 ## INVARIANTE: come muove lo stock
 
-> Lo stock cambia **solo** via la RPC transazionale **`complete_purchase_receipt`**
-> (definizione attuale: **068**, v4; storia 035 → 049 → 054 → 059 → 061 → 068). Mai update diretti delle giacenze.
+> Il ricevimento manuale usa `complete_purchase_receipt`. Per la pratica di un DDT letto da foto
+> il sito e la chat passano da `receive_delivery_note`. I movimenti alimentano le giacenze.
+> Mai scrivere direttamente i saldi.
+
+## Consegne precedenti e giacenze iniziali (147)
+
+La data di consegna prevale sulla data del DDT. Per le consegne anteriori a oggi in Italia
+si sceglie come registrare la merce. La pratica può inizializzare le scorte di un DDT completo,
+senza ordine, con un solo lotto per riga e nessun movimento precedente dei prodotti.
+Serve un conteggio esplicito per ogni riga. Anche zero chiude la riga, senza generare movimenti.
+Il dato sul documento resta invariato. La quantità iniziale usa l’unità della riga.
+
+`ddt-checks.ts` riconosce i formati da chiarire. Il salvataggio del formato aggiorna la bozza.
+La conferma del carico è un passo successivo. `manual-ddt.ts` gestisce il rinvio dalla barra
+di conferma alla pratica. Per le eccezioni che richiedono una consegna manuale la barra indica
+che le quantità verranno sommate come arrivo. La conferma dei prezzi è indipendente (ADR 007).
+
+Prove in `ddt_initial_stock.test.sql`, `ddt_provisional_prices.test.sql`, nelle integrazioni
+87 e 88 e in `e2e/tests/86-telegram.spec.ts` (T14).
 
 **Apertura da ordine** = RPC **`open_receipt_for_order`** (061): find-or-create **atomico**
 (advisory lock per ordine + indice "un ricevimento aperto per ordine"). Le righe nascono dal

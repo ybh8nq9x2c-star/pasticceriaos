@@ -2,9 +2,8 @@
 // modules/documents/practice.ts — il DDT di una pratica (100): foto archiviata, righe come
 // stampate (anche CFZ o illeggibili), prezzi con la loro provenienza, importi del piede separati.
 //
-// ADR 007: il prezzo del DDT resta SUL DOCUMENTO (`price_status = 'document_only'`). Il catalogo
-// lo cambia solo una fattura verificata applicata dall'utente (`record_ingredient_price`, P0215):
-// qui non si registra nessun evento di prezzo.
+// ADR 007: il prezzo della pratica resta sul documento. Solo una conferma separata
+// in ddt-prices.ts (148) registra i prezzi provvisori mancanti nel catalogo.
 // =============================================================================
 import { z } from 'zod';
 import type { Database as GeneratedDatabase } from '@/lib/database.generated';

@@ -20,7 +20,7 @@ import { ANOMALY_TYPE_LABELS, documentTitle, type CommercialDocument, type Docum
 import { requireSession } from '@/modules/identity/service';
 import { DocumentAction } from './DocumentAction';
 import { Comparison, DocumentLines, DocumentReading } from './DocumentLines';
-import { Attachment, Matching, Pending, Prices, ReceiptLinks } from './DocumentSources';
+import { Attachment, DdtPrices, Matching, Pending, Prices, ReceiptLinks } from './DocumentSources';
 import { DocumentVat } from './DocumentVat';
 
 export const metadata: Metadata = { title: 'Documento' };
@@ -176,6 +176,7 @@ export default async function DocumentDetailPage(props: {
           {!!doc.anomalies.length && <a className={jump} href="#anomalie">Anomalie{openCount ? ` (${openCount})` : ''}</a>}
           <a className={jump} href="#righe">Righe ({doc.lines.length})</a>
           {hasVat && <a className={jump} href="#iva">IVA</a>}
+          {doc.documentType === 'delivery_note' && <a className={jump} href="#prezzi-ddt">Prezzi provvisori</a>}
           {prices && <a className={jump} href="#prezzi">Prezzi</a>}
           {doc.storagePath && <a className={jump} href="#allegato">Allegato</a>}
         </nav>
@@ -206,6 +207,13 @@ export default async function DocumentDetailPage(props: {
           {!!doc.anomalies.length && <Anomalies anomalies={doc.anomalies} canWrite={canWrite} />}
           <DocumentLines doc={doc} />
           {hasVat && <DocumentVat doc={doc} estimate={estimate} canWrite={canWrite} />}
+          {doc.documentType === 'delivery_note' && (
+            <div id="prezzi-ddt" className="scroll-mt-24">
+              <Suspense fallback={<Pending label="Carico i prezzi del DDT" />}>
+                <DdtPrices doc={doc} retry={retry} canWrite={canWrite} />
+              </Suspense>
+            </div>
+          )}
           {prices && (
             <div id="prezzi" className="scroll-mt-24">
               <Suspense fallback={<Pending label="Carico i prezzi degli ingredienti" />}>

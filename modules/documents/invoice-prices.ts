@@ -25,6 +25,7 @@ export interface InvoiceLineInput {
 export interface IngredientPriceHead {
   name: string;
   unit: UnitOfMeasure;
+  provisional?: boolean;
   /** Prezzo corrente (proiezione), per unità del prodotto. */
   unitPrice: number | null;
 }
@@ -47,6 +48,7 @@ export interface InvoicePriceRow {
   invoiceUnit: UnitOfMeasure;
   productUnit: UnitOfMeasure;
   before: number | null;
+  beforeProvisional?: boolean;
   /** Prezzo che risulterà nell'unità del prodotto; null se non convertibile. */
   after: number | null;
   status: InvoicePriceStatus;
@@ -114,7 +116,8 @@ export function proposeInvoicePrices(params: {
     if (params.appliedLineIds.has(l.id)) status = 'applied';
     else if (after === null) status = 'unconvertible';
     else if (lastLineFor.get(l.ingredientProductId) !== l.id) status = 'superseded';
-    else if (ing.unitPrice !== null && samePrice(ing.unitPrice, after)) status = 'same';
+    // Anche a importo invariato, confermare una fattura sostituisce la fonte provvisoria.
+    else if (!ing.provisional && ing.unitPrice !== null && samePrice(ing.unitPrice, after)) status = 'same';
     // Fattura tardiva: il prezzo corrente vale da una data successiva a quella della fattura.
     else if (params.documentDate && head && params.documentDate < head) status = 'late';
     else status = 'apply';
@@ -127,6 +130,7 @@ export function proposeInvoicePrices(params: {
       invoiceUnit: l.unit,
       productUnit: ing.unit,
       before: ing.unitPrice,
+      ...(ing.provisional && { beforeProvisional: true }),
       after,
       status,
       currentPriceDate: status === 'late' ? head : null,

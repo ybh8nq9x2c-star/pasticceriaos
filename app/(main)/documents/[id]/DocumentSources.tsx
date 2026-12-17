@@ -1,3 +1,6 @@
+import { randomUUID } from 'node:crypto';
+import { getDdtPriceProposal } from '@/modules/documents/ddt-prices';
+import { DdtPricesPanel } from './DdtPricesPanel';
 import Link from 'next/link';
 import { ArrowUpRight, ExternalLink, Paperclip } from 'lucide-react';
 import { LinkPending } from '@/components/ui/LinkPending';
@@ -111,6 +114,19 @@ export async function Attachment({ path, retry }: { path: string; retry: string 
           // eslint-disable-next-line @next/next/no-img-element
           <img src={fileUrl} alt="Documento allegato" loading="lazy" decoding="async" className="h-72 w-full border-t border-divider bg-bg object-contain sm:h-96" />
         )}
+    </section>
+  );
+}
+
+export async function DdtPrices({ doc, retry, canWrite }: SourceProps & { canWrite: boolean }) {
+  const proposal = await getDdtPriceProposal(doc.id).catch(() => null);
+  return (
+    <section className="space-y-3 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
+      <h2 className="text-lg font-bold text-ink">Prezzi provvisori del DDT</h2>
+      {proposal ? <>
+        <DdtPricesPanel documentId={doc.id} proposal={proposal} requestKey={randomUUID()} canWrite={canWrite} />
+        <SourceStamp compact section="prezzi del DDT" source={{ state: 'ok', at: new Date().toISOString() }} />
+      </> : <Unavailable label="prezzi del DDT" retry={retry} />}
     </section>
   );
 }

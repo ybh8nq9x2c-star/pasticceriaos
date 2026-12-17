@@ -15,14 +15,14 @@ import { PRACTICE } from '../handlers/practice';
 import { romeDay } from '../language';
 import { previewWrite } from '../registry';
 import { practicePreview, registerPracticeFromSite } from '../site-practice';
-import { ddtColumns } from '../__tests__/ddt-columns.fixture';
+import { columnsDeliveredToday } from '../__tests__/ddt-columns.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, aiCalls, createWorld, linkTelegramChat, png, stockOf, verbId, type MimoScript } from './world';
 
 const DUMP = false;
 const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }).format(new Date());
 const HEAD = 'Codice | Descrizione | Colli | U.M. | Quantità | Lotto | Scadenza';
-const note = (number: string, rows: string[]): MimoScript => ({ text: ddtColumns({ number, rows, header: HEAD, total: null }), issues: [] });
+const note = (number: string, rows: string[]): MimoScript => ({ text: columnsDeliveredToday({ number, rows, header: HEAD, total: null }), issues: [] });
 const ARRIVED = 'è arrivato tutto come da ddt';
 const SUGAR_LOTS = 'ZUC1 | ZUCCHERO | 1 | KG | 5,0 | LZA + LZB | 31/03/2027 + 30/09/2027';
 const key = () => crypto.randomUUID();
@@ -170,7 +170,7 @@ describe('turno dal tablet: foto in Telegram, poi «Registra questo DDT» nell\'
     if (out.outcome !== 'applied') throw new Error(JSON.stringify(out));
     const receipt = show('ricevuta dal sito', out.lines.join('\n'));
     expect(receipt).toMatch(/DDT 5932 di Molino Verdi: merce registrata a magazzino\./u);
-    expect(receipt).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg · lotto LZA · scad\. 31\/03\/2027 · sull'ordine[^\n]*\n• Zucchero: 1 kg · lotto LZB · scad\. 30\/09\/2027 · sull'ordine[^\n]*\n• Zucchero: 3 kg · lotto LZB · scad\. 30\/09\/2027 · fuori ordine/u);
+    expect(receipt).toMatch(/Caricato \(3 righe\):\n• Zucchero: 1 kg \(ripartizione per lotto indicata da te\) · lotto LZA · scad\. 31\/03\/2027 \(letta sul DDT\) · sull'ordine[^\n]*\n• Zucchero: 1 kg \(ripartizione per lotto indicata da te\) · lotto LZB · scad\. 30\/09\/2027 \(letta sul DDT\) · sull'ordine[^\n]*\n• Zucchero: 3 kg \(ripartizione per lotto indicata da te\) · lotto LZB · scad\. 30\/09\/2027 \(letta sul DDT\) · fuori ordine/u);
     expect(receipt).toContain('Dalla stessa riga del DDT, Zucchero 5 kg: 2 kg sull\'ordine (1 kg lotto LZA + 1 kg lotto LZB) + 3 kg fuori ordine (3 kg lotto LZB).');
     expect(receipt).not.toMatch(/Farina/u);
     expect(await stockOf(s.w, s.w.ingredients.zucchero)).toBe(sugar0 + 5);

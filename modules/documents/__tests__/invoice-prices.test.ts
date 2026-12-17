@@ -121,3 +121,13 @@ describe('proposeInvoicePrices — la fattura propone, l\'utente applica (ADR 00
     expect(first.rows[0].status).toBe('apply');
   });
 });
+
+it('la fattura verificata può sostituire un prezzo provvisorio anche se l’importo coincide', () => {
+  const heads = new Map<string, IngredientPriceHead>([[FAR, { name: 'Farina', unit: 'g', unitPrice: 0.00045, provisional: true }]]);
+  const rows = [line({ id: 'f', unitPrice: 0.45, unit: 'kg' })];
+  const p = proposeInvoicePrices({ ...base, ingredients: heads, lines: rows });
+  expect(p.rows[0]).toMatchObject({ status: 'apply', before: 0.00045, after: 0.00045, beforeProvisional: true });
+  const late = proposeInvoicePrices({ ...base, ingredients: heads, lines: rows,
+    headDates: new Map([[FAR, '2026-12-01']]), documentDate: '2026-11-30' });
+  expect(late.rows[0].status).toBe('late');
+});

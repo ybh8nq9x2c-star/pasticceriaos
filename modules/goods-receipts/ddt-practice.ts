@@ -13,6 +13,7 @@
 // =============================================================================
 import type { UnitOfMeasure } from '@/lib/database.types';
 import { convertQty } from './units';
+import { suggestedPack } from './ddt-checks';
 
 export type Basis = 'read' | 'confirmed' | 'corrected';
 
@@ -69,7 +70,7 @@ export function lineExceptions(line: SheetLine): LineException[] {
   const out: LineException[] = [];
   const at = (kind: ExceptionKind) => out.push({ position: line.position, kind, description: line.description });
   if (line.quantity === null || (line.doubt !== null && line.doubt !== 'unit')) at('quantity');
-  else if (line.unit === null && line.unitSaid) at('pack');
+  else if ((line.unit === null && line.unitSaid) || suggestedPack(line.description, line.unit ?? line.unitSaid, line.quantity)) at('pack');
   if (line.lots && line.lots.length > 1) at('lots');
   if (line.expiryUnreadable) at('expiry');
   if (priceMismatch(line)) at('price');
@@ -77,7 +78,7 @@ export function lineExceptions(line: SheetLine): LineException[] {
 }
 
 const KIND_WORDS: Record<ExceptionKind, (name: string, line: SheetLine) => string> = {
-  pack: (name, l) => `confezione di ${name} (${l.quantity ?? ''} ${l.unitSaid ?? ''}`.trimEnd() + ')',
+  pack: (name, l) => `confezione di ${name} (${l.quantity ?? ''} ${l.unitSaid ?? l.unit ?? ''}`.trimEnd() + ')',
   lots: (name, l) => `${l.lots?.length ?? 2} lotti di ${name}`,
   expiry: (name) => `scadenza di ${name}`,
   quantity: (name) => `quantità di ${name}`,
@@ -117,11 +118,15 @@ export interface PriceFacts {
   status: 'document_only' | 'to_verify' | 'unknown';
 }
 
-/**
- * I prezzi di una riga del DDT. `stockUnit` = unità in cui si registra la merce; `packSize` = pezzi (o unità
- * di magazzino) per unità del documento quando l'unità del documento non si converte (1 CFZ = 180 pz).
- */
-export function priceFacts(line: Pick<SheetLine, 'quantity' | 'unit' | 'unitSaid' | 'listed'>, stockUnit: UnitOfMeasure | null, packSize: number | null): PriceFacts {
+/** Il formato scelto per la riga prevale su «pz». Un indizio nel nome non basta per convertire. */
+export function documentQuantity(line: Pick<SheetLine, 'quantity' | 'unit' | 'unitSaid'> & { description?: string }, stockUnit: UnitOfMeasure, packSize: number | null): number | null {
+  if (line.quantity === null) return null;
+  if (packSize) return convertQty(line.quantity * packSize, 'pz', stockUnit);
+  if (!line.unit || suggestedPack(line.description ?? '', line.unit, line.quantity)) return null;
+  return convertQty(line.quantity, line.unit, stockUnit);
+}
+
+export function priceFacts(line: Pick<SheetLine, 'quantity' | 'unit' | 'unitSaid' | 'listed'> & { description?: string }, stockUnit: UnitOfMeasure | null, packSize: number | null): PriceFacts {
   const l = line.listed;
   const priceUnit = line.unitSaid ?? line.unit ?? null;
   if (!l || (l.price === null && l.amount === null)) {
@@ -130,7 +135,7 @@ export function priceFacts(line: Pick<SheetLine, 'quantity' | 'unit' | 'unitSaid
   const status = priceMismatch(line) ? 'to_verify' : l.amount === null ? 'unknown' : 'document_only';
   let normalized: number | null = null;
   if (status === 'document_only' && l.amount !== null && line.quantity !== null && stockUnit) {
-    const inStock = line.unit ? convertQty(line.quantity, line.unit, stockUnit) : packSize ? line.quantity * packSize : null;
+    const inStock = documentQuantity(line, stockUnit, packSize);
     if (inStock !== null && inStock > 0) normalized = Math.round((l.amount / inStock) * 1e8) / 1e8;
   }
   return {
@@ -153,7 +158,7 @@ export function priceText(facts: PriceFacts): string | null {
 }
 
 export const PRICE_STATUS_TEXT: Record<PriceFacts['status'], string> = {
-  document_only: 'solo documentale: il prezzo del catalogo non cambia (lo aggiorna una fattura verificata)',
+  document_only: 'Prezzo del DDT. Per usarlo come prezzo provvisorio nelle ricette serve una conferma separata.',
   to_verify: 'da verificare: quantità, prezzo e sconto non danno l\'importo della riga',
   unknown: 'prezzo sconosciuto',
 };

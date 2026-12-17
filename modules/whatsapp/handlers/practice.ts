@@ -16,16 +16,17 @@ import { archivePracticeDocument, setNormalizedPrice, type PracticeDocumentLine 
 import * as receiving from '@/modules/goods-receipts/document-receiving';
 import type { DeliveryNoteLine } from '@/modules/goods-receipts/document-receiving';
 import {
-  attentionLine, dmy, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, splitLotsOnOrder, type SheetLine,
+  attentionLine, dmy, documentQuantity, isoOf, joinItaliano, lineExceptions, priceFacts, priceText, goodsCheck, shortName, splitLotsOnOrder, type SheetLine,
 } from '@/modules/goods-receipts/ddt-practice';
+import { intakeDate, intakeSchema, isExpired, suggestedPack, type DdtIntake } from '@/modules/goods-receipts/ddt-checks';
 import { documentKeys, itemKey, newProductName, proposeLink, type LinkCandidate, type VerifiedLink } from '@/modules/goods-receipts/item-links';
-import { documentBySha, loadedOf, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type Basis, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
+import { canInitialize, documentBySha, loadedOf, loadPractice, practiceByIdentity, practiceClosed, practiceOfDocument, sheetOf, type Basis, type PracticeLineState, type PracticeState } from '@/modules/goods-receipts/practice-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import { convertQty } from '@/modules/goods-receipts/units';
 import * as ordering from '@/modules/ordering/service';
 import type { PurchaseOrder } from '@/modules/ordering/types';
 import { documentSupplier, matchSuppliers, spokenSupplier, supplierKey, supplierWarning, usableSupplierName } from '@/modules/goods-receipts/supplier-names';
-import { fold, formatQty } from '../language';
+import { answerQty, fold, formatQty } from '../language';
 import { reasonOf } from '../errors';
 import { arrivalChoice, checkSharedOrder, orderForDdt } from './shared-arrival';
 import { practiceLink, siteLink } from '../site-link';
@@ -42,7 +43,7 @@ const uuid = z.string().uuid();
 const isoDate = z.string().regex(/^\d{4}-\d{2}-\d{2}$/u);
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
 const EPS = 0.00005;
-const qty = (n: number, u: string) => `${formatQty(n)} ${u}`;
+const qty = (n: number, u: string) => `${answerQty(n)} ${u}`;
 const round4 = (n: number) => Math.round(n * 10000) / 10000;
 const money = z.number().min(0).max(10_000_000).nullable();
 
@@ -106,8 +107,28 @@ function ddtLink(documentId?: string | null) {
   return url ? `Apri DDT · ${url}` : null;
 }
 
+function priceHint(number: string | null, hasPrices: boolean): string[] {
+  if (!hasPrices) return [];
+  return [number && /^[a-z0-9][a-z0-9./_-]{0,99}$/iu.test(number)
+    ? `Per gli ingredienti senza prezzo puoi scrivere «Usa i prezzi del DDT ${number}». Controlla i prezzi provvisori prima di confermare.`
+    : 'Puoi scegliere i prezzi provvisori per gli ingredienti senza prezzo dalla pagina del DDT.'];
+}
+
+function closedHints(p: PracticeState, today: string): string[] {
+  const hints: string[] = [];
+  for (const l of p.lines) {
+    if (!l.read) continue;
+    if (loadedOf(l) > EPS && (isExpired(l.expiry, today) || l.parts.some(x => x.posted > EPS && isExpired(x.expiry, today)))) {
+      hints.push(`• ${headOf(l)} · sul DDT risulta un lotto scaduto. Verifica la giacenza attuale.`);
+    }
+    const size = !l.packSize && suggestedPack(l.read.description, l.read.docUnit, l.read.docQuantity);
+    if (size) hints.push(`• ${headOf(l)} · la descrizione indica ${size} pezzi per confezione. Verifica il formato prima di correggere la giacenza.`);
+  }
+  return [...hints.slice(0, 5), ...priceHint(p.number, p.lines.some(l => (l.read?.normalized ?? 0) > 0))];
+}
+
 /** La pratica è chiusa: l'esito, senza pulsanti di conferma (mai un secondo carico). */
-async function alreadyReceived(receiptId: string, name: string, how: string, documentId?: string | null): Promise<PreviewResult<OpenResolved>> {
+async function alreadyReceived(receiptId: string, name: string, how: string, today: string, documentId: string | null): Promise<PreviewResult<OpenResolved>> {
   const p = await loadPractice(receiptId, documentId);
   const link = practiceLink(p.id, p.documentId);
   const document = ddtLink(p.documentId);
@@ -116,7 +137,8 @@ async function alreadyReceived(receiptId: string, name: string, how: string, doc
     message: [
       `${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è già stato ricevuto (${how}): non carico nulla una seconda volta.`,
       ...p.lines.filter((l) => loadedOf(l) > EPS).slice(0, 15).map((l) => `• ${l.productName ?? l.description}: ${qty(l.qtyPosted + l.parts.reduce((t, x) => t + x.posted, 0), l.unit)}`),
-      'Residuo da ricevere: nessuno.', ...(document ? [document] : []), ...(link ? [link] : []),
+      ...(p.initialStock ? ['Giacenze iniziali già registrate.'] : ['Residuo da ricevere: nessuno.']),
+      ...closedHints(p, today), ...(document ? [document] : []), ...(link ? [link] : []),
     ].join('\n'),
   };
 }
@@ -136,7 +158,7 @@ function documentLines(p: PracticeOpenPayload): PracticeDocumentLine[] {
     return {
       position: l.position, code: l.code, description: l.description,
       docQuantity: l.quantity, docUnit: (l.unitSaid ?? l.unit ?? null)?.slice(0, 20) ?? null,
-      quantity: l.unit ? l.quantity : null, unit: l.unit,
+      quantity: l.unit ? documentQuantity(l, l.unit, null) : null, unit: l.unit,
       listPrice: facts.listPrice, priceUnit: facts.priceUnit, discount: facts.discount, lineNet: facts.lineNet,
       normalized: facts.normalized, normalizedUnit: facts.normalizedUnit, priceStatus: facts.status,
       lotsRead: l.lots ?? (l.lot || l.expiry ? [{ lot: l.lot, expiry: l.expiry }] : null),
@@ -164,7 +186,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
   const sameFile = ctx.source.sha256 ? await documentBySha(ctx.source.sha256) : null;
   const existing = sameFile ? await practiceOfDocument(sameFile) : null;
   if (existing && sameFile) {
-    if (practiceClosed(await loadPractice(existing.id, sameFile))) return alreadyReceived(existing.id, name, 'con questa stessa foto', sameFile);
+    if (practiceClosed(await loadPractice(existing.id, sameFile))) return alreadyReceived(existing.id, name, 'con questa stessa foto', ctx.today, sameFile);
     return {
       kind: 'continue',
       preface: [`Questa foto è già la pratica del ${name}: la riprendo da dov'era rimasta, con le correzioni già fatte (anche dall'app).`, ddtLink(sameFile)].filter(Boolean).join('\n'),
@@ -183,7 +205,7 @@ async function previewOpen(payload: PracticeOpenPayload, ctx: ActionContext): Pr
       const mine = payload.lines.map((l) => keyOf(l.description));
       const same = mine.filter((d, i) => theirs[i] === d).length;
       const all = same === mine.length && theirs.length === mine.length;
-      if (all && practiceClosed(current)) return alreadyReceived(current.id, name, 'da un\'altra foto con le stesse righe', current.documentId);
+      if (all && practiceClosed(current)) return alreadyReceived(current.id, name, 'da un\'altra foto con le stesse righe', ctx.today, current.documentId);
       if (all) {
         return {
           kind: 'continue',
@@ -333,6 +355,7 @@ const practiceSchema = z.object({
   /** Il documento della pratica: nella sessione di un ordine il ricevimento può portare più DDT. Assente = quello d'origine. */
   documentId: uuid.nullable().optional(),
   answer: answerSchema.nullable().optional(), overrides: z.array(overrideSchema).max(60).optional(),
+  intake: intakeSchema.optional(),
   /** false subito dopo «Lascia aperta»: la riga lasciata non si richiede nello stesso giro (solo a una ripresa). */
   reask: z.boolean().optional(),
   /** «Fornitore aggiunto» toccato: si rileggono la pratica e l'anagrafica, nessun collegamento da solo. */
@@ -359,7 +382,7 @@ const leftOpen = (l: PracticeLineState) => (l.openReason ?? '').startsWith(LEFT_
 // Una riga già caricata, anche solo nelle sue parti (residuo a zero: la riga resta a 0, le parti fuori ordine caricate), non si ripropone.
 const workable = (p: PracticeState) => p.lines.filter((l) => l.read && loadedOf(l) <= EPS && !leftOpen(l));
 
-interface Question { kind: PracticeAnswer['kind'] | 'remember' | 'supplier_missing' | 'residual'; line: PracticeLineState | null; similar?: PracticeLineState[] }
+interface Question { kind: PracticeAnswer['kind'] | 'pack_unit' | 'remember' | 'supplier_missing' | 'residual'; line: PracticeLineState | null; similar?: PracticeLineState[] }
 
 /** Righe non collegate che somigliano a ingredienti del catalogo: si chiedono, mai si sceglie per somiglianza. */
 function similarLines(p: PracticeState, links: readonly VerifiedLink[], products: Parameters<typeof proposeLink>[2]) {
@@ -381,6 +404,7 @@ function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products
   }
   const ask = (l: PracticeLineState): Question | null => {
     const s = sheetOf(l)!;
+    if (!l.packSize && suggestedPack(s.description, s.unit ?? s.unitSaid, s.quantity)) return { kind: 'pack_unit', line: l };
     if (s.unit === null && s.unitSaid && s.quantity !== null && l.packSize === null && l.qtyReceived <= EPS) return { kind: 'pack', line: l };
     if (s.quantity === null && l.qtyReceived <= EPS) return { kind: 'quantity', line: l };
     if (s.lots && s.lots.length > 1 && l.parts.filter((x) => !x.offOrder).length === 0) return { kind: 'lots', line: l };
@@ -402,7 +426,7 @@ function nextQuestion(p: PracticeState, links: readonly VerifiedLink[], products
   // Pratica già caricata in parte: il residuo si propone, non si carica da solo.
   for (const l of p.lines) {
     if (!l.read || leftOpen(l) || l.qtyPosted <= EPS || !l.openReason || l.docQuantity === null) continue;
-    const doc = l.read.unit ? convertQty(l.docQuantity, l.read.unit, l.unit) : null;
+    const doc = documentQuantity(sheetOf(l)!, l.unit, l.packSize);
     if (doc !== null && doc > l.qtyPosted + EPS && l.qtyReceived <= l.qtyPosted + EPS) return { kind: 'residual', line: l };
   }
   return null;
@@ -485,6 +509,16 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
         options: [...candidates.map((c) => ({ label: c.name.slice(0, 20), value: `prodotto:${c.id}` })), { label: 'Prodotto nuovo', value: 'nuovo' }],
       };
     }
+    case 'pack_unit': {
+      const size = suggestedPack(s!.description, s!.unit ?? s!.unitSaid, s!.quantity)!;
+      const n = s!.quantity!;
+      const packs = `${n} ${n === 1 ? 'confezione' : 'confezioni'}`;
+      return {
+        kind: 'ask', field: 'practice_pack_unit', index: l.position!,
+        question: `${headOf(l)} · Sul DDT leggo ${n} ${s!.unitSaid ?? s!.unit}. La descrizione indica ${size} pezzi per confezione. Come vuoi contare la merce in magazzino? Puoi registrare ${packs} oppure ${n} × ${size} = ${n * size} pezzi.`,
+        options: [{ label: packs, value: 'pieces' }, { label: `${n * size} pezzi`, value: `pack:${size}` }],
+      };
+    }
     case 'pack': {
       const remembered = links.find((x) => x.itemKey === itemKey({ code: l.code, description: l.description }))?.pack ?? null;
       const piece = fold(l.description).includes('uov') ? 'uova' : 'pezzi';
@@ -529,7 +563,7 @@ function askFor(q: Question, p: PracticeState, links: readonly VerifiedLink[], p
         options: [{ label: 'Lascia aperta', value: 'lascia aperta' }],
       };
     case 'residual': {
-      const doc = convertQty(l.docQuantity!, l.read!.unit!, l.unit)!;
+      const doc = documentQuantity(s!, l.unit, l.packSize)!;
       const rest = round4(doc - l.qtyPosted);
       return {
         kind: 'ask', field: 'practice_quantity', index: l.position!,
@@ -700,22 +734,28 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
   let said: string;
   switch (answer.kind) {
     case 'pack': {
+      const size = suggestedPack(s.description, s.unit ?? s.unitSaid, s.quantity);
+      if (size && (l.packSize || ![1, size].includes(answer.size) || answer.remember !== false)) {
+        return blocked('Il formato della riga è cambiato. Riprendi la pratica per ricontrollarlo.');
+      }
       const total = round4(s.quantity! * answer.size);
       const product = productFor(l, p, state, taken, 'pz');
       line = { ...base, ...product, unit: 'pz', quantity: total, basis: 'stated', openReason: null, pack: { size: answer.size, basis: 'stated', remember: answer.remember === true } };
-      said = `Sul DDT: ${formatQty(s.quantity!)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${fold(l.description).includes('uov') ? 'uova' : 'pz'}${answer.remember ? ' · formato ricordato per i prossimi DDT di questo fornitore' : ''}`;
+      said = size
+        ? `${s.quantity} ${s.quantity === 1 ? 'confezione' : 'confezioni'} da ${size} pezzi. ${answer.size === 1 ? 'Conto ogni confezione come una sola unità' : 'Conto i pezzi singoli'} · ${qty(total, 'pz')} in magazzino alla conferma del carico`
+        : `Sul DDT: ${formatQty(s.quantity!)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${fold(l.description).includes('uov') ? 'uova' : 'pz'}${answer.remember ? ' · formato ricordato per i prossimi DDT di questo fornitore' : ''}`;
       break;
     }
     case 'lots': {
       const lots = s.lots!;
       const total = round4(answer.quantities.reduce((a, b) => a + b, 0));
-      const doc = s.quantity !== null && s.unit ? convertQty(s.quantity, s.unit, l.unit) : null;
+      const doc = documentQuantity(s, l.unit, l.packSize);
       if (answer.quantities.length !== lots.length) return { kind: 'ask', field: 'practice_lots', index: l.position!, question: `I lotti sul DDT sono ${lots.length}: scrivimi ${lots.length} quantità, es. «6 + 4».`, options: [{ label: 'Lascia aperta', value: 'lascia aperta' }] };
       const product = productFor(l, p, state, taken, l.unit);
       line = {
         ...base, ...product, quantity: total, basis: doc !== null && Math.abs(doc - total) <= EPS ? 'as_document' : 'stated',
         openReason: doc !== null && total < doc - EPS ? `arrivati ${qty(total, l.unit)} su ${qty(doc, l.unit)} del DDT` : null,
-        lots: lots.map((x, i) => ({ lot: x.lot, expiry: x.expiry, quantity: answer.quantities[i], lotBasis: 'confirmed' as const, expiryBasis: 'confirmed' as const })),
+        lots: lots.map((x, i) => ({ lot: x.lot, expiry: x.expiry, quantity: answer.quantities[i], lotBasis: 'read' as const, expiryBasis: 'read' as const })),
       };
       said = `${lots.map((x, i) => `${qty(answer.quantities[i], l.unit)} lotto ${x.lot ?? '—'}${x.expiry ? ` (scad. ${dmy(x.expiry)})` : ''}`).join(' + ')} = ${qty(total, l.unit)}${doc !== null && Math.abs(doc - total) > EPS ? ` (sul DDT ${qty(doc, l.unit)})` : ''}`;
       break;
@@ -733,7 +773,7 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
       const target = l.qtyPosted > EPS ? round4(l.qtyPosted + (inLine ?? 0)) : inLine;
       if (target === null) return blocked(`${headOf(l)} si registra in ${lu}: scrivimi la quantità in ${lu}.`);
       const product = productFor(l, p, state, taken, lu);
-      const doc = s.quantity !== null && s.unit ? convertQty(s.quantity, s.unit, lu) : null;
+      const doc = documentQuantity(s, lu, l.packSize);
       line = { ...base, ...product, unit: lu, quantity: target, basis: 'stated', openReason: doc !== null && target < doc - EPS ? `arrivati ${qty(target, lu)} su ${qty(doc, lu)} del DDT` : null };
       said = `arrivati ${qty(answer.quantity, u)}${doc !== null ? ` (sul DDT ${qty(doc, l.unit)})` : ''}`;
       break;
@@ -768,8 +808,48 @@ async function draftAnswer(p: PracticeState, answer: Exclude<PracticeAnswer, { k
   };
 }
 
+/** La scelta resta nella proposta. Ogni residuo è una quantità esplicita nell'unità della riga. */
+function intakeQuestion(p: PracticeState, today: string, intake?: DdtIntake): PreviewResult<PracticeResolved> | null {
+  const date = intakeDate(p);
+  const old = date && date < today;
+  const allowed = old && canInitialize(p) && !p.lines.some(leftOpen);
+  if (old && !intake) {
+    const when = p.document?.deliveryDate ? `La consegna indicata sul DDT risale al ${dmy(date)}` : `Il DDT è del ${dmy(date)}`;
+    return {
+      kind: 'ask', field: 'practice_intake',
+      question: allowed
+        ? `${when}. Vuoi registrare la merce ricevuta o iniziare l’inventario con le sole quantità che restano oggi? Le giacenze iniziali valgono solo per prodotti senza movimenti precedenti.`
+        : `${when}. Vuoi registrare un arrivo effettivo? Per le giacenze iniziali serve un DDT completo, senza ordine, con un solo lotto per riga e nessun carico precedente.`,
+      options: [{ label: 'Arrivo effettivo', value: 'arrival' }, ...(allowed ? [{ label: 'Giacenze iniziali', value: 'initial' }] : [])],
+    };
+  }
+  if (intake?.mode !== 'initial') return null;
+  const entries = intake.remaining ?? [];
+  if (!allowed || entries.some(r => !p.lines.some(l => l.position === r.position))) {
+    return blocked('Verifica la pratica. Questo DDT non può più inizializzare le giacenze.');
+  }
+  for (const l of p.lines) {
+    const quantity = entries.find(r => r.position === l.position)?.quantity;
+    const doc = documentQuantity(sheetOf(l)!, l.unit, l.packSize);
+    const whole = l.unit === 'pz' || l.unit === 'bustina' || l.unit === 'foglio';
+    const invalid = quantity !== undefined && ((doc !== null && quantity > doc) || (whole && !Number.isInteger(quantity)));
+    if (quantity === undefined || invalid) {
+      return {
+        kind: 'ask', field: 'practice_remaining', index: l.position!,
+        question: [
+          `${headOf(l)}${doc !== null ? ` · sul DDT ${qty(doc, l.unit)}` : ''}.`,
+          ...(invalid ? [`Controlla la quantità${whole ? ', deve essere un numero intero' : ''}${doc !== null ? ` fino a ${qty(doc, l.unit)}` : ''}.`] : []),
+          `Quanto resta oggi? Scrivi solo il numero in ${l.unit}, anche 0 se è finito.`,
+        ].join(' '),
+      };
+    }
+  }
+  return null;
+}
+
 /** Il riepilogo finale: righe pronte, aperte, conversioni, lotti, prezzi con la loro provenienza. */
-async function finalSummary(p: PracticeState, overrides: readonly PracticeOverride[] = []): Promise<PreviewResult<PracticeResolved>> {
+async function finalSummary(p: PracticeState, today: string, intake?: DdtIntake, overrides: readonly PracticeOverride[] = []): Promise<PreviewResult<PracticeResolved>> {
+  const initial = intake?.mode === 'initial';
   const state = await receiving.loadReceivingState({ supplierId: p.supplierId!, number: null, date: null });
   const taken = new Set(state.takenNames);
   const order = p.orderId ? await ordering.getOrder(p.orderId) : null;
@@ -778,6 +858,10 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     if (review) return review;
   }
   const ready: string[] = [];
+  const expired: string[] = [];
+  const checkExpiry = (l: PracticeLineState, lot: string | null, expiry: string | null) => {
+    if (isExpired(expiry, today)) expired.push(`• ${headOf(l)} · ${lot ? 'lotto ' + lot : 'lotto senza codice'} già scaduto il ${dmy(expiry)}`);
+  };
   const conversions: string[] = [];
   const open: string[] = [];
   const lines: DeliveryNoteLine[] = [];
@@ -788,7 +872,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   const rest = p.lines.filter((l) => l.read && !leftOpen(l) && l.qtyPosted > EPS && l.qtyReceived > l.qtyPosted + EPS && l.parts.length === 0);
   for (const l of rest) {
     const s = sheetOf(l)!;
-    const docInLine = s.quantity === null ? null : s.unit ? convertQty(s.quantity, s.unit, l.unit) : l.packSize ? round4(s.quantity * l.packSize) : null;
+    const docInLine = documentQuantity(s, l.unit, l.packSize);
+    checkExpiry(l, l.lot, l.expiry);
     const reason = docInLine !== null && l.qtyReceived < docInLine - EPS ? `arrivati ${qty(l.qtyReceived, l.unit)} su ${qty(docInLine, l.unit)} del DDT` : null;
     // Con l'ordine, la differenza oltre il residuo entra separata (come sulle righe nuove): mai un riepilogo che il database rifiuta (P0046).
     const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
@@ -806,14 +891,17 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   for (const l of workable(p)) {
     const s = sheetOf(l)!;
     // Ciò che il DDT riporta, nell'unità di magazzino: convertito, oppure × confezione confermata (1 CFZ = 150 pz).
-    const docInLine = s.quantity === null ? null : s.unit ? convertQty(s.quantity, s.unit, l.unit) : l.packSize ? round4(s.quantity * l.packSize) : null;
+    const docInLine = documentQuantity(s, l.unit, l.packSize);
     // Ricevuto: detto (chat o app) oppure, senza eccezioni, come sul DDT.
     let total: number | null = l.qtyReceived > EPS ? l.qtyReceived + l.parts.reduce((a, x) => a + x.quantity, 0) : docInLine;
     let reason: string | null = null;
     let stockUnit: UnitOfMeasure = l.unit;
     const ov = overrides.find((o) => o.position === l.position);
     let stated = false;
-    if (ov?.received) {
+    if (initial) {
+      total = intake.remaining!.find(r => r.position === l.position)!.quantity;
+      stated = true;
+    } else if (ov?.received) {
       // Una confezione senza prodotto né conversione («1 CFZ» → «0,25 kg»): la riga si registra nell'unità detta.
       const free = !l.productId && s.unit === null && ov.received.unit !== null && !ov.link;
       if (free) stockUnit = ov.received.unit!;
@@ -832,7 +920,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     const chosen = ov?.link?.kind === 'existing' ? ov.link.productId : null;
     // Detto nell'unità dell'ingrediente collegato (DDT in kg, «Latte intero» in l → «riga 1: 12 l»): si registra in quella.
     const linkedUnit = chosen ? state.products.find((x) => x.id === chosen)?.unit ?? null : l.productId ? l.productUnit : null;
-    if (ov?.received?.unit && linkedUnit && linkedUnit !== stockUnit && convertQty(1, ov.received.unit, linkedUnit) !== null) {
+    if (!initial && ov?.received?.unit && linkedUnit && linkedUnit !== stockUnit && convertQty(1, ov.received.unit, linkedUnit) !== null) {
       stockUnit = linkedUnit;
       total = convertQty(ov.received.quantity, ov.received.unit, linkedUnit);
       if (total !== null && total <= EPS) total = null;
@@ -848,7 +936,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
       if (pu && convertQty(1, stockUnit, pu) === null) { reason = `il DDT è in ${stockUnit}, l'ingrediente in ${pu}: nessuna conversione nota`; total = null; }
     }
     const basis: 'as_document' | 'stated' = stated ? 'stated' : docInLine !== null && total !== null && Math.abs(total - docInLine) <= EPS && l.receivedBasis !== 'stated' && !l.packSize ? 'as_document' : (l.receivedBasis ?? 'as_document');
-    if (total !== null && docInLine !== null && total < docInLine - EPS) reason = `arrivati ${qty(total, stockUnit)} su ${qty(docInLine, stockUnit)} del DDT`;
+    if (!initial && total !== null && docInLine !== null && total < docInLine - EPS) reason = `arrivati ${qty(total, stockUnit)} su ${qty(docInLine, stockUnit)} del DDT`;
     // Ordine: oltre il residuo, la parte in più entra separata (fuori ordine).
     let extra: number | null = null;
     const oli = order && l.orderLineItemId ? order.lineItems.find((x) => x.id === l.orderLineItemId) ?? null : null;
@@ -864,7 +952,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     const lotsCmd = lotParts.length > 0 && total !== null ? lotsOf(l) : undefined;
     lines.push({
       // Senza ordine l'atteso è ciò che riporta il DDT (come nella 094); con l'ordine lo decide la riga d'ordine.
-      ...baseLine(l), ...product, unit: stockUnit, orderLineId: null, expected: order ? null : docInLine, quantity: total === null ? null : round4(total), basis, openReason: reason,
+      ...baseLine(l), ...product, unit: stockUnit, orderLineId: null, expected: order || initial ? null : docInLine, quantity: total === null ? null : round4(total), basis, openReason: reason,
       // Una riga con parti di prima e ora senza lotti né parte fuori ordine: «lots: []» toglie le parti non caricate.
       ...(lotsCmd ? { lots: lotsCmd } : l.parts.length > 0 && extra === null && total !== null ? { lots: [] } : {}),
       ...(extra !== null ? { extra } : {}),
@@ -875,6 +963,9 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     if (product.link === 'new') creating++;
     const target = product.link === 'existing' ? state.products.find((x) => x.id === product.productId)?.name ?? nameOf(l) : product.link === 'new' ? `nuovo «${product.newName}»` : nameOf(l);
     if (total === null) { open.push(`• r.${l.position} ${target} — ${reason}`); continue; }
+    if (total > EPS) {
+      for (const batch of lotsCmd ?? [l]) checkExpiry(l, batch.lot, batch.expiry);
+    }
     // Più lotti e una parte fuori ordine: dove va ogni kg, lotto per lotto, prima del tocco.
     const split = lotsCmd && extra !== null ? splitLotsOnOrder(lotsCmd, round4(total - extra)).filter((x) => x.quantity > EPS) : null;
     const partText = (xs: { quantity: number; lot: string | null; expiry: string | null; lotBasis: string | null; expiryBasis: string | null }[]) =>
@@ -883,20 +974,23 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
       ? lotsCmd.map((x) => `${qty(x.quantity, stockUnit)} ${lotText(x.lot, x.expiry, x.lotBasis, x.expiryBasis)}`).join(' + ')
       : lotText(l.lot, l.expiry, l.lotBasis, l.expiryBasis);
     const ordered = oli ? ` (ordinati ${qty(oli.quantity, oli.unitSnapshot)})` : order ? ' (non nell\'ordine)' : '';
-    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${split ? ' sul DDT' : ''}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown && !split ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
+    const documented = initial && docInLine !== null ? ` (sul DDT ${qty(docInLine, stockUnit)})` : '';
+    ready.push(`• r.${l.position} ${target} · ${qty(total, stockUnit)}${documented}${split ? ' sul DDT' : ''}${ordered}${extra !== null ? ` (${splitText(round4(total - extra), extra, stockUnit)})` : ''}${lotsShown && !split ? ` · ${lotsShown}` : ''}${reason ? ` — ${reason}` : ''}`);
     if (split) {
       const on = split.filter((x) => !x.off);
       const off = split.filter((x) => x.off);
       if (on.length > 0) ready.push(`   sull'ordine ${qty(round4(total - extra!), stockUnit)}: ${partText(on)}`);
       ready.push(`   ${qty(extra!, stockUnit)} fuori ordine, dalla riga del DDT: ${partText(off)}`);
     }
-    if (l.packSize && s.unitSaid && s.quantity !== null) {
+    if (l.packSize && s.quantity !== null && (initial || suggestedPack(s.description, s.unit ?? s.unitSaid, s.quantity))) {
+      conversions.push(`• ${nameOf(l)} · ${s.quantity} × ${l.packSize} = ${qty(docInLine!, stockUnit)} sul documento${l.packSize === 1 ? ' (ogni confezione vale un pezzo)' : ''}.`);
+    } else if (l.packSize && s.unitSaid && s.quantity !== null) {
       conversions.push(`• ${nameOf(l)}: Sul DDT: ${formatQty(s.quantity)} ${s.quantity === 1 ? 'confezione' : 'confezioni'} (${s.unitSaid}) · Ricevute: ${formatQty(total)} ${pieces(l, stockUnit)} (1 ${s.unitSaid} = ${formatQty(l.packSize)} ${stockUnit}${l.packBasis === 'remembered' ? ', formato ricordato' : ''})`);
     }
     // Prezzo: sul documento, normalizzato sulla quantità DEL DOCUMENTO (mai sulla ricevuta).
     const facts = priceFacts(s, stockUnit, l.packSize);
     if (facts.status !== 'unknown' || facts.lineNet !== null) {
-      const docStock = s.unit ? convertQty(s.quantity ?? 0, s.unit, stockUnit) : l.packSize && s.quantity !== null ? s.quantity * l.packSize : null;
+      const docStock = documentQuantity(s, stockUnit, l.packSize);
       prices.push({ position: l.position!, normalized: facts.normalized, normalizedUnit: facts.normalizedUnit, quantity: docStock, unit: docStock !== null ? stockUnit : null, name: nameOf(l) });
       if (facts.discount || l.packSize || facts.status === 'to_verify') priceLines.push(`• ${nameOf(l)}: ${priceText(facts)}${facts.status === 'to_verify' ? ' — da verificare' : ''}`);
     }
@@ -911,7 +1005,8 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     ? `Importi del DDT: merce ${eur(a.goods)}${goods ? (goods.ok ? ' (= somma delle righe)' : ` — somma delle righe ${eur(goods.sum)}, i conti non tornano`) : ''} · trasporto ${eur(a.transport)} · IVA ${eur(a.vat)}${a.other !== null ? ` · altro ${eur(a.other)}` : ''} · totale ${eur(a.total)}`
     : null;
   const loading = lines.filter((x) => (x.quantity ?? 0) > EPS);
-  if (loading.length === 0) {
+  if (initial && (open.length > 0 || lines.length !== p.lines.length)) return blocked(['Completa ogni riga prima di inizializzare le giacenze.', ...open].join('\n'));
+  if (!initial && loading.length === 0) {
     return blocked(['Di questa pratica non c\'è nessuna riga che posso caricare adesso:', ...open.slice(0, 10), 'Completa le righe dall\'app o dimmi le quantità arrivate.'].join('\n'));
   }
   // Le righe che la ricevuta elencherà: una per lotto e una per la parte fuori ordine (la ricevuta conta i movimenti).
@@ -924,25 +1019,27 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
   const stays = open.length > 0 || partial || lines.some((x) => x.openReason && (x.quantity ?? 0) > EPS);
   const command: receiving.DeliveryNoteCommand = {
     mode: 'receive', supplierId: p.supplierId, number: p.number, date: p.date, orderId: p.orderId,
-    receiptId: p.id, incomplete: partial, documentId: p.documentId, lines,
+    receiptId: p.id, incomplete: partial, documentId: p.documentId, lines, ...(initial ? { initialStock: true } : {}),
   };
-  const repeat = await receiving.previewRepeat(command);
+  const repeat = initial ? null : await receiving.previewRepeat(command);
   if (repeat) command.repeatReview = repeat.review;
   return {
     kind: 'ready',
-    title: `Registra carico · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
+    title: `${initial ? 'Giacenze iniziali' : 'Registra carico'} · DDT${p.number ? ` ${p.number}` : ''} · ${p.supplierName}`,
     confirmLabel: repeat ? 'È un’altra consegna' : 'Registra carico',
     lines: [
       ...(repeat ? [repeat.message] : []),
+      ...(expired.length ? [`⚠️ Attenzione ai lotti scaduti. Oggi è il ${dmy(today)}.`, ...expired, 'Se confermi, la quantità entra in magazzino. La produzione esclude i lotti scaduti.'] : []),
+      ...(initial ? ['Registro solo le quantità rimaste oggi. Le righe a zero si chiudono senza movimenti.'] : intake ? ['Hai scelto di registrare un arrivo effettivo.'] : []),
       `DDT${p.number ? ` ${p.number}` : ''} del ${dmy(p.date)}${p.document?.deliveryDate ? ` · consegna ${dmy(p.document.deliveryDate)}` : ''} · ${p.supplierName} · ${order ? `ordine del ${dmy(order.orderDate)}` : 'senza ordine'}`,
       ...(order ? ['Ordinato, documentato e ricevuto restano sulla stessa riga; ciò che non è nell\'ordine entra come non ordinato.'] : []),
-      `Pronte da caricare (${ready.length}):`, ...ready,
+      initial ? 'Quantità rimaste oggi' : `Pronte da caricare (${ready.length}):`, ...ready,
       ...(conversions.length > 0 ? ['Conversioni:', ...conversions] : []),
       ...(open.length > 0 ? [`Restano aperte, non le carico (${open.length}):`, ...open] : []),
       ...(partial ? ['Lettura parziale (foto tagliata): potrebbero mancare righe. Il ricevimento NON risulterà completo.'] : []),
       withoutPrice
-        ? 'Prezzi: il DDT non li riporta — la merce entra con prezzo sconosciuto.'
-        : `Prezzi: restano salvati sul DDT${p.number ? ` ${p.number}` : ''} come prezzi solo documentali (il catalogo non cambia: lo aggiorna una fattura verificata).`,
+        ? 'Sul DDT non ho trovato prezzi per queste righe.'
+        : 'Il carico conserva i prezzi sul DDT. Per usarli nelle ricette serve una conferma separata.',
       ...priceLines,
       ...(amountsLine ? [amountsLine] : []),
       // Sessione di un ordine con più DDT: la conferma carica solo questo DDT; le bozze degli altri restano loro.
@@ -950,7 +1047,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
         `Nella stessa sessione dell'ordine restano in bozza righe di un altro DDT: non le carico, restano da confermare (${p.foreignPending.length}):`,
         ...p.foreignPending.slice(0, 10).map((x) => `• ${x.description} · ${qty(x.quantity, x.unit)}${x.documentNumber ? ` (DDT ${x.documentNumber})` : ''}`),
       ] : []),
-      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore e carico a magazzino ${moves === 1 ? 'una riga' : `${moves} righe`}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
+      `Alla conferma ${creating > 0 ? `creo ${creating === 1 ? 'un prodotto' : `${creating} prodotti`} (senza prezzo), ` : ''}collego le righe al fornitore${moves ? ` e carico a magazzino ${moves === 1 ? 'una riga' : `${moves} righe`}` : ' senza registrare movimenti'}. ${stays ? 'La pratica resta aperta per ciò che manca.' : 'La pratica si chiude.'}`,
     ],
     resolved: {
       kind: 'post', receiptId: p.id, supplierName: p.supplierName!, number: p.number, documentId: p.documentId, prices, priceLines, amountsLine,
@@ -958,7 +1055,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
     },
     // Anche i prodotti scelti: un ingrediente creato intanto dal sito (stesso codice) cambia il riepilogo, non nasce due volte.
     state: {
-      repeat: repeat?.review,
+      repeat: repeat?.review, expired, intakeDate: intakeDate(p),
       // Solo le righe d'ordine di QUESTO DDT: la farina di un altro DDT della sessione non invalida il riepilogo dello zucchero.
       lines: p.lines.map((l) => [l.id, l.state]), status: p.status, supplier: p.supplierId,
       order: order ? order.lineItems.filter((li) => p.lines.some((l) => l.orderLineItemId === li.id)).map((li) => [li.id, li.quantityReceived]) : null,
@@ -971,7 +1068,7 @@ async function finalSummary(p: PracticeState, overrides: readonly PracticeOverri
 function missingPrices(p: PracticeState): PriceWrite[] {
   return p.lines.flatMap((l) => {
     const s = sheetOf(l);
-    if (!s || !l.packSize || !l.read || l.read.normalized !== null || l.qtyPosted <= EPS) return [];
+    if (!s || !l.packSize || !l.read || l.read.normalized !== null || (!p.initialStock && loadedOf(l) <= EPS)) return [];
     const f = priceFacts(s, l.unit, l.packSize);
     return f.normalized === null ? [] : [{ position: l.position!, normalized: f.normalized, normalizedUnit: f.normalizedUnit, quantity: s.quantity! * l.packSize, unit: l.unit, name: nameOf(l) }];
   });
@@ -986,7 +1083,7 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
 
   // Prezzi da completare dopo un carico (passo accessorio fallito): si rifà solo quello, anche da solo alla ripresa.
   const missing = missingPrices(p);
-  if (answer?.kind === 'prices' || (!answer && missing.length > 0 && p.lines.some((l) => loadedOf(l) > EPS))) {
+  if (answer?.kind === 'prices' || (!answer && missing.length > 0)) {
     if (!p.documentId) return blocked('Questa pratica non ha un documento archiviato.');
     const prices = missing;
     if (prices.length === 0) return { kind: 'done', message: `I prezzi del ${name} sono già completi sul documento.` };
@@ -999,11 +1096,13 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
   }
   // Chiusa anche quando il ricevimento resta aperto per un altro DDT della sessione (la farina in bozza): questo DDT è registrato.
   if (practiceClosed(p)) {
-    const posted = p.lines.filter((l) => loadedOf(l) > EPS);
+    const posted = p.lines.filter((l) => loadedOf(l) > EPS || p.initialStock);
     return {
       kind: 'done',
       message: [`La pratica del ${name}${p.supplierName ? ` di ${p.supplierName}` : ''} è chiusa: merce già registrata, non carico nulla una seconda volta.`,
-        ...posted.slice(0, 15).map((l) => `• ${nameOf(l)}: ${qty(l.qtyPosted + l.parts.reduce((s, x) => s + x.posted, 0), l.unit)}`), ...(link ? [link] : [])].join('\n'),
+        ...(p.initialStock ? ['Giacenze iniziali già registrate.'] : []),
+        ...posted.slice(0, 15).map((l) => `• ${nameOf(l)}: ${qty(loadedOf(l), l.unit)}`),
+        ...closedHints(p, ctx.today), ...(link ? [link] : [])].join('\n'),
     };
   }
 
@@ -1030,10 +1129,19 @@ async function previewPractice(payload: PracticePayload, ctx: ActionContext): Pr
     return draftAnswer(p, current);
   }
   if (q) return askFor(q, p, state!.links, state!.products, null);
-  return finalSummary(p, payload.overrides ?? []);
+  const question = intakeQuestion(p, ctx.today, payload.intake);
+  if (question) return question;
+  return finalSummary(p, ctx.today, payload.intake, payload.overrides);
 }
 
-const BASIS: Record<string, string> = { as_document: 'come da DDT', stated: 'detta da te' };
+const BASIS = { as_document: 'quantità sul DDT', stated: 'quantità indicata da te' };
+function expirySource(p: PracticeState | null, id: string, expiry: string): string {
+  const line = p?.lines.flatMap(l => [l, ...l.parts]).find(x => x.id === id && x.expiry === expiry);
+  if (line?.expiryBasis === 'read') return ' (letta sul DDT)';
+  if (line?.expiryBasis === 'corrected') return ' (corretta)';
+  if (line?.expiryBasis === 'confirmed') return ' (confermata)';
+  return '';
+}
 
 async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
   const link = practiceLink(resolved.receiptId, resolved.documentId);
@@ -1051,7 +1159,7 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
     }
     case 'prices': {
       const done = await writePrices(resolved.documentId, resolved.prices);
-      return { lines: [done] };
+      return { lines: [done.message] };
     }
     case 'post': {
       const { outcome } = await receiving.receiveDeliveryNote(resolved.command, ctx.requestKey);
@@ -1059,16 +1167,24 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
       const groups = new Map<string, typeof outcome.posted>();
       for (const x of outcome.posted) groups.set(x.partOf ?? x.lineId, [...(groups.get(x.partOf ?? x.lineId) ?? []), x]);
       const split = new Map([...groups].filter(([, g]) => g.length > 1 && g.some((x) => x.offOrder)));
-      const priceOutcome = resolved.documentId ? await writePrices(resolved.documentId, resolved.prices) : null;
+      const byLot = new Set(resolved.command.lines.filter(l => (l.lots?.length ?? 0) > 1).map(l => l.lineId));
+      const quantitySource = (x: typeof outcome.posted[number]) => {
+        const id = x.partOf ?? x.lineId;
+        if (byLot.has(id)) return ' (ripartizione per lotto indicata da te)';
+        if (split.has(id)) return x.basis === 'stated' ? ' (totale indicato da te)' : ' (totale sul DDT)';
+        return x.basis ? ` (${BASIS[x.basis]})` : '';
+      };
+      const priceOutcome = resolved.documentId && resolved.prices.length ? await writePrices(resolved.documentId, resolved.prices) : null;
       // Chiusa = la pratica di QUESTO DDT (nella sessione di un ordine il ricevimento può restare aperto per un altro).
       const after = await loadPractice(resolved.receiptId, resolved.documentId).catch(() => null);
       const status = outcome.status === 'completed' || (after && practiceClosed(after)) ? 'chiusa' : outcome.status === 'partial' ? 'aperta per ciò che manca' : outcome.status ?? 'aperta';
       return {
         lines: [
-          `DDT${resolved.number ? ` ${resolved.number}` : ''} di ${resolved.supplierName}: merce registrata a magazzino${outcome.replayed ? ' (già registrata: nessun secondo carico)' : ''}.`,
+          `DDT${resolved.number ? ` ${resolved.number}` : ''} di ${resolved.supplierName}: ${resolved.command.initialStock ? 'giacenze iniziali registrate' : 'merce registrata a magazzino'}${outcome.replayed ? ' (già registrata: nessun secondo carico)' : ''}.`,
           ...(outcome.created.length > 0 ? [`Prodotti creati (${outcome.created.length}, senza prezzo): ${outcome.created.map((x) => x.name).join(', ')}.`] : []),
-          `Caricato (${outcome.posted.length} ${outcome.posted.length === 1 ? 'riga' : 'righe'}):`,
-          ...outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : split.has(x.partOf ?? x.lineId) ? ' · sull\'ordine' : ''}${x.basis ? ` (${BASIS[x.basis]})` : ''}`),
+          ...(outcome.posted.length ? [`Caricato (${outcome.posted.length} ${outcome.posted.length === 1 ? 'riga' : 'righe'}):`] : []),
+          ...outcome.posted.map((x) => `• ${x.name}: ${qty(x.quantity, x.unit)}${quantitySource(x)}${x.lot ? ` · lotto ${x.lot}` : ''}${x.expiry ? ` · scad. ${dmy(x.expiry)}${expirySource(after, x.lineId, x.expiry)}` : ''}${x.offOrder ? ' · fuori ordine' : split.has(x.partOf ?? x.lineId) ? ' · sull\'ordine' : ''}`),
+          ...(resolved.command.initialStock ? resolved.command.lines.filter(l => l.quantity === 0).map(l => `• ${l.description} · 0 ${l.unit}, nessun movimento.`) : []),
           // Una riga del DDT divisa fra ordine e fuori ordine: dove sono finiti tutti i suoi kg, in una riga.
           ...[...split.values()].map((g) => {
             const sum = (xs: typeof g) => round4(xs.reduce((t, x) => t + x.quantity, 0));
@@ -1078,7 +1194,8 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
             return `Dalla stessa riga del DDT, ${g[0].name} ${qty(sum(g), g[0].unit)}: ${on.length > 0 ? `${qty(sum(on), g[0].unit)} sull'ordine (${lots(on)}) + ` : ''}${qty(sum(off), g[0].unit)} fuori ordine (${lots(off)}).`;
           }),
           ...(outcome.open.length > 0 ? [`Righe ancora aperte (${outcome.open.length}):`, ...outcome.open.map((o) => `• ${o.description} — ${o.reason}`)] : ['Righe ancora aperte: nessuna.']),
-          ...(priceOutcome ? [priceOutcome] : []),
+          ...(priceOutcome ? [priceOutcome.message] : []),
+          ...priceHint(resolved.number, !!priceOutcome?.saved && resolved.prices.some(x => (x.normalized ?? 0) > 0)),
           ...resolved.priceLines,
           ...(resolved.amountsLine ? [resolved.amountsLine] : []),
           ...[ddtLink(resolved.documentId)].filter((line): line is string => !!line),
@@ -1090,21 +1207,21 @@ async function applyPractice(resolved: PracticeResolved, ctx: ActionContext) {
 }
 
 /** Prezzi normalizzati sul documento: passo accessorio dopo il carico. Non lancia, dice com'è andata. */
-async function writePrices(documentId: string, prices: readonly PriceWrite[]): Promise<string> {
+async function writePrices(documentId: string, prices: readonly PriceWrite[]) {
   try {
     for (const x of prices) {
       if (x.normalized === null && x.quantity === null) continue;
       await setNormalizedPrice(documentId, x.position, x.normalized, x.normalizedUnit, x.quantity, x.unit);
     }
-    return 'Prezzi: salvati sul DDT come prezzi solo documentali (ADR 007): il prezzo del catalogo non cambia.';
+    return { saved: true, message: 'Prezzi: salvati sul DDT come prezzi solo documentali. Il catalogo resta invariato.' };
   } catch (error) {
-    return `Prezzi: NON aggiornati sul documento (${reasonOf(error)}). Il carico è registrato comunque: riprendi la pratica e tocca «Completa prezzi», si rifà solo questo passo.`;
+    return { saved: false, message: `Non ho aggiornato i prezzi sul DDT (${reasonOf(error)}). Il carico è registrato. Riprendi la pratica e tocca «Completa prezzi» per salvare solo i prezzi.` };
   }
 }
 
 export const practice: WriteAction<PracticePayload, PracticeResolved> = {
   id: PRACTICE, kind: 'write', domain: 'ricevimenti', roles: WRITERS, idempotent: true,
-  effects: 'La pratica di un DDT com\'è nel gestionale: chiede solo ciò che manca (fornitore, confezione, lotti, scadenza, quantità), salva ogni risposta nella pratica in bozza («Salva», nessun carico), collega un fornitore ESISTENTE, e con «Registra carico» crea i prodotti nuovi senza prezzo, collega le righe e carica a magazzino solo le righe risolte (lotti come righe, parte oltre l\'ordine separata). Prezzi solo sul documento. Nessun fornitore creato.',
+  effects: 'Completa il DDT e lo collega a un fornitore esistente. «Salva» aggiorna la bozza. Per le consegne passate chiede se registrare un arrivo o, quando possibile, le giacenze iniziali. Solo la conferma finale crea i prodotti senza prezzo e registra le quantità, separando i lotti e la parte fuori ordine. Per le giacenze iniziali chiede il residuo di ogni riga e chiude le righe a zero senza movimenti. I prezzi restano sul DDT.',
   service: 'goodsReceipts.receiveDeliveryNote (draft / carico) + setReceiptSupplier + documents.setNormalizedPrice',
   schema: practiceSchema,
   preview: previewPractice,
@@ -1141,6 +1258,25 @@ export function practiceAnswer(field: string, position: number | undefined, repl
     return m ? Number(m[1].replace(',', '.')) : null;
   };
   switch (field) {
+    case 'practice_intake': {
+      if (/^(?:arrival|arrivo(?: effettivo)?)$/iu.test(said)) return { ...payload, intake: { mode: 'arrival' } };
+      if (/^(?:initial|giacenze iniziali|inventario)$/iu.test(said)) return { ...payload, intake: { mode: 'initial' } };
+      return null;
+    }
+    case 'practice_remaining': {
+      const intake = intakeSchema.safeParse(payload.intake);
+      if (position === undefined || !intake.success || intake.data.mode !== 'initial' || !/^\d+(?:[.,]\d{1,4})?$/u.test(said)) return null;
+      const quantity = number(said);
+      if (quantity === null || quantity > 1_000_000) return null;
+      const prior = (intake.data.remaining ?? []).filter(r => r.position !== position);
+      return { ...payload, intake: { mode: 'initial', remaining: [...prior, { position, quantity }] } };
+    }
+    case 'practice_pack_unit': {
+      if (position === undefined) return null;
+      const format = /^pack:(\d+)$/u.exec(said);
+      if (said !== 'pieces' && !format) return null;
+      return { ...base, answer: { kind: 'pack', position, size: format ? Number(format[1]) : 1, remember: false } };
+    }
     case 'practice_supplier':
       // «Fornitore aggiunto»: si rilegge (pratica e anagrafica), non si collega nulla da solo.
       if (said === 'controlla' || fold(said) === fold(ADDED_SUPPLIER)) return { ...base, added: true };

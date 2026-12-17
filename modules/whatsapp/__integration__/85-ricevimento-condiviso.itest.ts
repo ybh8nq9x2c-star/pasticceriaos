@@ -5,7 +5,7 @@ import { listSharedReceiptOrders, sharedReceiptOrder, prepareSharedReceipt } fro
 import { createOrder, changeOrderStatus, getOrder } from '@/modules/ordering/service';
 import { getDocument, getDocumentLinks } from '@/modules/documents/service';
 import { completeReceipt, getReceipt, receiveOrderInFull } from '@/modules/goods-receipts/service';
-import { practiceDdt } from '../__tests__/ddt-practice.fixture';
+import { practiceDeliveredToday } from '../__tests__/ddt-practice.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { connectSupplierOrg, createWorld, linkTelegramChat, stockOf } from './world';
 
@@ -82,7 +82,7 @@ it('«è arrivato tutto» riprende il riepilogo dopo la preparazione e non dupli
 it('il DDT rimane disponibile durante la preparazione. Il carico entra sullo stesso ordine e il documento resta in app', async () => {
   const { w, before, stock, tap, photo, status } = await start();
   const reads = w.chat.mimoCalls;
-  const image = await photo(practiceDdt({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '851',
+  const image = await photo(practiceDeliveredToday({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '851',
     rows: ['BUR | Burro | 1 | KG | 6.0 | L085 | 15/01/2028 | 9.20000 | | 55.20'] }));
   const choose = await tap(image, 'Merce arrivata');
   const prep = await tap(choose, 'Ordine condiviso');
@@ -98,7 +98,7 @@ it('il DDT rimane disponibile durante la preparazione. Il carico entra sullo ste
   const doc = await w.site(() => getDocument(ddt.data!.id));
   expect(doc.storagePath).toBeTruthy();
   expect(doc.purchaseOrderId).toBe(current.purchaseOrderId);
-  const second = await photo(practiceDdt({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '853',
+  const second = await photo(practiceDeliveredToday({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '853',
     rows: ['BUR | Burro | 1 | KG | 4.0 | L086 | 15/01/2028 | 9.20000 | | 36.80'] }));
   const again = await tap(await tap(second, 'Merce arrivata'), 'Ordine condiviso');
   await tap(again, 'Registra carico');
@@ -152,7 +152,7 @@ it('dopo che un collega collega il carico libero nell’app, «Ricontrolla» non
 
 it('app e Telegram confermano in contemporanea lo stesso DDT parziale da 7 kg. Rimangono 3 kg aperti', async () => {
   const { w, before, stock, tap, photo, status } = await start();
-  const image = await photo(practiceDdt({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '854',
+  const image = await photo(practiceDeliveredToday({ supplier: 'CASEIFICIO ALPI', supplierDetails: [], footer: false, number: '854',
     rows: ['BUR | Burro | 1 | KG | 7.0 | L087 | 15/01/2028 | 9.20000 | | 64.40'] }));
   const prep = await tap(await tap(image, 'Merce arrivata'), 'Ordine condiviso');
   const summary = await tap(await tap(prep, 'Prepara ordine'), 'Apri pratica');

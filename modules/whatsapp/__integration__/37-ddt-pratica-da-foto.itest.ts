@@ -13,7 +13,7 @@ import { updateLine } from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import * as team from '@/modules/identity/team';
 import { notMemberNotice } from '../render';
-import { practiceDdt, PRACTICE_SUPPLIER } from '../__tests__/ddt-practice.fixture';
+import { practiceDeliveredToday, PRACTICE_SUPPLIER } from '../__tests__/ddt-practice.fixture';
 import { TelegramTestChat, tgText, tgVerb, type TelegramSent } from './telegram-chat';
 import { addMember, body, count, createWorld, linkTelegramChat, png, stockOf, verbId, type World } from './world';
 
@@ -44,7 +44,7 @@ async function counts(world: World) {
     eventi_prezzo: await count(world, 'ingredient_price_events'), documenti: await count(world, 'commercial_documents'),
   };
 }
-const sendPhoto = async (bytes: Buffer, text = practiceDdt()) => {
+const sendPhoto = async (bytes: Buffer, text = practiceDeliveredToday()) => {
   const media = w.chat.photoMessage({ text, issues: [] }, null, bytes).media!;
   return tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: bytes.length }] }));
 };
@@ -215,8 +215,8 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
 
   it('seconda foto dello stesso DDT con righe solo in parte uguali: chiede prima di unire', async () => {
     const before = await counts(w);
-    const rows = practiceDdt().split('\n').filter((l) => /^[A-Z0-9]+ \| /u.test(l) && !l.startsWith('Codice')).slice(0, 10);
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ rows, footer: false }));
+    const rows = practiceDeliveredToday().split('\n').filter((l) => /^[A-Z0-9]+ \| /u.test(l) && !l.startsWith('Codice')).slice(0, 10);
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({ rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     const t = show('altra foto, righe in parte diverse', o);
     expect(t).toMatch(/le righe coincidono solo in parte \(10 su 15\)\. Non unisco nulla da solo/u);
@@ -225,7 +225,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
 
   it('formato ricordato: il DDT dopo propone 180, l\'operatore lo cambia in 150 e ne arrivano 140; il prezzo resta 40,50 / 150', async () => {
     const rows = ['UOV180 | UOVA FRESCHE CAT. A | 1 | CFZ | 1.0 | LU0499 | 27/12/2026 | 45.00000 | 10% | 40.50', 'BUR10 | BURRO PANETTO | 2 | KG | 2.0 | A2611 | 12/01/2027 | 9.00000 | | 18.00'];
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3305', date: '08/12/2026', rows, footer: false }));
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({ number: '3305', date: '08/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     expect(show('3305 aperta', o)).toMatch(/L'ultima volta per questo articolo era 180 uova per CFZ\. Vale ancora\?/u);
     o = await say('formato cambiato', '150');
@@ -273,7 +273,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     });
     const stock = (await stockOf(w, w.ingredients.farina))!;
     const rows = ['FAR00 | FARINA 00 | 1 | KG | 7.0 | LF9 | 31/10/2027 | 1.00000 | | 7.00'];
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ supplier: 'MOLINO VERDI S.R.L.', supplierDetails: [], number: 'MV-77', date: '09/12/2026', rows, footer: false }));
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({ supplier: 'MOLINO VERDI S.R.L.', supplierDetails: [], number: 'MV-77', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     expect(show('molino: apertura', o)).toMatch(/ordine del 09\/12\/2026/u);
     const t = show('molino: riepilogo', o);
@@ -288,7 +288,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
   it('collega che cambia una riga dopo il riepilogo, conferme da due persone, accesso revocato prima della conferma', async () => {
     const baker = await addMember(w, 'baker');
     const rows = ['FRA01 | FRAGOLE | 2 | KG | 2.0 | LFR9 | 12/12/2026 | 6.00000 | | 12.00', 'SAL01 | SALE FINO | 1 | KG | 1.0 | LS9 | 31/12/2029 | 0.60000 | | 0.60'];
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3306', date: '09/12/2026', rows, footer: false }));
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({ number: '3306', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     const ownerSummary = o;
     show('3306 riepilogo del titolare', o);
@@ -315,7 +315,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
   it('conferme concorrenti dalla chat del titolare e da quella del collega: un solo carico', async () => {
     const baker = await addMember(w, 'baker');
     const rows = ['MIE01 | MIELE MILLEFIORI | 1 | KG | 1.0 | LM9 | 31/12/2027 | 8.00000 | | 8.00'];
-    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({ number: '3307', date: '09/12/2026', rows, footer: false }));
+    let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({ number: '3307', date: '09/12/2026', rows, footer: false }));
     o = await tg.tap(button(o, 'Merce arrivata'));
     const ownerConfirm = tgVerb(o, 'confirm');
     const bakerSummary = await baker.chat.say('riprendi DDT 3307');
@@ -330,7 +330,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
   it('il nome del Molino con i recapiti di Dolce Forniture richiede una scelta prima del carico', async () => {
     const stock = await stockOf(w, w.ingredients.farina);
     const rows = ['FAR00 | FARINA 00 | 1 | KG | 7.0 | LF9 | 31/10/2027 | 1.00000 | | 7.00'];
-    const menu = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDdt({
+    const menu = await sendPhoto(png(Math.floor(Math.random() * 1e6)), practiceDeliveredToday({
       supplier: 'MOLINO VERDI S.R.L.', number: 'MV-78', date: '09/12/2026', rows, footer: false,
     }));
     const practice = await tg.tap(button(menu, 'Merce arrivata'));
@@ -345,7 +345,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
     const chat2 = CHAT + 1;
     await linkTelegramChat(other, chat2);
     const tg2 = new TelegramTestChat(chat2, other.chat);
-    const media = other.chat.photoMessage({ text: practiceDdt(), issues: [] }, null, photoBytes).media!;
+    const media = other.chat.photoMessage({ text: practiceDeliveredToday(), issues: [] }, null, photoBytes).media!;
     let o = await tg2.deliver(tg2.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: photoBytes.length }] }));
     o = await tg2.tap(button(o, 'Merce arrivata'));
     expect(tgText(o)).toMatch(/Pratica aperta: DDT 3304/u);
@@ -356,7 +356,7 @@ describe('pratica DDT: ripetizioni e casi limite', () => {
   it('fattura successiva della stessa consegna: si archivia, il magazzino non cambia, il prezzo del catalogo resta fermo finché non è verificata', async () => {
     const before = await counts(w);
     const stock = await stockOf(w, w.ingredients.burro);
-    const invoice = practiceDdt({ number: 'F-3304', date: '10/12/2026' }).replace('DOCUMENTO DI TRASPORTO (D.D.T.)', 'FATTURA ACCOMPAGNATORIA · rif. DDT 3304 del 05/12/2026');
+    const invoice = practiceDeliveredToday({ number: 'F-3304', date: '10/12/2026' }).replace('DOCUMENTO DI TRASPORTO (D.D.T.)', 'FATTURA ACCOMPAGNATORIA · rif. DDT 3304 del 05/12/2026');
     let o = await sendPhoto(png(Math.floor(Math.random() * 1e6)), invoice);
     show('foto della fattura', o);
     o = await tg.tap(button(o, 'Archivia fattura'));

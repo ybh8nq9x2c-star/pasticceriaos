@@ -10,9 +10,10 @@ import { vatCheckHeadline } from '@/modules/fiscal/document-vat';
 import { setOperatorVatSummary } from './vat';
 import { revalidatePath } from 'next/cache';
 import { redirect } from 'next/navigation';
-import { getErrorMessage } from '@/lib/errors';
+import { getErrorMessage, systemErrorKind } from '@/lib/errors';
 import { documentDetailHref } from '@/lib/documents-links';
 import { formField, type ActionState } from '@/lib/utils';
+import { applyDdtPrices } from './ddt-prices';
 import * as service from './service';
 
 export async function createDocumentAction(
@@ -220,5 +221,25 @@ export async function setDocumentVatSummaryAction(documentId: string, _prev: Act
     return { status: 'success', message: rows.length === 0 ? 'Riepilogo IVA tolto: il documento resta fuori dal riepilogo del mese.' : check ? vatCheckHeadline(check) : 'Riepilogo IVA salvato.' };
   } catch (err) {
     return { status: 'error', error: err instanceof ZodError ? err.issues[0]?.message ?? 'Dati non validi.' : getErrorMessage(err) };
+  }
+}
+
+export async function applyDdtPricesAction(
+  documentId: string, fingerprint: string, requestKey: string,
+): Promise<ActionState> {
+  try {
+    const result = await applyDdtPrices(documentId, fingerprint, requestKey);
+    revalidatePath(`/documents/${documentId}`);
+    revalidatePath('/ingredients', 'layout');
+    revalidatePath('/recipes', 'layout');
+    revalidatePath('/dashboard');
+    const count = result.applied === 1 ? '1 prezzo provvisorio' : `${result.applied} prezzi provvisori`;
+    return { status: 'success', message: `Hai registrato ${count} da questo DDT. Giacenze invariate.` };
+  } catch (error) {
+    revalidatePath(`/documents/${documentId}`);
+    const technical = systemErrorKind(error);
+    return { status: 'error', error: technical === 'unknown'
+      ? 'Non ho potuto verificare il salvataggio. Riapri il DDT e controlla i prezzi.'
+      : technical === 'rejected' ? 'Prezzi non aggiornati. Riprova tra poco.' : getErrorMessage(error) };
   }
 }

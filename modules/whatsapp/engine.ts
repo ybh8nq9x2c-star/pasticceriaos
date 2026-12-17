@@ -36,7 +36,7 @@ import { stockRecovery } from './plan-guide';
 import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
-import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, invoiceRequest, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
+import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, ddtPriceRequest, invoiceRequest, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
 import { analyticsAudience, analyticsAllowed } from './analytics-access';
 import { ANALYTICS_OWNER, ANALYTICS_READ_ONLY } from './guide';
 import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, tokenize } from './language';
@@ -51,7 +51,7 @@ import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchRec
 import { addition, costFollowUp, describeScenario, naturalAnswer, restoreScenario, scenarioFrame, scenarioRequest, type Scenario } from './scenario';
 import { PLAN_CHECK, SIMULATE } from './handlers/simulation';
 import { PREPARE_SHARED } from './handlers/shared-arrival';
-import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride } from './handlers/practice';
+import { PRACTICE, PRACTICE_OPEN, RESUME, practiceAnswer, practiceOpenPayload, type PracticeOverride, type PracticePayload } from './handlers/practice';
 import { matchSuppliers, ordinalOf } from '@/modules/goods-receipts/supplier-names';
 import { attentionLine, joinItaliano } from '@/modules/goods-receipts/ddt-practice';
 import { findPracticeByNumber, loadPractice } from '@/modules/goods-receipts/practice-state';
@@ -985,7 +985,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
   }
   const context = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
   const stock = protectedStockRequest(body, context);
-  const specific = invoiceRequest(body) ?? stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
+  const specific = ddtPriceRequest(body) ?? invoiceRequest(body) ?? stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
   if (specific) {
     // Conserva i divieti e i comandi citati anche su un percorso specializzato.
     const unsafe = specific.some(o => o.type === 'write' || o.type === 'choice' || o.type === 'ask');
@@ -1512,7 +1512,7 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
     && !(draftOf(p)!.payload as { answer?: unknown }).answer && ['Registra carico', 'È un’altra consegna'].includes((p.payload as unknown as StoredPayload).confirmLabel ?? ''));
   if (!proposal) return false;
   const draft = draftOf(proposal)!;
-  const payload = draft.payload as { receiptId: string; documentId?: string | null; overrides?: PracticeOverride[] };
+  const payload = draft.payload as PracticePayload;
   const practice = await loadPractice(payload.receiptId, payload.documentId).catch(() => null);
   if (!practice) return false;
   const read = practice.lines.filter((l) => l.read && l.position !== null).sort((a, b) => a.position! - b.position!);
@@ -1528,19 +1528,28 @@ async function amendOpenPractice(turn: Turn, open: repo.ProposalRow[], body: str
     return true;
   }
   const overrides = [...(payload.overrides ?? [])];
+  const intake = payload.intake && structuredClone(payload.intake);
   for (const patch of amend.patches) {
     const line = read[patch.index];
     if (!line) return false;
     const prior = overrides.findIndex((o) => o.position === line.position);
     const next: PracticeOverride = { ...(prior >= 0 ? overrides[prior] : { position: line.position! }) };
-    if (patch.received) next.received = patch.received;
+    if (patch.received && intake?.mode === 'initial') {
+      if (patch.received.unit && patch.received.unit !== line.unit) {
+        turn.out.push(text(`Scrivi la giacenza della riga ${line.position} in ${line.unit}.`));
+        return true;
+      }
+      const remaining = intake.remaining?.find(x => x.position === line.position);
+      if (!remaining) return false;
+      remaining.quantity = patch.received.quantity;
+    } else if (patch.received) next.received = patch.received;
     if (patch.link) next.link = patch.link;
     if (prior >= 0) overrides[prior] = next; else overrides.push(next);
   }
   const stored = proposal.payload as unknown as StoredPayload;
   const changed = amend.patches.map((p) => `riga ${read[p.index].position}`).join(', ');
   const notes = [...(stored.notes ?? []).filter((n) => !n.startsWith('Corretto:')), `Corretto: ${changed}. Il resto è com'era.`];
-  await propose(turn, { actionId: PRACTICE, payload: { receiptId: payload.receiptId, ...(payload.documentId ? { documentId: payload.documentId } : {}), overrides } }, null, notes, proposal.source_event_id, proposal);
+  await propose(turn, { actionId: PRACTICE, payload: { ...payload, intake, overrides } }, null, notes, proposal.source_event_id, proposal);
   return true;
 }
 
@@ -2163,6 +2172,10 @@ function answerPayload(pending: StoredPending, reply: string, turn: Turn): Recor
       // 100 — pratica del DDT: la risposta riguarda la riga `index` (posizione sul foglio).
       if (!pending.field.startsWith('payload.practice_')) return null;
       const field = pending.field.slice('payload.'.length);
+      if (field === 'practice_pack_unit') {
+        const choice = pending.options?.find(o => o.value === reply || fold(o.label) === fold(reply.trim()));
+        return choice?.value ? practiceAnswer(field, pending.index, choice.value, payload, turn.today, null) : null;
+      }
       let supplierId: string | null = null;
       if (field === 'practice_supplier') {
         // «il primo», «2»: l'elenco MOSTRATO in questa domanda (le sue opzioni, nello stesso ordine), anche se nel

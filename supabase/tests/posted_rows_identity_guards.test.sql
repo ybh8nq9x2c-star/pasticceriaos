@@ -53,6 +53,7 @@ end; $$;
 -- ═══ A) contratto uniforme di assert_org_writer ══════════════════════════════
 create temp table writer_calls (label text, q text);
 insert into writer_calls values
+  ('ddt_prices', $q$select public.ddt_prices(gen_random_uuid(),'a',gen_random_uuid())$q$),
   ('confirm_invoice_vat', $q$select public.confirm_invoice_vat(gen_random_uuid(),'{}','[]')$q$),
   ('receive_invoice_items', $q$select public.receive_invoice_items('{}',gen_random_uuid())$q$),
   ('prepare_shared_receipt', $q$select public.prepare_shared_receipt(gen_random_uuid(),'{}')$q$),
@@ -101,16 +102,17 @@ grant select on writer_calls to authenticated;
 -- Le migrazioni 123 e 124 aggiungono sei firme per preventivi, prenotazioni e incassi.
 -- La 134 aggiunge la registrazione di disponibilità al banco.
 -- La 140 aggiunge la modifica atomica della scheda ingrediente.
+-- La 148 aggiunge la conferma separata dei prezzi provvisori del DDT.
 -- Le 141–145 aggiungono IVA, arrivo da fattura e tre firme per il ricevimento condiviso.
 -- Il wrapper prepare_shared_arrival passa dal controllo della funzione sottostante.
 -- Dalla 125 alla 127 si aggiungono la creazione della ricetta, il ricevimento totale e il conteggio dei lotti.
 do $$ declare n int; begin
   select count(*) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 43 then raise exception '[080-A0] attese 43 firme con assert_org_writer, trovate %', n; end if;
+  if n <> 44 then raise exception '[080-A0] attese 44 firme con assert_org_writer, trovate %', n; end if;
   select count(distinct p.proname) into n from pg_proc p join pg_namespace s on s.oid = p.pronamespace
   where s.nspname = 'public' and p.prosrc like '%assert_org_writer(%' and p.proname <> 'assert_org_writer';
-  if n <> 41 then raise exception '[080-A0] attesi 41 nomi con assert_org_writer, trovati %', n; end if;
+  if n <> 42 then raise exception '[080-A0] attesi 42 nomi con assert_org_writer, trovati %', n; end if;
 end $$;
 
 select pg_temp.act_as('80000000-0000-0000-0000-0000000000c1');  -- autenticato, senza org

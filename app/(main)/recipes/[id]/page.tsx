@@ -105,6 +105,9 @@ export default async function RecipeDetailPage({ params }: { params: Promise<{ i
         <h2 id="recipe-cost" className="text-xl font-semibold text-ink">Il costo</h2>
         <div data-testid="recipe-cost-card" data-cost-state={costState?.kind ?? 'unavailable'}
           className="space-y-4 rounded-xl border border-border bg-surface-2 p-4 sm:p-5">
+          {pricedLines.some(line => origins?.get(line.ingredientProductId)?.kind === 'ddt_provisional') && (
+            <p className="text-sm font-semibold text-warning-strong">Il costo include prezzi provvisori da DDT, in attesa della fattura.</p>
+          )}
           {!costState ? <p className="text-sm font-semibold text-warning-strong">Non posso dire quanto costa.</p>
             : costState.kind === 'complete' ? (
               <>

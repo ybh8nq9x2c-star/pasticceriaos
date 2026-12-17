@@ -18,6 +18,7 @@ import { ZodError } from 'zod';
 import { AppError } from '@/lib/errors';
 import { requireSession } from '@/modules/identity/service';
 import { loadPractice } from '@/modules/goods-receipts/practice-state';
+import type { DdtIntake, PackChoice } from '@/modules/goods-receipts/ddt-checks';
 import { loadCatalog } from './catalog';
 import type { ActionContext } from './contract';
 import { PRACTICE, type PracticePayload } from './handlers/practice';
@@ -32,6 +33,7 @@ import { confirmFromSite } from './site';
 const APP_DRAFT_TTL_MS = 12 * 60 * 60 * 1000;
 
 export interface PracticePreview {
+  step?: 'pack' | 'initial' | 'arrival';
   title: string;
   lines: string[];
   confirmLabel: string;
@@ -41,10 +43,15 @@ export interface PracticePreview {
   corrections: { position: number; quantity: number; unit: string }[];
 }
 
+export interface ReviewQuestion {
+  field: string;
+  position?: number;
+  options: { label: string; value: string }[];
+}
 export type PracticePreviewOutcome =
   | { outcome: 'ready'; preview: PracticePreview }
   /** Non c'è nulla da registrare da qui (domande aperte, già registrata…): il messaggio dice perché. */
-  | { outcome: 'not_ready'; message: string };
+  | { outcome: 'not_ready'; message: string; question?: ReviewQuestion };
 
 export type RegisterOutcome =
   | { outcome: 'applied'; lines: string[] }
@@ -70,7 +77,7 @@ function reason(error: unknown): string {
 const payloadOf = (receiptId: string, documentId: string | null): PracticePayload => ({ receiptId, ...(documentId ? { documentId } : {}) } as PracticePayload);
 
 /** L'anteprima di «Registra carico» per questo DDT, come in chat. Sola lettura: nessuna riga nasce da qui. */
-async function prepare(receiptId: string, documentId: string | null, requestKey: string) {
+async function prepare(receiptId: string, documentId: string | null, requestKey: string, intake?: DdtIntake, pack?: PackChoice) {
   const who = await contextFor(requestKey);
   // Senza id esplicito il pannello apre il documento originario, anche con più DDT sullo stesso ordine.
   const doc = documentId ?? (await loadPractice(receiptId)).documentId;
@@ -79,25 +86,38 @@ async function prepare(receiptId: string, documentId: string | null, requestKey:
   if (current && stored?.draft?.actionId !== PRACTICE) {
     return { who, preview: null, message: 'Non riesco a recuperare la proposta. Controlla la pratica in chat.' };
   }
-  const payload = (stored?.draft?.payload as PracticePayload | undefined) ?? payloadOf(receiptId, doc);
+  const base = (stored?.draft?.payload as PracticePayload | undefined) ?? payloadOf(receiptId, doc);
+  const payload: PracticePayload = { ...base, ...(intake ? { intake } : {}) };
+  // La riga, il formato suggerito e la domanda devono essere ancora quelli mostrati dal sito.
+  if (pack) {
+    const { result: q } = await previewWrite(PRACTICE, base, who.role, who.ctx);
+    if (intake || q.kind !== 'ask' || q.index !== pack.position ||
+      !['practice_pack', 'practice_pack_unit'].includes(q.field) ||
+      (q.field === 'practice_pack_unit' && (pack.remember ||
+        !q.options?.some(o => o.value === (pack.size === 1 ? 'pieces' : 'pack:' + pack.size))))) {
+      return { who, preview: null, message: 'La confezione da verificare è cambiata. Riapri la pratica.' };
+    }
+    payload.answer = { kind: 'pack', ...pack };
+  }
   const prepared = await previewWrite(PRACTICE, payload, who.role, who.ctx);
   const r = prepared.result;
-  // Solo il riepilogo del carico (non le domande, non «completa i prezzi»): `resolved.kind === 'post'`.
-  if (r.kind === 'ready' && (r.resolved as { kind?: string }).kind === 'post' && prepared.fingerprint) {
+  if (r.kind === 'ready' && (r.resolved as { kind?: string }).kind === (pack ? 'draft' : 'post') && prepared.fingerprint) {
     const corrections = (payload.overrides ?? []).flatMap((o) => o.received
       ? [{ position: o.position, quantity: o.received.quantity, unit: o.received.unit ?? '' }] : []);
-    return { who, prepared, current, payload, preview: { title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, seen: prepared.fingerprint, corrections } };
+    const step: PracticePreview['step'] = pack ? 'pack' : payload.intake?.mode;
+    return { who, prepared, current, payload, preview: { title: r.title, lines: r.lines, confirmLabel: r.confirmLabel, seen: prepared.fingerprint, corrections, step } };
   }
   const message = r.kind === 'blocked' || r.kind === 'done' ? r.message
     : r.kind === 'ask' ? `Prima della registrazione manca una risposta: ${r.question}`
     : 'Prima della registrazione manca una scelta: completala in chat con «riprendi DDT».';
-  return { who, prepared, preview: null, message };
+  const question = r.kind === 'ask' ? { field: r.field, position: r.index, options: r.options ?? [] } : undefined;
+  return { who, prepared, preview: null, message: question && r.kind === 'ask' ? r.question : message, question };
 }
 
-export async function practicePreview(receiptId: string, documentId: string | null): Promise<PracticePreviewOutcome> {
+export async function practicePreview(receiptId: string, documentId: string | null, intake?: DdtIntake, pack?: PackChoice): Promise<PracticePreviewOutcome> {
   try {
-    const out = await prepare(receiptId, documentId, crypto.randomUUID());
-    return out.preview ? { outcome: 'ready', preview: out.preview } : { outcome: 'not_ready', message: out.message! };
+    const out = await prepare(receiptId, documentId, crypto.randomUUID(), intake, pack);
+    return out.preview ? { outcome: 'ready', preview: out.preview } : { outcome: 'not_ready', message: out.message!, question: out.question };
   } catch (error) {
     return { outcome: 'not_ready', message: reason(error) };
   }
@@ -107,7 +127,7 @@ export async function practicePreview(receiptId: string, documentId: string | nu
  * «Registra questo DDT»: `seen` è l'impronta dell'anteprima mostrata, `requestKey` resta lo stesso per la pagina
  * (il secondo tocco ritrova la stessa bozza e il suo esito, nessun secondo carico).
  */
-export async function registerPracticeFromSite(receiptId: string, documentId: string | null, seen: string, requestKey: string): Promise<RegisterOutcome> {
+export async function registerPracticeFromSite(receiptId: string, documentId: string | null, seen: string, requestKey: string, intake?: DdtIntake, pack?: PackChoice): Promise<RegisterOutcome> {
   const session = await requireSession();
   // Stessa pagina, secondo tocco: la bozza c'è già e ha il suo esito.
   const again = await repo.findMemberProposalByRequestKey(session.userId, session.organizationId, requestKey);
@@ -119,7 +139,7 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
     if (again.status === 'applied') return { outcome: 'applied', lines: ['Già registrato: nessun secondo carico.', ...(again.receipt?.lines ?? [])] };
   }
   let out;
-  try { out = await prepare(receiptId, documentId, requestKey); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
+  try { out = await prepare(receiptId, documentId, requestKey, intake, pack); } catch (error) { return { outcome: 'closed', message: reason(error) }; }
   if (!out.preview) return { outcome: 'closed', message: out.message! };
   if (out.preview.seen !== seen) {
     return { outcome: 'changed', preview: out.preview, message: 'Le quantità o il residuo dell’ordine sono cambiati. Per ora non ho registrato nulla. Controlla il riepilogo aggiornato.' };
@@ -135,14 +155,14 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
     const message = out.outcome === 'closed' ? out.message : 'La registrazione di questo DDT è già in corso: ricarica tra un momento per vedere l\'esito.';
     return { outcome: 'closed', message: /in corso/u.test(message) ? 'La registrazione di questo DDT è già in corso (dalla chat o da un\'altra pagina): ricarica tra un momento per vedere l\'esito.' : message };
   }
-  let row = out.current;
+  let row = pack ? null : out.current;
   const ours = !row;
   // Il residuo può essere cambiato dal messaggio iniziale. La pagina ha appena mostrato i dati
   // aggiornati. Si aggiorna soltanto quella revisione, senza rimpiazzare una correzione concorrente.
   if (row && row.fingerprint !== seen) {
     row = await repo.transitionProposal(row.id, { status: 'open', revision: row.revision, notExpired: true }, {
       revision: row.revision + 1, fingerprint: seen, summary: summaryText(r.title, r.lines),
-      payload: { ...row.payload, title: r.title, lines: r.lines, confirmLabel: r.confirmLabel },
+      payload: { ...row.payload, draft: { actionId: PRACTICE, payload: out.payload }, title: r.title, lines: r.lines, confirmLabel: r.confirmLabel },
     });
     if (!row) return { outcome: 'closed', message: 'La proposta è cambiata. Riapri la pratica per controllare le quantità.' };
   }
@@ -162,7 +182,7 @@ export async function registerPracticeFromSite(receiptId: string, documentId: st
   if (settled.outcome === 'changed') {
     // La bozza dell'app riaperta con la revisione nuova non serve: la pagina rifà l'anteprima e il tocco la ricrea.
     if (ours) await repo.transitionProposal(settled.proposal.id, { status: 'open', revision: settled.proposal.revision, unlinked: true }, { status: 'superseded' });
-    const fresh = await prepare(receiptId, documentId, requestKey).catch(() => null);
+    const fresh = await prepare(receiptId, documentId, requestKey, intake, pack).catch(() => null);
     if (fresh?.preview) return { outcome: 'changed', preview: fresh.preview, message: 'Il gestionale è cambiato proprio adesso: non ho registrato nulla. Questa è la ripartizione di adesso.' };
     return { outcome: 'closed', message: fresh?.message ?? 'La pratica è cambiata: ricarica la pagina.' };
   }

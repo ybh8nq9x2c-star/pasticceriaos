@@ -75,6 +75,9 @@ export default async function RecipeCostPage(props: { params: Promise<{ id: stri
           Prezzi correnti in anagrafica, oggi. Ti chiediamo solo quello che manca.
         </p>
       </div>
+      {lines.some(line => line.lineCost !== null && line.origin?.kind === 'ddt_provisional') && (
+        <p className="mb-3 text-sm font-semibold text-warning-strong">Il costo include prezzi provvisori da DDT, in attesa della fattura.</p>
+      )}
       <CompleteCostFlow
         recipeId={recipe.id}
         basePortions={recipe.basePortions}

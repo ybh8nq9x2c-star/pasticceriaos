@@ -178,9 +178,11 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
     if (recipeId) {
       const cost = await reporting.getRecipeCost(recipeId);
       if (!cost) return ['Non trovo questa ricetta nella tua pasticceria.'];
+      const source = cost.hasProvisionalPrices ? ['Il costo include prezzi provvisori da DDT, in attesa della fattura.'] : [];
       if (cost.costPerPortion === null) {
         return [
           `${cost.name}: il costo non è completo (${cost.pricedIngredientCount} ingredienti con prezzo su ${cost.ingredientCount}), quindi non c'è un margine da calcolare.`,
+          ...source,
           MARGIN_NOTE,
           `Si completa dal sito, in ${where(`/recipes/${cost.recipeId}/costo`, `Ricette › ${cost.name} › Costo`)}.`,
         ];
@@ -191,6 +193,7 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
           `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione, prezzo di vendita ${euro(cost.sellPricePerPortion as number)}.`,
           `${basis} Si indica dal sito, in ${cost.marginBasis === 'sell_vat_rate_missing'
             ? where(`/recipes/${cost.recipeId}/edit`, `Ricette › ${cost.name} › Modifica`) : where('/ingredients', 'Ingredienti')}.`,
+          ...source,
           MARGIN_NOTE,
         ];
       }
@@ -198,6 +201,7 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
         return [
           `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione.`,
           `Il prezzo di vendita a porzione non è impostato, quindi non posso calcolare il margine. Si imposta dal sito, in ${where(`/recipes/${cost.recipeId}/edit`, `Ricette › ${cost.name} › Modifica`)}.`,
+          ...source,
           MARGIN_NOTE,
           await marginVat(),
         ];
@@ -205,6 +209,7 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
       return [
         `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione, prezzo di vendita ${euro(cost.sellPricePerPortion)} → margine ${formatQty(Math.round(cost.marginPct * 10) / 10)}%.`,
         MARGIN_NOTE,
+        ...source,
         basis ?? await marginVat(),
       ];
     }
@@ -215,7 +220,7 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
     if (complete.length === 0) return [`Nessuna delle ${all.length} ricette attive ha un costo completo: manca almeno un prezzo. Si completa dal sito, in Ricette › (ricetta) › Costo.`];
     return [
       `Costo ingredienti per porzione, dal più alto (${Math.min(complete.length, MAX_RANKED)} di ${complete.length}):`,
-      ...complete.slice(0, MAX_RANKED).map((c) => `• ${c.name}: ${euro(c.costPerPortion as number)}${c.marginPct !== null ? ` · margine ${formatQty(Math.round(c.marginPct * 10) / 10)}%` : ''}`),
+      ...complete.slice(0, MAX_RANKED).map((c) => `• ${c.name}: ${euro(c.costPerPortion as number)}${c.hasProvisionalPrices ? ' · prezzi provvisori da DDT' : ''}${c.marginPct !== null ? ` · margine ${formatQty(Math.round(c.marginPct * 10) / 10)}%` : ''}`),
       ...(open > 0 ? [`${open} ${open === 1 ? 'ricetta ha' : 'ricette hanno'} il costo incompleto e non ${open === 1 ? 'è' : 'sono'} in classifica.`] : []),
       MARGIN_NOTE,
       ...(complete.some((c) => c.marginPct !== null) ? [await marginVat()] : []),

@@ -5,7 +5,7 @@ import { receiptLineFacts } from '@/lib/fact-state';
 import * as receipts from '@/modules/goods-receipts/service';
 import * as ordering from '@/modules/ordering/service';
 import { listMovementsWithSources } from '@/modules/inventory/service';
-import { practiceDdt } from '../__tests__/ddt-practice.fixture';
+import { practiceDeliveredToday } from '../__tests__/ddt-practice.fixture';
 import { romeDay } from '../language';
 import { listMyProposals } from '../site';
 import { practicePreview, registerPracticeFromSite } from '../site-practice';
@@ -36,7 +36,7 @@ async function scene(tag: string, partial = true) {
   const detail = () => w.site(() => receipts.getReceipt(receiptId));
   const orderReceived = async () => (await w.site(() => ordering.getOrder(orderId))).lineItems[0].quantityReceived;
   const photo = async (quantity: number) => {
-    const text = practiceDdt({ number: '7752', date: romeDay(new Date()).split('-').reverse().join('/'), supplier: 'MOLINO VERDI S.R.L.', footer: false,
+    const text = practiceDeliveredToday({ number: '7752', date: romeDay(new Date()).split('-').reverse().join('/'), supplier: 'MOLINO VERDI S.R.L.', footer: false,
       rows: [`FAR00 | FARINA 00 | 1 | KG | ${quantity}.0 | LF9 | 31/10/2027 | 1.00000 | | ${quantity}.00`] });
     const media = w.chat.photoMessage({ text, issues: [] }, null).media!;
     const opening = await tg.deliver(tg.message({ photo: [{ file_id: media.id, width: 1280, height: 960, file_size: 700 }], caption: 'è arrivato tutto come da ddt' }));

@@ -83,6 +83,7 @@ export function InvoicePricesPanel({ documentId, proposal, canWrite }: { documen
                   </td>
                   <td className="tnum min-w-0 sm:px-3 sm:py-3 sm:text-right">
                     <span aria-hidden className="block text-xs text-ink-muted sm:hidden">Prima</span>
+                    {r.beforeProvisional && <span className="block text-xs text-warning-strong">Provvisorio da DDT</span>}
                     {r.before === null ? <span className="text-warning-strong">nessuno</span> : `€${eur(r.before)}/${UNIT_SHORT[r.productUnit]}`}
                   </td>
                   <td className="tnum min-w-0 font-semibold sm:px-3 sm:py-3 sm:text-right">

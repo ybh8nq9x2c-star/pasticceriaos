@@ -3,7 +3,7 @@
 // le stesse viste con `mode` e basePath diversi). Dati SOLO dal service.
 // =============================================================================
 
-import { businessDayOf } from '@/lib/business-calendar';
+import { businessDayOf, businessToday } from '@/lib/business-calendar';
 import Link from 'next/link';
 import { PackagePlus, ScanLine, Inbox, FileCheck2, FileWarning, FileQuestion } from 'lucide-react';
 import { AgentEntry } from '@/components/agent/AgentEntry';
@@ -17,7 +17,8 @@ import { CompleteReceiptBar } from './CompleteReceiptBar';
 import { AttachDocumentForm, CaptureEntries, NewReceiptForm } from './NewReceiptForms';
 import { ReceiptDraftProvider } from './ReceiptDraftContext';
 import { PracticePanel } from './PracticePanel';
-import { otherReceiptDocuments } from '@/modules/goods-receipts/practice-state';
+import { loadPractice, otherReceiptDocuments } from '@/modules/goods-receipts/practice-state';
+import { needsManualDdtCheck, manualDdtAdvice } from '@/modules/goods-receipts/manual-ddt';
 import { orderLineResidual, partitionForReview } from '@/modules/goods-receipts/review';
 import { getPassageActor } from '@/modules/inventory/service';
 import { receiptPassage } from '@/lib/passage-receipt';
@@ -330,6 +331,9 @@ export async function ReceiptDetailView({
   const doc = receipt.sourceDocument;
   const invoice = doc?.documentType === 'invoice';
   const archived = !!doc?.storagePath;
+  const mainPractice = editable && needsManualDdtCheck(receipt)
+    ? await loadPractice(receipt.id).catch(() => null) : undefined;
+  const manualAdvice = mainPractice ? manualDdtAdvice(mainPractice, businessToday()) : null;
   // 100 — sessione di un ordine con più DDT: anche gli altri documenti, ognuno con la sua pratica e la sua foto.
   const otherDocs = mode === 'bakery' && doc && !invoice ? await otherReceiptDocuments(receipt.id).catch(() => []) : [];
   // La query sceglie fra i documenti del ricevimento già letti con la sessione.
@@ -486,6 +490,7 @@ export async function ReceiptDetailView({
         const main = docId === doc?.id;
         return (
           <PracticePanel key={docId} receiptId={receipt.id} documentId={main ? undefined : docId}
+            loaded={main ? mainPractice : undefined}
             origin={origin} canWrite={session.role !== 'viewer'}>
             <p data-testid={main ? 'receipt-document' : 'receipt-other-document'} className="flex flex-wrap items-center gap-x-2 text-sm text-ink">
               {stored
@@ -575,7 +580,7 @@ export async function ReceiptDetailView({
           originalHref={mode === 'bakery' && doc && archived && practiceDocs.length === 1 ? `/documents/${doc.id}` : null}
         />
 
-        <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} />
+        <CompleteReceiptBar receipt={receipt} mode={mode} catalog={catalog} advice={manualAdvice} />
       </ReceiptDraftProvider>
 
       </div>

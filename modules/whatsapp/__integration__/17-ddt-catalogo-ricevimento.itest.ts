@@ -16,7 +16,7 @@ import * as ordering from '@/modules/ordering/service';
 import type { OutMessage } from '../meta';
 import { acquiredNotice } from '../render';
 import { tgSummary } from './telegram-chat';
-import { COLUMNS_ISSUES, COLUMNS_ROWS, ddtColumns, type ColumnsDdt } from '../__tests__/ddt-columns.fixture';
+import { COLUMNS_ISSUES, COLUMNS_ROWS, columnsDeliveredToday, type ColumnsDdt } from '../__tests__/ddt-columns.fixture';
 import { confirmFromSite, listMyProposals } from '../site';
 import type { TelegramBenchConfig } from '../telegram';
 import { handleTelegramUpdate } from '../telegram-updates';
@@ -28,7 +28,7 @@ const today = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'Europe/Rome' }
 /** Tabella essenziale: codice, descrizione, colli, unità, quantità. I colli NON sono la quantità. */
 const HEAD = 'Codice | Descrizione | Colli | U.M. | Quantità';
 const note = (number: string, rows: string[], more: ColumnsDdt = {}): MimoScript =>
-  ({ text: ddtColumns({ number, rows, header: HEAD, total: null, ...more }), issues: [] });
+  ({ text: columnsDeliveredToday({ number, rows, header: HEAD, total: null, ...more }), issues: [] });
 
 interface Product { id: string; name: string; sku: string | null; unit: string; supplier_id: string | null; unit_price: number | null }
 const productsOf = async (world: World): Promise<Product[]> => {
@@ -119,7 +119,7 @@ describe('catalogo vuoto: una pasticceria parte dal suo primo DDT (1, 15)', () =
   it('15 righe: foto → «Merce arrivata» → una domanda mirata → un riepilogo → UNA conferma: 15 prodotti, 15 carichi, ricevimento chiuso', async () => {
     expect(await productsOf(e)).toHaveLength(0);
     // Lo slogan dell'intestazione è interrotto (COLUMNS_ISSUES), la tabella è integra.
-    const menu = await e.chat.photo({ text: ddtColumns({ number: '5101' }), issues: COLUMNS_ISSUES });
+    const menu = await e.chat.photo({ text: columnsDeliveredToday({ number: '5101' }), issues: COLUMNS_ISSUES });
     expect(body(menu)).toMatch(/Ho riconosciuto il DDT n\. 5101 di Molino Verdi, del 28\/11\/2026\. Ci sono 15 righe da verificare/);
     expect(titles(menu)).toEqual(['Merce arrivata', 'Archivia DDT', 'Confronta ordine']);
     expect(body(menu)).not.toMatch(/sembra tagliata|Usa ciò che leggo/);
@@ -218,7 +218,7 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
   beforeAll(async () => { e = await createWorld('rcv5', { emptyCatalog: true }); });
 
   it('«Lascia aperta»: 14 righe caricate, la riga CFZ resta visibile con il motivo, il ricevimento NON è completo', async () => {
-    const asked = dump('5120', await photoAndOpen(e.chat, { text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes));
+    const asked = dump('5120', await photoAndOpen(e.chat, { text: columnsDeliveredToday({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED, bytes));
     expect(body(asked)).toMatch(/r\.8 Pasta vaniglia barattolo 250gr: sul DDT 1 CFZ/);
     const summary = await settle(e, dump('Lascia aperta', await e.chat.tap(titleId(asked, 'Lascia aperta'))));
     const shown = body(dump('5120 riepilogo', summary));
@@ -269,7 +269,7 @@ describe('riga con unità non riconosciuta: resta irrisolta, niente falsa comple
     expect(body(again)).toMatch(/Residuo da ricevere: nessuno\./);
     expect(hasConfirm(again)).toBe(false);
     // Un'altra foto dello stesso documento (file diverso, stessa identità): si legge, ma l'esito è lo stesso.
-    const second = await photoAndOpen(e.chat, { text: ddtColumns({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
+    const second = await photoAndOpen(e.chat, { text: columnsDeliveredToday({ number: '5120' }), issues: COLUMNS_ISSUES }, ARRIVED);
     expect(e.chat.mimoCalls).toBe(calls + 1);
     expect(body(second)).toMatch(/è già stato ricevuto[^\n]*: non carico nulla una seconda volta\./);
     expect(hasConfirm(second)).toBe(false);
@@ -285,7 +285,7 @@ describe('tabella realmente incompleta: una lettura parziale non diventa «tutto
 
   it('fondo della tabella tagliato: si chiede; con «Usa ciò che leggo» si carica ciò che si legge e il ricevimento resta aperto', async () => {
     const rows = [COLUMNS_ROWS[1], COLUMNS_ROWS[4], COLUMNS_ROWS[8]];
-    const asked = await photoAndOpen(e.chat, { text: ddtColumns({ number: '5130', rows, footer: false }), issues: [{ where: 'bordo inferiore del foglio', kind: 'fonte_tagliata' }] }, ARRIVED);
+    const asked = await photoAndOpen(e.chat, { text: columnsDeliveredToday({ number: '5130', rows, footer: false }), issues: [{ where: 'bordo inferiore del foglio', kind: 'fonte_tagliata' }] }, ARRIVED);
     expect(body(asked)).toMatch(/La foto sembra tagliata/);
     expect(titles(asked)).toEqual(['Usa ciò che leggo', 'Rimando la foto']);
     expect(hasConfirm(asked)).toBe(false);
@@ -1011,7 +1011,7 @@ describe('con un ordine, senza ordine, e la fattura che arriva dopo (14)', () =>
     const moved = await movements(o);
     const had = await allReceipts(o);
     const stock = await stockOf(o, o.ingredients.farina);
-    const invoice = ddtColumns({ number: 'FT-5801', rows: ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0'], header: HEAD, total: null }).replace('Documento di Trasporto', 'Fattura\nRif. DDT n. 5801 del 28/11/2026');
+    const invoice = columnsDeliveredToday({ number: 'FT-5801', rows: ['FAR1 | FARINA 00 | 4 | KG | 40,0', 'ZUC1 | ZUCCHERO | 1 | KG | 8,0'], header: HEAD, total: null }).replace('Documento di Trasporto', 'Fattura\nRif. DDT n. 5801 del 28/11/2026');
     const out = await o.chat.photo({ text: invoice, issues: [] }, 'è arrivata la merce, carica');
     expect(body(out)).toContain('La fattura richiama un DDT');
     expect(body(out)).toContain('evitare un doppio carico');
@@ -1088,7 +1088,7 @@ describe('Telegram e WhatsApp simulato: stesso motore, stesse risposte, stessi e
   afterAll(async () => { await new Promise((resolve) => server.close(resolve)); });
 
   it('catalogo vuoto, 15 righe: stesso menu, stessa domanda, stesso riepilogo, stessa ricevuta, stessi prodotti e giacenze', async () => {
-    const script = (): MimoScript => ({ text: ddtColumns({ number: '5901' }), issues: COLUMNS_ISSUES });
+    const script = (): MimoScript => ({ text: columnsDeliveredToday({ number: '5901' }), issues: COLUMNS_ISSUES });
     const waMenu = await wa.chat.photo(script());
     const tgMenu = await tgPhoto(script());
     same(tgMenu, waMenu);

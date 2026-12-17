@@ -551,9 +551,9 @@ export async function getDashboardSummary(
 // ---------------------------------------------------------------------------
 
 export async function listRecipeCosts(orgId: string): Promise<RecipeCost[]> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
-    .from('v_recipe_costs')
+    .from('v_recipe_costs_with_source')
     .select('*')
     .eq('organization_id', orgId)
     .order('name');
@@ -570,6 +570,7 @@ export async function listRecipeCosts(orgId: string): Promise<RecipeCost[]> {
     isActive:              r.is_active,
     ingredientCount:       num(r.ingredient_count),
     pricedIngredientCount: num(r.priced_ingredient_count),
+    hasProvisionalPrices:  r.has_provisional_prices === true,
     batchCost:             numOrNull(r.batch_cost),
     costPerPortion:        numOrNull(r.cost_per_portion),
     marginPct:             numOrNull(r.margin_pct),
@@ -582,9 +583,9 @@ export async function listRecipeCosts(orgId: string): Promise<RecipeCost[]> {
 }
 
 export async function getRecipeCost(orgId: string, recipeId: string): Promise<RecipeCost | null> {
-  const supabase = await createClient();
+  const supabase = await createClient<GeneratedDatabase>();
   const { data, error } = await supabase
-    .from('v_recipe_costs')
+    .from('v_recipe_costs_with_source')
     .select('*')
     .eq('organization_id', orgId)
     .eq('recipe_id', recipeId)
@@ -603,6 +604,7 @@ export async function getRecipeCost(orgId: string, recipeId: string): Promise<Re
     isActive:              data.is_active,
     ingredientCount:       num(data.ingredient_count),
     pricedIngredientCount: num(data.priced_ingredient_count),
+    hasProvisionalPrices:  data.has_provisional_prices === true,
     batchCost:             numOrNull(data.batch_cost),
     costPerPortion:        numOrNull(data.cost_per_portion),
     marginPct:             numOrNull(data.margin_pct),

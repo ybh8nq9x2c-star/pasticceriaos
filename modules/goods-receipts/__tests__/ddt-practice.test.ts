@@ -50,6 +50,14 @@ describe('pratica da una foto: lettura del DDT di 15 righe', () => {
     expect(priceFacts(farina, 'g', null).normalized).toBe(0.0012);
   });
 
+  it('il formato nel nome richiede una scelta, il prezzo unitario dipende da come si contano i pezzi', () => {
+    const line = { ...sheet()[5], description: 'Pirottini in carta PZ.2000' };
+    expect(lineExceptions(line).map(x => x.kind)).toEqual(['pack']);
+    expect(priceFacts(line, 'pz', null).normalized).toBeNull();
+    expect(priceFacts(line, 'pz', 1).normalized).toBe(3.50);
+    expect(priceFacts(line, 'pz', 2000).normalized).toBe(0.00175);
+  });
+
   it('conti che non tornano: prezzo da verificare; DDT senza prezzi: prezzo sconosciuto', () => {
     const wrong = { ...sheet()[1], listed: { price: 1.1, discount: null, factor: 1, amount: 15 } };
     expect(lineExceptions(wrong).map((e) => e.kind)).toEqual(['price']);
