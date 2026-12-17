@@ -223,7 +223,7 @@ describe('B · coda per cause: una causa, una voce, una correzione', () => {
     expect(docs[0].items.map((i) => i.label)).toEqual(expect.arrayContaining(['DDT n. DDT-R5-0001 · Molino Verdi', 'DDT n. DDT-R5-0002 · Molino Verdi']));
     const expired = groups.find((g) => g.kind === 'lots_expired');
     expect(expired).toMatchObject({ count: 1, channel: { where: 'chat', say: 'Butto 2 l di latte intero, scaduto' } });
-    expect(expired!.items[0]).toEqual({ label: 'Latte intero: 2 l in lotti scaduti', href: `/inventory/movement?tipo=waste&ingrediente=${w.ingredients.latte}` });
+    expect(expired!.items[0]).toEqual({ label: 'Latte intero: 2 l in lotti scaduti', href: `/inventory/scheda/materia/${w.ingredients.latte}?pannello=nuovo-movimento&tipo=waste#movimenti` });
 
     const chat = body(await baker.chat.say('cosa devo sistemare?'));
     expect(chat).toMatch(/Da decidere adesso: 3 cose, 2 cause\./);

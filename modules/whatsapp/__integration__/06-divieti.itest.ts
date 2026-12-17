@@ -137,7 +137,7 @@ describe('nessun nuovo fornitore, neppure indirettamente', () => {
 
 describe('nessuna modifica alle impostazioni', () => {
   it('chiamata diretta dei servizi con l\'identità del canale: rifiutata dal database', async () => {
-    expect(await rule(() => w.channel(() => inventory.updateThreshold({ ingredientProductId: w.ingredients.burro, minThreshold: '5' })))).toBe('settings');
+    expect(await rule(() => w.channel(() => inventory.updateThreshold({ ingredientProductId: w.ingredients.burro, minThreshold: '5', expectedThreshold: '0' })))).toBe('settings');
     expect(await rule(() => w.channel(() => production.saveWeekTemplate({ items: [{ weekday: 1, recipeId: w.recipes.brioche, batchCount: 4 }] })))).toBe('settings');
     const direct = async (table: string, patch: Record<string, unknown>, column: string, value: string) => {
       const client = await serverClient();
@@ -153,9 +153,11 @@ describe('nessuna modifica alle impostazioni', () => {
     const org = await w.db.from('organizations').select('name').eq('id', w.orgId).single();
     expect(org.data!.name).not.toBe('Altro nome');
     const { data } = await w.db.from('inventory_levels').select('min_threshold').eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro).single();
-    expect(Number(data!.min_threshold ?? 0)).not.toBe(5);
+    expect(Number(data!.min_threshold)).toBe(0);
     // Dal sito la soglia si cambia come sempre.
-    await w.site(() => inventory.updateThreshold({ ingredientProductId: w.ingredients.burro, minThreshold: '4' }));
+    await w.site(() => inventory.updateThreshold({ ingredientProductId: w.ingredients.burro, minThreshold: '4', expectedThreshold: '0' }));
+    const saved = await w.db.from('inventory_levels').select('min_threshold').eq('organization_id', w.orgId).eq('ingredient_product_id', w.ingredients.burro).single();
+    expect(Number(saved.data!.min_threshold)).toBe(4);
   });
 
   it('mentre le operazioni quotidiane con la stessa identità passano', async () => {

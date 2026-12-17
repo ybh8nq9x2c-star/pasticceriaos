@@ -119,6 +119,13 @@ async function start({ withOrder = true, label = 'Burro' } = {}) {
     if (route === 'separate') out = await tap(out, 'Altro acquisto');
     if (labels(out).includes('Apri pratica')) out = await tap(out, 'Apri pratica');
     expect(await stock()).toBe(before);
+    if (!doc.invoice && (doc.days ?? 0) < 0) {
+      expect(labels(out)).toContain('Arrivo effettivo');
+      expect(labels(out)).not.toContain('Giacenze iniziali');
+      expect(labels(out)).not.toContain('Registra carico');
+      out = await tap(out, 'Arrivo effettivo');
+      expect(await stock()).toBe(before);
+    }
     const done = await tap(out, doc.invoice ? 'Registra arrivo' : 'Registra carico');
     expect(tgText(done)).toMatch(/registrata a magazzino/i);
     const { data } = await w.db.from('commercial_documents')
