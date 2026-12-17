@@ -1359,6 +1359,22 @@ Il regime IVA (`organizations.vat_regime`, scelto con la forma giuridica nel sit
   porzioni fra messaggi, vocali trascritti e foto. Si salva solo dopo il riepilogo.
 - Prove ripetibili in `__integration__/81-fattura.itest.ts` e `__integration__/81-ricetta-guidata.itest.ts`.
 
+### Distinte e correzioni in Telegram
+
+- Prima della domanda aperta e dell’interprete, `telegramRecipeTurn` distingue una correzione, un
+  divieto e una distinta. `recipe-blocks.ts` identifica i titoli, le dosi e le rese dichiarate.
+  Senza un comando esplicito, il sì a `recipe_intent` autorizza soltanto le anteprime.
+- `reviewRecipes` propone una scheda per conferma. Le ricette incomplete restano nella domanda
+  corrente in `frame.recipes`. La risposta completa solo la prima, poi si passa alla successiva.
+  I pezzi per dose sono distinti dalle porzioni. Prezzi e costi provengono dal gestionale.
+- La verifica in `recipe-links.ts` vale anche per la guida e le foto. Una preparazione si collega
+  con il suo prodotto di magazzino. Somiglianze e nomi nuovi richiedono una scelta. Solo il pulsante
+  «Nuovo ingrediente» consente di proporne la creazione. `handlers/recipes.ts` ricontrolla i dati.
+- `misunderstanding.ts` seleziona solo testo già disponibile nella stessa chat entro sei eventi e
+  dieci minuti. Per una lettura può bastare l’argomento già salvato. Una correzione non riesegue
+  il comando e non invia lo storico al modello. Se il riferimento è incerto si chiede quale usare.
+- Collaudo locale con `bash scripts/e2e/local.sh whatsapp 89-ricette-telegram 81-ricetta-guidata`.
+
 ## Conferma IVA della fattura (141)
 
 La ricevuta di una fattura apre la lettura `documents.invoice_steps`. «Apri fattura FT-082»

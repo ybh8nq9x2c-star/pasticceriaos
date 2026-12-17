@@ -47,6 +47,9 @@ describe('Inserimento guidato in chat', () => {
     expect(missing).toMatchObject({ pending: { field: 'recipe_dose', index: 1 } });
     expect(answer(missing, 'ho contato 8 kg di mandorle')).toBeNull();
     expect(answer(missing, '250 g zucchero')).toBeNull();
+    expect(answer(missing, '0.2 kg')).toMatchObject({ type: 'write', draft: { payload: {
+      ingredients: [{ quantity: 500 }, { quantity: 0.2, unit: 'kg' }] } } });
+    expect(answer(missing, '2-3 kg')).toBeNull();
     expect(answer(missing, 'burro 250 g')).toMatchObject({ type: 'write' });
     expect(answer(missing, '250 g')).toMatchObject({ type: 'write', draft: { payload: {
       ingredients: [{ productId: 'i-farina' }, { quantity: 250, unit: 'g', productId: 'i-burro' }] } } });

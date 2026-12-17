@@ -22,6 +22,7 @@
 // =============================================================================
 import 'server-only';
 import { createHash, randomUUID } from 'node:crypto';
+import { isDeepStrictEqual } from 'node:util';
 import { z, ZodError } from 'zod';
 import { referencedDeliveryNote } from '@/modules/documents/reading-detail';
 import { AppError, BusinessRuleError } from '@/lib/errors';
@@ -33,7 +34,7 @@ import type { ActionContext, ChannelRole, SourceMedia } from './contract';
 import { loadCatalog } from './catalog';
 import { suggestStockPlan } from './handlers/production';
 import { stockRecovery } from './plan-guide';
-import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending } from './frames';
+import { buildFrame, type Built, type Catalog, type Draft, type Frame, type Pending, type RecipeDraft } from './frames';
 import { laboratoryTurn } from './laboratory';
 import { commercialMessage, commercialTurn } from './commercial';
 import { protectedStockRequest, amendFrame, answerPending, interpret, interpretAnalytics, ddtPriceRequest, invoiceRequest, leavesOrderQuestion, preserveOriginal, type Outcome, type PreviousTopic } from './interpret';
@@ -69,6 +70,9 @@ import { channelReply, documentInstruction, invoicePriceRequest, newTopic, remin
 import { operationalAnswer, operationalRequest } from './operational-reads';
 import { workshopIntent } from './workshop';
 import { recipeInput, recipeRequest, recipeSheets } from './recipe-guide';
+import { parseRecipeBlocks } from './recipe-blocks';
+import { chooseRecipeLink, importQuestion, recipeFrom, recipeOutline, reviewRecipe } from './recipe-review';
+import { correctionSignal, operationalRefusal, previousRequests } from './misunderstanding';
 
 export interface EngineDeps {
   transport: Transport;
@@ -829,6 +833,7 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
   const open = (await repo.listOpenProposals(turn.link.id)).filter(p => !legacyInterpretation(p));
+  if (turn.link.channel === 'telegram' && await telegramRecipeTurn(turn, body, open)) return;
   const pending = open.find(p => isFormatChoice(p) || p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   await routeText(turn, body, open);
   // Mai ripetere una vecchia anteprima come risposta a una lettura indipendente.
@@ -2269,7 +2274,7 @@ async function leaveOrderQuestions(turn: Turn, open: repo.ProposalRow[], body: s
   return closed;
 }
 
-async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Promise<boolean> {
+async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string, button = false): Promise<boolean> {
   const pending = proposal.pending as StoredPending | null;
   const stored = proposal.payload as unknown as StoredPayload;
   if (!pending) return false;
@@ -2282,21 +2287,48 @@ async function answer(turn: Turn, proposal: repo.ProposalRow, reply: string): Pr
   const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 
   if (stored.frame?.kind === 'recipe' && proposal.action_id === 'recipes.import') {
+    const [recipe, ...rest] = stored.frame.recipes;
+    if (pending.field === 'recipe_intent') {
+      const bare = fold(reply).replace(/[.!]+$/u, '').trim();
+      const yes = button ? reply === 'preview' : /^(?:si|certo|va bene|prepara(?: le| l['’])? ?anteprim[ae]|(?:si[, ]+)?(?:registral[ae]|salval[ae]|importal[ae]|(?:voglio )?(?:registra|salva|importa)(?:re)? (?:le|la|queste|questa) ricett[ae]))$/u.test(bare);
+      if (!yes && !(button && reply === 'skip')) return false;
+      if (await takeQuestion()) {
+        if (yes) await reviewRecipes(turn, stored.frame.recipes, proposal.source_event_id);
+        else turn.out.push(text('Non importo le ricette.'));
+      }
+      return true;
+    }
+    if (pending.field === 'recipe_link') {
+      if (!button && (newTopic(reply) || commercialMessage(reply) || looksLikeDocument(reply))) return false;
+      const selected = chooseRecipeLink(recipe, pending.index ?? 0, reply, turn.catalog, button);
+      const step = selected && reviewRecipe(selected, turn.catalog);
+      if (!selected || step?.type === 'blocked') {
+        if (step?.type === 'blocked') turn.out.push(text(step.reason));
+        await onButton(turn, buttonId(proposal.id, proposal.revision, 'resume'));
+      } else if (await takeQuestion()) {
+        await reviewRecipes(turn, [selected, ...rest], proposal.source_event_id);
+      }
+      return true;
+    }
     // «250 g burro» può essere una dose. «Mi hanno consegnato 250 g di burro» è un'altra operazione.
     if (newTopic(reply) || commercialMessage(reply) || looksLikeDocument(reply)) return false;
     const alone = interpret(reply, ictx);
     if (alone.some(o => o.type === 'read' || o.type === 'write' || o.type === 'forbidden' ||
         o.type === 'reported' || (o.type === 'unknown' && o.citedCommand))) return false;
-    const next = recipeInput(reply, turn.catalog, stored.frame.recipes[0], pending.field, pending.index);
+    const next = recipeInput(reply, turn.catalog, recipe, pending.field, pending.index);
     if (!next) {
       if (!/^(?:\d|[−-]\s*\d)/u.test(reply.trim())) return false;
       turn.out.push(text('Non ho modificato la ricetta.', proposal.summary));
       return true;
     }
-    if (pending.field === 'amend' && next.type === 'write') {
-      await propose(turn, next.draft, next.frame, next.notes, proposal.source_event_id, proposal);
+    const updated = recipeFrom(next);
+    const reviewed = reviewRecipe(updated, turn.catalog);
+    if (reviewed.type === 'blocked') {
+      turn.out.push(text(reviewed.reason, 'La bozza precedente resta invariata.'));
+    } else if (pending.field === 'amend' && reviewed.type === 'write') {
+      await propose(turn, reviewed.draft, reviewed.frame, reviewed.notes, proposal.source_event_id, proposal);
     } else if (await takeQuestion()) {
-      await present(turn, next, proposal.source_event_id);
+      await reviewRecipes(turn, [updated, ...rest], proposal.source_event_id);
     }
     return true;
   }
@@ -2692,7 +2724,7 @@ async function onButton(turn: Turn, rawId: string): Promise<void> {
         await takeChoice(turn, proposal, { label: option.label, draft: { actionId: PRACTICE_OPEN, payload } });
         return;
       }
-      if (!option || !(await answer(turn, proposal, option.value ?? option.label))) turn.out.push(text('Questo pulsante non è valido.'));
+      if (!option || !(await answer(turn, proposal, option.value ?? option.label, true))) turn.out.push(text('Questo pulsante non è valido.'));
       return;
     }
     case 'fit': {
@@ -2789,6 +2821,175 @@ async function recoverInterrupted(turn: Turn): Promise<void> {
 // ── Foto e PDF ───────────────────────────────────────────────────────────────
 // La richiesta esplicita apre una domanda locale anche senza nome o distinta.
 // Il campo atteso ha precedenza su una lettura generica di «250 g burro».
+// Ogni riepilogo è una proposta autonoma. Una sola domanda alla volta:
+// le schede in attesa viaggiano nella stessa revisione della domanda attiva.
+async function reviewRecipes(turn: Turn, recipes: RecipeDraft[], source: string | null, showDrafts = false) {
+  const waiting: RecipeDraft[] = [];
+  let question: QueuedAsk | undefined;
+  const names = recipes.map(r => fold(r.name));
+  for (const [i, recipe] of recipes.entries()) {
+    if (names[i] && names.indexOf(names[i]) !== names.lastIndexOf(names[i])) {
+      if (names.indexOf(names[i]) === i) turn.out.push(text('«' + recipe.name + '» compare più volte. Rimandami le schede con nomi distinti.'));
+      continue;
+    }
+    const step = reviewRecipe(recipe, turn.catalog);
+    if (step.type === 'blocked') turn.out.push(text(step.reason));
+    else if (step.type === 'write') await present(turn, step, source);
+    else {
+      if (showDrafts) turn.out.push(text(recipeOutline(recipe, i + 1)));
+      waiting.push(recipeFrom(step));
+      question ??= step;
+    }
+  }
+  if (question) {
+    question.pending.frame = { kind: 'recipe', recipes: waiting };
+    await present(turn, question, source);
+  }
+}
+
+function pendingRecipes(row: repo.ProposalRow): RecipeDraft[] {
+  const frame = (row.payload as unknown as StoredPayload).frame;
+  return row.action_id === 'recipes.import' && frame?.kind === 'recipe' ? frame.recipes : [];
+}
+
+async function startRecipeReview(turn: Turn, recipes: RecipeDraft[], explicit: boolean, open: repo.ProposalRow[]) {
+  if (!ACTIONS.get('recipes.import')?.roles.some(role => role === turn.role)) {
+    turn.out.push(text('Il tuo profilo è in sola lettura. Per registrare ricette chiedi al titolare di abilitarti.'));
+    return;
+  }
+  if (recipes.length > 10) {
+    turn.out.push(text('Ho letto ' + recipes.length + ' ricette. Mandamene fino a dieci per volta per poterle controllare separatamente.'));
+    return;
+  }
+  const pending = open.find(p => p.kind === 'question' && p.action_id === 'recipes.import');
+  const held = new Set(open.flatMap(pendingRecipes).map(r => fold(r.name)).filter(Boolean));
+  const duplicate = recipes.find(r => held.has(fold(r.name)));
+  if (duplicate) {
+    turn.out.push(text('Hai già una bozza per «' + duplicate.name + '». Controllala prima di inviare di nuovo le ricette.'));
+    if (pending) await onButton(turn, buttonId(pending.id, pending.revision, 'resume'));
+    return;
+  }
+  if (pending) {
+    const current = pendingRecipes(pending)[0];
+    if (current?.name || current?.ingredients.length) {
+      turn.out.push(text('Completa la domanda aperta o scrivi «Annulla ricetta» prima di inviare altre ricette.'));
+      await onButton(turn, buttonId(pending.id, pending.revision, 'resume'));
+      return;
+    }
+    if (!await repo.transitionProposal(pending.id, { status: 'open', revision: pending.revision }, { status: 'superseded' })) {
+      turn.out.push(text('La domanda è già cambiata. Controlla l’ultimo messaggio.'));
+      return;
+    }
+    explicit = true;
+  }
+  if (explicit) return reviewRecipes(turn, recipes, null, true);
+  recipes.forEach((recipe, i) => turn.out.push(text(recipeOutline(recipe, i + 1))));
+  await present(turn, importQuestion(recipes), null);
+}
+
+// Rivalutare un testo non significa rigiocare un comando. Nessuna chiamata a
+// routeText, al modello o a una scrittura, neanche se il turno precedente era operativo.
+async function clarifyTelegram(turn: Turn, body: string, signal: 'repair' | 'recipes', open: repo.ProposalRow[]) {
+  let messages: string[] = [];
+  try {
+    const since = new Date(turn.now.getTime() - TOPIC_TTL_MS).toISOString();
+    messages = previousRequests(await repo.recentEvents(turn.event, turn.link.id, since, 6), {
+      linkId: turn.link.id, userId: turn.link.user_id, orgId: turn.link.organization_id, now: turn.now,
+    });
+  } catch (error) {
+    logTechnical('lettura', 'telegram.correction', error);
+  }
+  const prior = messages[0];
+  const blocks = prior && parseRecipeBlocks(prior);
+  if (blocks && blocks.problem) { turn.out.push(text(blocks.problem)); return; }
+  const drafts = blocks ? blocks.recipes : [];
+  const matches = (r: RecipeDraft) => drafts.some(d => fold(d.name) === fold(r.name));
+  const topic = !prior && await previousTopic(turn);
+  if (drafts.length && messages.slice(1).some(msg => parseRecipeBlocks(msg)?.recipes.length)) {
+    turn.out.push(text('Ho trovato ricette in più messaggi. Quali vuoi usare? Se vuoi sostituire la bozza, scrivi «Annulla ricetta» e rimandami le schede insieme.'));
+    return;
+  }
+  const active = prior && open.find(p => p.kind === 'question' && p.action_id === 'recipes.import' &&
+    (drafts.length ? pendingRecipes(p).some(matches) : recipeRequest(prior) !== null));
+  if (active) {
+    if (active.pending?.field === 'recipe_intent' && !isDeepStrictEqual(drafts, pendingRecipes(active))) {
+      turn.out.push(text('La bozza aperta e il messaggio precedente sono diversi. Quali dosi vuoi usare? Per ricominciare scrivi «Annulla ricetta».'));
+    } else if (signal === 'recipes' && active.pending?.field === 'recipe_intent') {
+      await answer(turn, active, 'sì');
+    } else if (active.pending?.field === 'recipe_intent') {
+      const names = drafts.map(r => r.name || 'senza titolo');
+      const reread = /\b(?:rilegg\w*|riguarda|leggi)\b/iu.test(body);
+      if (reread) drafts.forEach((r, i) => turn.out.push(text(recipeOutline(r, i + 1))));
+      const summary = reread ? 'Ho separato le dosi di ' : 'Ho riletto le dosi per ';
+      const question = summary + joinItaliano(names) + '. Vuoi registrare ' +
+        (names.length === 1 ? 'questa ricetta' : 'queste ' + names.length + ' ricette') +
+        (reread ? ' con queste dosi? Per correggere le dosi scegli «Non importare» e rimandami le schede.' :
+          /\bcontinui\b/iu.test(body) ? '? Se volevi fare altro, dimmi quale risultato ti serve.' :
+          ' o ti serve un calcolo sulle quantità?') + ' Ogni ricetta richiede una conferma.';
+      turn.out.push(optionsMessage(active.id, active.revision, 'answer', question, ['Prepara anteprime', 'Non importare']));
+    } else {
+      turn.out.push(text('Riprendiamo dalla ricetta. Non ho salvato nulla con questo messaggio.'));
+      await onButton(turn, buttonId(active.id, active.revision, 'resume'));
+    }
+    return;
+  }
+  if (drafts.length) {
+    if (open.some(p => pendingRecipes(p).some(matches))) {
+      turn.out.push(text('Le anteprime sono già pronte. Quale ricetta vuoi correggere? Tocca «Modifica» sotto la sua anteprima.'));
+      return;
+    }
+    await startRecipeReview(turn, drafts, signal === 'recipes', open);
+    return;
+  }
+  if (signal === 'recipes' || prior && recipeRequest(prior) !== null) {
+    turn.out.push(text('Quali ricette vuoi registrare? Rimandami i nomi con gli ingredienti e le dosi.'));
+    return;
+  }
+  if (prior || topic) {
+    const topics = prior ? interpret(prior, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay }) : [];
+    const kind = topic ? topic.actionId : topics.find(o => o.type === 'read' || o.type === 'write')?.draft.actionId;
+    const words = fold(prior ?? '');
+    if (kind?.startsWith('orders.') || /\bordin\w*\b/u.test(words)) {
+      turn.out.push(text('Volevi consultare gli ordini o prepararne uno nuovo?')); return;
+    }
+    if (kind?.startsWith('recipes.') || kind?.startsWith('costs.recipe') || /\b(?:ricett[ae]|ingredienti)\b/u.test(words)) {
+      turn.out.push(text('Volevi consultare una ricetta o registrarne una nuova?')); return;
+    }
+    if (kind?.startsWith('inventory.') || /\b(?:saldo|giacenza|scorte|quanto|quanta|contato|arrivato)\b/u.test(words)) {
+      turn.out.push(text('Volevi sapere quanto hai in magazzino, indicare un conteggio o registrare un arrivo?')); return;
+    }
+  }
+  turn.out.push(text('Quale richiesta devo riprendere? Rimandami il messaggio e dimmi cosa volevi ottenere.'));
+}
+
+async function telegramRecipeTurn(turn: Turn, body: string, open: repo.ProposalRow[]): Promise<boolean> {
+  const signal = correctionSignal(body);
+  if (signal) {
+    await clarifyTelegram(turn, body, signal, open);
+    return true;
+  }
+  const current = open.find(p => p.kind === 'question' || p.pending?.field === 'amend');
+  const intent = current?.action_id === 'recipes.import' && current.pending?.field === 'recipe_intent';
+  const bare = fold(body).replace(/[.!]+$/u, '').trim();
+  if (operationalRefusal(body)) {
+    if (current?.action_id !== 'recipes.import' && !/^non (?:registrare|ordinare|modificare la ricetta)$/u.test(bare)) return false;
+    if (intent && /^non (?:registrare|importare|salvare)(?: (?:le|la|quest[ae]) ricett[ae])?$/u.test(bare)) {
+      await repo.transitionProposal(current.id, { status: 'open', revision: current.revision }, { status: 'cancelled' });
+    }
+    turn.out.push(text('Non eseguo questa operazione.'));
+    return true;
+  }
+  // «Sì» può chiedere le anteprime, mai confermare una scrittura.
+  if (intent && current === open[0] && await answer(turn, current, body)) return true;
+  const blocks = parseRecipeBlocks(body);
+  if (!blocks) return false;
+  if (!blocks.problem && !blocks.explicit && blocks.recipes.length === 1 && !blocks.recipes[0].name &&
+      current?.action_id === 'recipes.import' && current.pending?.field === 'recipe_ingredients') return false;
+  if (blocks.problem) turn.out.push(text(blocks.problem));
+  else await startRecipeReview(turn, blocks.recipes, blocks.explicit, open);
+  return true;
+}
+
 async function routeRecipe(turn: Turn, body: string, bare: string, open: repo.ProposalRow[]): Promise<boolean> {
   const active = open.find(p => p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
   const current = active?.action_id === 'recipes.import' ? active : undefined;
@@ -2831,8 +3032,8 @@ async function onRecipes(turn: Turn, body: string, sourceEventId: string | null,
     turn.out.push(text('La domanda è già cambiata. Controlla l’ultimo messaggio.'));
     return;
   }
-  if (recipes.length > 3) turn.out.push(text('Ho trovato ' + recipes.length + ' ricette. Ne preparo tre alla volta, rimandami le altre dopo.'));
-  for (const step of recipes.slice(0, 3)) await present(turn, step, sourceEventId);
+  const tail = frame?.kind === 'recipe' ? frame.recipes.slice(1) : [];
+  await reviewRecipes(turn, [...recipes.map(recipeFrom), ...tail], sourceEventId, recipes.length > 1);
 }
 
 async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id, acceptCut = false): Promise<void> {

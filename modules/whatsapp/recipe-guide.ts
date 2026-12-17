@@ -1,5 +1,5 @@
 /** Una ricetta in più messaggi usa la stessa bozza e gli stessi controlli dell'importazione da foto. */
-import { parseIngredientLine } from '@/modules/recipe-import/parse';
+import { recipeIngredient } from './recipe-blocks';
 import { declaredPortions, readYieldLine } from '@/modules/recipe-import/physical-yield';
 import { newTopic } from './conversation';
 import { buildFrame, type Built, type Catalog, type RecipeDraft } from './frames';
@@ -53,7 +53,7 @@ export function recipeSheets(source: string, catalog: Catalog, previous?: Recipe
     const line = raw.trim().replace(/^ingredienti\s*:\s*(?=\S)/iu, '')
       .replace(/^(.+?)\s+(?:per |da )?(\d+\s+(?:porzion[ei]|person[ae]))$/iu, '$1 ($2)');
     const parts = line.split(/,(?!\d)|\s+e\s+(?=\d)/iu);
-    return parts.length > 1 && parseIngredientLine(parts[0]) ? parts.join(' | ') : line;
+    return parts.length > 1 && recipeIngredient(parts[0]) ? parts.join(' | ') : line;
   }).join('\n');
   const records = readRecipes(prepared, catalog);
   return records.map(r => {
@@ -80,8 +80,8 @@ export function recipeInput(body: string, catalog: Catalog, previous?: RecipeDra
   if (field === 'recipe_dose') {
     const row = r.ingredients[index];
     if (!row) return null;
-    const dose = parseIngredientLine(input + ' ingrediente');
-    const parsed = dose?.name === 'ingrediente' ? dose : parseIngredientLine(input);
+    const dose = recipeIngredient(input + ' ingrediente');
+    const parsed = dose?.name === 'ingrediente' ? dose : recipeIngredient(input);
     if (!parsed?.unit || !parsed.quantity) return null;
     if (parsed !== dose && fold(parsed.name) !== fold(row.name) &&
       !(row.productId && resolveSameName(parsed.name, catalog.ingredients)?.id === row.productId)) return null;
@@ -118,7 +118,8 @@ export function recipeInput(body: string, catalog: Catalog, previous?: RecipeDra
     if (!value || /\b(?:porzion[ei]|person[ae]|resa)\b/iu.test(value)) return null;
     if (/^\d+(?:[.,]\d+)?\s*(?:kg|g|gr|ml|l|pz)?$/iu.test(value)) return null;
     const known = resolveSameName(value, catalog.ingredients);
-    const line = known ? null : parseIngredientLine(value);
+    const line = known ? null : recipeIngredient(value);
+    if (!known && !line && /\d\s*(?:kg|g|gr|ml|l|pz)\b/iu.test(value)) return null;
     if (!line && !i && ((field === 'recipe_name' && (!known || parts.length === 1)) || (field === 'amend' && /^nome\s*:/iu.test(raw)))) {
       if (!isName(value)) return null;
       r.name = value;

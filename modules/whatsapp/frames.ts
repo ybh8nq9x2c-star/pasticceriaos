@@ -126,7 +126,7 @@ export interface RecipeDraft {
   piecesPerBatch?: number | null;
   basePortions: number | null;
   notes: string | null;
-  ingredients: { name: string; quantity: number | null; unit: UnitOfMeasure | null; productId: string | null; rawText: string }[];
+  ingredients: { name: string; quantity: number | null; unit: UnitOfMeasure | null; productId: string | null; rawText: string; linkChoice?: string }[];
 }
 
 export interface Draft {
@@ -564,7 +564,10 @@ export function buildFrame(frame: Frame, catalog: Catalog, notes: string[] = [])
           payload: {
             name: first.name, basePortions: first.basePortions, notes: first.notes,
             ...(first.piecesPerBatch !== undefined ? { piecesPerBatch: first.piecesPerBatch } : {}),
-            ingredients: first.ingredients.map((l) => ({ name: l.name, quantity: l.quantity, unit: l.unit, productId: l.productId })),
+            ingredients: first.ingredients.map((l) => ({
+              name: l.name, quantity: l.quantity, unit: l.unit, productId: l.productId,
+              ...(l.linkChoice ? { linkChoice: l.linkChoice } : {}),
+            })),
           },
         },
       };

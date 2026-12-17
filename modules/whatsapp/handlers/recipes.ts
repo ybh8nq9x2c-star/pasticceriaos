@@ -5,14 +5,24 @@
 //     una ricetta omonima non viene sovrascritta.
 import { z } from 'zod';
 import { BusinessRuleError } from '@/lib/errors';
-import { completeRecipeYield, getRecipeYield, listRecipes } from '@/modules/catalog/service';
+import { formatQuantityFull } from '@/lib/units';
+import { formatCurrency } from '@/lib/utils';
+import { completeRecipeYield, getRecipeYield, listIngredients, listRecipes } from '@/modules/catalog/service';
 import { piecesPerBatchSchema, type CompleteRecipeYieldInput } from '@/modules/catalog/schemas';
 import { importRecipes } from '@/modules/recipe-import/service';
 import { fold, formatQty } from '../language';
+import { resolveRecipeLines } from '../recipe-links';
+import type { Catalog } from '../frames';
 import { channelLabel, WRITERS, blocked, type WriteAction } from '../contract';
 
 const unit = z.enum(['g', 'kg', 'ml', 'l', 'pz', 'bustina', 'foglio']);
-const line = z.object({ name: z.string().trim().min(1).max(200), quantity: z.number().positive().max(1_000_000), unit, productId: z.string().uuid().nullable() }).strict();
+const line = z.object({
+  name: z.string().trim().min(1).max(200),
+  quantity: z.number().positive().max(999999.9999).refine(n => Number(n.toFixed(4)) === n),
+  unit,
+  productId: z.string().uuid().nullable(),
+  linkChoice: z.union([z.literal('new'), z.string().uuid()]).optional(),
+}).strict().refine(i => i.productId ? i.linkChoice === undefined || i.linkChoice === i.productId : i.linkChoice === 'new');
 const schema = z.object({
   piecesPerBatch: piecesPerBatchSchema.optional(),
   name: z.string().trim().min(1).max(200), basePortions: z.number().int().positive().max(10_000), notes: z.string().max(2000).nullable(),
@@ -20,32 +30,79 @@ const schema = z.object({
 }).strict();
 type Payload = z.infer<typeof schema>;
 
+function invalidLinks(payload: Payload, catalog: Catalog): string | null {
+  const links = resolveRecipeLines({
+    ...payload, ingredients: payload.ingredients.map(i => ({ ...i, rawText: i.name })),
+  }, catalog);
+  if (links.type === 'blocked') return links.reason;
+  if (links.type === 'ask') {
+    const row = payload.ingredients[links.index];
+    return row.linkChoice === 'new'
+      ? `«${row.name}» esiste già nel catalogo. Controlla il collegamento prima di importare la ricetta.`
+      : `Controlla il collegamento di «${row.name}» nel catalogo prima di importare la ricetta.`;
+  }
+  const changed = payload.ingredients.find((row, i) => row.productId !== links.recipe.ingredients[i].productId);
+  return changed ? `Il prodotto per «${changed.name}» è cambiato. Controlla il collegamento.` : null;
+}
+
 export const importRecipe: WriteAction<Payload, Payload> = {
   id: 'recipes.import', kind: 'write', domain: 'ricette', roles: WRITERS,
   effects: 'Crea una ricetta nuova con i suoi ingredienti. Gli ingredienti non a catalogo nascono senza fornitore. Una ricetta con lo stesso nome non viene toccata.',
   service: 'recipeImport.importRecipes',
   schema,
   async preview(payload, ctx) {
-    const existing = (await listRecipes(false)).find((r) => fold(r.name) === fold(payload.name));
-    if (existing) return blocked(`Esiste già una ricetta «${existing.name}»: non la sovrascrivo. Se è una ricetta diversa rimandamela con un altro nome; per modificarla usa il sito.`);
-    for (const ingredient of payload.ingredients) {
-      if (ingredient.productId && !ctx.catalog.ingredients.some((i) => i.id === ingredient.productId)) return blocked(`«${ingredient.name}» non è nel tuo catalogo ingredienti.`);
+    const problem = invalidLinks(payload, ctx.catalog);
+    if (problem) return blocked(problem);
+    // Anche i nomi disattivati sono riservati. Il catalogo della chat contiene
+    // solo i dati attivi e non distingue le basi con ricetta disattivata.
+    const [recipes, products] = await Promise.all([listRecipes(false), listIngredients(false)]);
+    const existing = recipes.find(r => fold(r.name) === fold(payload.name));
+    if (existing) return blocked(`Esiste già una ricetta «${existing.name}». Scegli un altro nome o modifica la ricetta dal sito.`);
+    const details: string[] = [];
+    const state = [];
+    let fresh = 0;
+    for (const row of payload.ingredients) {
+      const dose = `• ${formatQuantityFull(row.quantity)} ${row.unit}`;
+      if (!row.productId) {
+        const key = fold(row.name);
+        if (row.linkChoice !== 'new' || products.some(i => fold(i.name) === key) || recipes.some(r => fold(r.name) === key)) {
+          return blocked(`«${row.name}» esiste già nel catalogo. Controlla anche le voci disattivate.`);
+        }
+        details.push(`${dose} ${row.name} (nuovo ingrediente)`);
+        fresh++;
+        continue;
+      }
+      const item = products.find(i => i.id === row.productId);
+      const active = ctx.catalog.ingredients.find(i => i.id === row.productId);
+      const base = ctx.catalog.recipes.find(r => r.preparation?.productId === row.productId);
+      if (!item?.isActive || !active || active.name !== item.name || active.unit !== item.unit || item.isPreparation !== Boolean(base)) {
+        return blocked(`Controlla «${row.name}» nel catalogo. Il prodotto o la sua preparazione sono cambiati.`);
+      }
+      const alias = fold(item.name) !== fold(row.name) ? `«${row.name}» → ` : '';
+      const missingPrice = !base && item.unitPrice === null;
+      const info = base ? `semilavorato «${base.name}»` : missingPrice ? 'senza prezzo' : null;
+      details.push(`${dose} ${alias}${item.name} (magazzino in ${item.unit}${info ? ', ' + info : ''})`);
+      state.push({ productId: item.id, name: item.name, unit: item.unit, missingPrice,
+        preparation: base ? { id: base.id, name: base.name, unit: base.preparation!.unit } : null });
     }
-    const fresh = payload.ingredients.filter((i) => !i.productId);
     return {
       kind: 'ready', title: `Nuova ricetta «${payload.name}»`, confirmLabel: 'Importa ricetta',
       lines: [
-        `${formatQty(payload.basePortions)} porzioni per dose`,
+        `${formatQty(payload.basePortions)} ${payload.basePortions === 1 ? 'porzione' : 'porzioni'} per dose`,
         payload.piecesPerBatch
           ? `${pieces(payload.piecesPerBatch)} per dose`
           : 'Pezzi per dose da definire. Potrai indicarmeli anche dopo l’importazione.',
-        ...payload.ingredients.map((i) => `• ${formatQty(i.quantity)} ${i.unit} ${i.productId ? ctx.catalog.ingredients.find((c) => c.id === i.productId)!.name : `${i.name} (nuovo ingrediente)`}`),
-        ...(fresh.length > 0 ? [`${fresh.length} ingredient${fresh.length === 1 ? 'e non è' : 'i non sono'} a catalogo: ${fresh.length === 1 ? 'verrà creato' : 'verranno creati'} senza fornitore e senza prezzo.`] : []),
+        ...details,
+        ...(fresh ? [`Creo ${fresh} ${fresh === 1 ? 'ingrediente' : 'ingredienti'} senza fornitore e senza prezzo.`] : []),
+        ...(payload.notes?.trim() ? ['Note\n' + payload.notes.trim()] : []),
       ],
-      resolved: payload, state: { fresh: fresh.map((i) => fold(i.name)) },
+      resolved: payload, state,
     };
   },
   async apply(resolved, ctx) {
+    if (!schema.safeParse(resolved).success) throw new BusinessRuleError('Controlla i collegamenti e le quantità degli ingredienti.');
+    const problem = invalidLinks(resolved, ctx.catalog);
+    if (problem) throw new BusinessRuleError(problem);
     const summary = await importRecipes({
       recipes: [{
         name: resolved.name, basePortions: resolved.basePortions, notes: resolved.notes ?? `Importata da ${channelLabel(ctx)}`,
@@ -54,18 +111,26 @@ export const importRecipe: WriteAction<Payload, Payload> = {
       }],
     });
     if (summary.createdRecipes !== 1) {
-      throw new BusinessRuleError(`Ricetta non importata: ${summary.skipped[0]?.reason ?? 'motivo non indicato'}`);
+      throw new BusinessRuleError(summary.createdIngredients
+        ? 'Ricetta non importata. Ho già creato nuovi ingredienti. Controlla il catalogo prima di riprovare.'
+        : 'Ricetta non importata. Controlla il nome e gli ingredienti nel catalogo.');
     }
-    const saved = (await listRecipes(false)).find((r) => fold(r.name) === fold(resolved.name));
-    if (!saved) throw new BusinessRuleError('La ricetta non risulta nel catalogo: controlla dal sito.');
+    const created = summary.created?.[0];
+    const saved = (await listRecipes(false)).find(r => created ? r.id === created.id : fold(r.name) === fold(resolved.name));
+    if (!saved || saved.name !== resolved.name || saved.ingredientsCount !== resolved.ingredients.length || saved.basePortions !== resolved.basePortions) {
+      throw new BusinessRuleError('Verifica la ricetta dal sito prima di riprovare. Non ho potuto controllare tutti i dati salvati.');
+    }
+    const cost = created?.costPerPortion;
     const mismatch = resolved.piecesPerBatch !== undefined && saved.piecesPerBatch !== resolved.piecesPerBatch;
     return {
       lines: [
-        `Ricetta «${saved.name}» importata: ${saved.ingredientsCount} ingredienti, ${formatQty(saved.basePortions)} porzioni.`,
+        `Ricetta «${saved.name}» importata con ${saved.ingredientsCount} ${saved.ingredientsCount === 1 ? 'ingrediente' : 'ingredienti'} per ${formatQty(saved.basePortions)} ${saved.basePortions === 1 ? 'porzione' : 'porzioni'}.`,
         mismatch ? 'La resa in catalogo è diversa da quella confermata. Controllala prima di pianificare.' : saved.piecesPerBatch
           ? `${pieces(saved.piecesPerBatch)} per dose.`
           : `Per aggiungere la resa scrivimi, per esempio, «Resa di ${saved.name} 12 pezzi per dose».`,
-        ...(summary.createdIngredients > 0 ? [`${summary.createdIngredients} ingredient${summary.createdIngredients === 1 ? 'e nuovo creato' : 'i nuovi creati'} senza fornitore: prezzo e fornitore si completano dal sito.`] : []),
+        ...(summary.createdIngredients ? ['Completa prezzo e fornitore dei nuovi ingredienti dal sito.'] : []),
+        cost == null ? created?.costLabel ?? 'Costo per porzione non disponibile.'
+          : `Costo per porzione ${cost > 0 && cost < 0.005 ? 'inferiore a €0,01' : '€' + formatCurrency(cost)}.`,
       ],
     };
   },
