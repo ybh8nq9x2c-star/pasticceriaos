@@ -8,8 +8,8 @@
 --      è già in un'altra pasticceria, mai dal canale;
 --   3) team: solo il titolare e solo nella PROPRIA pasticceria; nessuna scrittura
 --      diretta su org_members; mai su sé stessi; ultimo titolare protetto;
---   4) rimozione: collegamenti chiusi, proposte aperte revocate, conferma a metà
---      chiusa come non verificata, risposte non consegnate cancellate;
+--   4) rimozione: collegamenti chiusi, proposte aperte revocate, conferma
+--      senza registrazione revocata (153), risposte non consegnate cancellate;
 --   5) revoca del collegamento di un membro da parte del titolare;
 --   6) tracciabilità senza token, codici o identità del canale.
 -- Transazione + ROLLBACK.
@@ -388,15 +388,39 @@ do $$ begin
   assert (select count(*) from whatsapp_links where user_id = '95000000-0000-4000-8000-0000000000a2' and revoked_reason = 'member_removed') = 2,
     '095-4d motivo della chiusura scritto';
   assert (select status from whatsapp_proposals where id = '95000000-5555-4000-8000-000000000001') = 'revoked', '095-4e proposta aperta revocata';
-  assert (select status from whatsapp_proposals where id = '95000000-5555-4000-8000-000000000002') = 'failed'
-     and (select error from whatsapp_proposals where id = '95000000-5555-4000-8000-000000000002') like 'Esito non verificato%',
-    '095-4f conferma a metà chiusa come non verificata: nessun recupero con i vecchi permessi';
+  -- La 153 distingue la revoca prima della scrittura da un esito ancora incerto.
+  assert exists (
+    select 1 from whatsapp_proposals p
+     where p.id = '95000000-5555-4000-8000-000000000002'
+       and p.status = 'revoked' and p.receipt is null and p.applied_at is null
+       and p.error = 'Accesso revocato prima della registrazione.'
+       and not exists (
+         select 1 from command_keys k
+          where k.organization_id = p.organization_id and k.request_key = p.request_key
+       )
+  ), '095-4f conferma revocata senza registrazione né ricevuta';
   assert (select status from whatsapp_proposals where id = '95000000-5555-4000-8000-000000000003') = 'applied', '095-4g ciò che era registrato resta registrato';
   assert (select reply from whatsapp_events where wamid = 'wamid.095.persa') is null, '095-4h risposta non consegnata cancellata';
   assert (select reply from whatsapp_events where wamid = 'wamid.095.consegnata') is not null, '095-4i la risposta già consegnata resta nello storico';
   -- Gli altri collegamenti della pasticceria non sono toccati.
   assert (select status from whatsapp_links where wa_user_id = 'telegram:6000') = 'active', '095-4l il collegamento di un''altra persona resta attivo';
 end $$;
+
+-- Riprova la stessa chiave con l'identità Telegram già rimossa.
+select set_config('test.revoked_key', request_key::text, true)
+  from whatsapp_proposals where id = '95000000-5555-4000-8000-000000000002';
+-- mintChannelJwt mantiene il claim storico per tutte le superfici.
+select pg_temp.act_as('95000000-0000-4000-8000-0000000000a2', 'whatsapp');
+select set_config('request.jwt.claims',
+  (current_setting('request.jwt.claims')::jsonb || '{"bakeryos_surface":"telegram"}'::jsonb)::text,
+  true);
+select pg_temp.expect_error($q$
+  select public.record_inventory_count(
+    '95000000-aaaa-4000-8000-000000000001', 1, 'kg', 0,
+    current_setting('test.revoked_key')::uuid
+  )
+$q$, array['P0043'], '095-4f-bis il vecchio accesso non autorizza il conteggio');
+reset role;
 
 -- Chi non è più membro non apre un collegamento; l'identità liberata può collegarsi altrove.
 select pg_temp.act_as('95000000-0000-4000-8000-0000000000a2');

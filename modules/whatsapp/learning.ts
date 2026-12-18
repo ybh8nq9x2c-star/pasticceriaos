@@ -12,8 +12,15 @@ type Capture = {
   path?: string; attempted?: boolean; attempt: string; started: number; action?: string;
 };
 type Phase = 'start' | 'change' | 'finish' | 'duplicate';
-const active = new AsyncLocalStorage<Capture>();
-const enabled = (org: string) => process.env.PILOT_METADATA !== 'on' && process.env.LEARNING_CAPTURE === 'on' &&
+// null distingue un turno escluso da una notifica asincrona senza turno.
+const active = new AsyncLocalStorage<Capture | null>();
+function pilotOrgs() {
+  if (process.env.PILOT_METADATA !== 'on' || process.env.PILOT_ORG_ID || process.env.LEARNING_CAPTURE === 'on') return null;
+  const ids = (process.env.PILOT_ORG_IDS ?? '').split(',').map(id => id.trim().toLowerCase()).sort();
+  return ids.length === 2 && ids[0] !== ids[1] &&
+    ids.every(id => /^[\da-f]{8}-(?:[\da-f]{4}-){3}[\da-f]{12}$/.test(id)) ? ids : null;
+}
+const enabled = (org: string) => !process.env.PILOT_ORG_IDS && process.env.PILOT_METADATA !== 'on' && process.env.LEARNING_CAPTURE === 'on' &&
   !!org && process.env.LEARNING_ORG_ID === org;
 const counters = { submitted: 0, acknowledged: 0, retried: 0, failed: 0, overflow: 0, stopped: 0 };
 type Job = { org: string; tries: number; payload: Record<string, unknown> };
@@ -94,7 +101,8 @@ export function noteDuplicate(org: string, event: string) {
 }
 
 export function observeTurn<T>(org: string, event: string, run: () => Promise<T>): Promise<T> {
-  if (process.env.PILOT_METADATA === 'on' && org && process.env.PILOT_ORG_ID === org) {
+  if (process.env.PILOT_METADATA === 'on') {
+    if (!pilotOrgs()?.includes(org)) return active.run(null, run);
     return active.run(capture(org, event), async () => {
       try { return await run(); } catch (error) { noteError('unknown'); throw error; }
     });
@@ -149,18 +157,18 @@ export function noteModelFailure(outcome: string | null) {
   else noteError('unknown');
 }
 
-// PILOTA-001. Solo identificativi e diagnostica. La RPC legge la versione già confermata.
+// PILOTA-002. La RPC determina l'organizzazione dal record e controlla la coppia autorizzata.
 const diagnostics = { missed: 0, repeated: 0, divergent: 0 };
 export function journalStats() { return { ...diagnostics }; }
 
 export async function publishObservation(entity: string, target: string, expected: string, ver: number | null) {
   try {
-    const org = process.env.PILOT_ORG_ID;
-    if (!org || process.env.PILOT_METADATA !== 'on') return;
+    const orgs = pilotOrgs();
+    if (!orgs) return;
     const batch = active.getStore();
-    if (batch && batch.org !== org) return;
+    if (batch === null || (batch && !orgs.includes(batch.org))) return;
     const h = {
-      org, path: batch?.path, attempted: batch?.attempted, event: batch?.event, action: batch?.action, error: batch?.error, attempt: batch?.attempt,
+      orgs, org: batch?.org, path: batch?.path, attempted: batch?.attempted, event: batch?.event, action: batch?.action, error: batch?.error, attempt: batch?.attempt,
       software: manifest.version, git: process.env.RAILWAY_GIT_COMMIT_SHA,
       deployment: process.env.RAILWAY_DEPLOYMENT_ID, history: process.env.PILOT_HISTORY === 'on',
       texts: process.env.PILOT_TEXTS === 'on',
