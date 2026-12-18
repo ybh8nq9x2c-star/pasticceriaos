@@ -8,6 +8,7 @@
 // qui serve solo a riconoscere il mittente e a tenere eventi e proposte.
 // =============================================================================
 import 'server-only';
+import { noteProposal, publishObservation } from './learning';
 import type { Receipt } from './contract';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
@@ -309,6 +310,9 @@ export async function patchEvent(id: string, patch: Partial<{
   if (patch.status && patch.status !== 'received') update.processed_at = new Date().toISOString();
   const { error } = await db().from('whatsapp_events').update(update).eq('id', id);
   if (error) throw mapSupabaseError(error);
+
+  if (patch.status && patch.status !== 'received') await publishObservation('whatsapp_events', id, patch.status, null);
+  else if (patch.reply_sent) await publishObservation('delivery', id, 'done', null);
 }
 
 /**
@@ -356,6 +360,7 @@ export async function completeClaimed(id: string, claimedAt: string, patch: { st
   const { data, error } = await db().from('whatsapp_events').update({ ...patch, processed_at: new Date().toISOString() })
     .eq('id', id).eq('status', 'received').eq('processed_at', claimedAt).select('id').maybeSingle();
   if (error) throw mapSupabaseError(error);
+  if (data) await publishObservation('whatsapp_events', id, patch.status, null);
   return Boolean(data);
 }
 
@@ -401,6 +406,7 @@ export async function failAcquired(event: EventRow, reply: unknown[]): Promise<E
   query = event.processed_at ? query.eq('processed_at', event.processed_at) : query.is('processed_at', null);
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
+  if (data) await publishObservation('whatsapp_events', event.id, 'failed', null);
   return (data as EventRow | null) ?? null;
 }
 
@@ -523,7 +529,19 @@ export async function insertProposal(row: {
     ...(row.requestKey ? { request_key: row.requestKey } : {}),
   }).select('*').single();
   if (error) throw mapSupabaseError(error);
+  noteProposal(data as ProposalRow);
+  await publishObservation('whatsapp_proposals', data.id, data.status, data.revision);
   return data as ProposalRow;
+}
+
+// Se i permessi sono cambiati, un rifiuto attuale non smentisce il commit precedente.
+// Basta la presenza della chiave. Non leggere il risultato con il client privilegiato.
+export async function hasStockCommand(p: ProposalRow): Promise<boolean> {
+  const { data, error } = await db().from('command_keys').select('request_key')
+    .eq('organization_id', p.organization_id).eq('request_key', p.request_key)
+    .eq('scope', p.action_id === 'inventory.count' ? 'inventory.count' : 'inventory.exit').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return !!data;
 }
 
 export async function getProposal(id: string): Promise<ProposalRow | null> {
@@ -535,7 +553,7 @@ export async function getProposal(id: string): Promise<ProposalRow | null> {
 /** Proposte rimaste «in applicazione»: la scrittura è partita, la ricevuta non è stata salvata. */
 export async function listApplyingProposals(linkId: string): Promise<ProposalRow[]> {
   const { data, error } = await db().from('whatsapp_proposals').select('*')
-    .eq('link_id', linkId).eq('status', 'applying').order('created_at', { ascending: true }).limit(5);
+    .eq('link_id', linkId).eq('status', 'applying').is('payload->>manualReview', null).order('created_at', { ascending: true }).limit(5);
   if (error) throw mapSupabaseError(error);
   return (data ?? []) as ProposalRow[];
 }
@@ -601,11 +619,17 @@ export async function memberPulse(userId: string, orgId: string) {
 
 /** Un secondo conteggio completo sostituisce solo quello della stessa persona e della stessa materia prima. */
 export async function supersedeCounts(userId: string, orgId: string, productId: string, before: string) {
-  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+  const query = db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
     .eq('organization_id', orgId).eq('user_id', userId).eq('action_id', 'inventory.count')
     .eq('kind', 'write').eq('status', 'open').is('pending', null)
     .eq('payload->draft->payload->>ingredientProductId', productId)
     .lt('created_at', before).lt('updated_at', before).gt('expires_at', before);
+  const { data, error } = await ((process.env.LEARNING_CAPTURE === 'on' || process.env.PILOT_METADATA === 'on')
+    ? query.select('id,organization_id,revision,status,updated_at,link_id') : query);
+  if (!error && data) for (const row of data) {
+    noteProposal(row);
+    await publishObservation('whatsapp_proposals', row.id, row.status, row.revision);
+  }
   if (error) throw mapSupabaseError(error);
 }
 
@@ -725,15 +749,23 @@ export async function listOpenProposals(linkId: string): Promise<ProposalRow[]> 
  */
 export async function transitionProposal(
   id: string,
-  from: { status: ProposalStatus; revision: number; notExpired?: boolean; /** solo se è ancora una bozza senza chat (098) */ unlinked?: boolean },
+  from: { status: ProposalStatus; revision: number; notExpired?: boolean; beforeDispatch?: boolean; interrupted?: boolean; inspecting?: boolean; /** solo se è ancora una bozza senza chat (098) */ unlinked?: boolean },
   to: Partial<{ status: ProposalStatus; revision: number; payload: unknown; summary: string; pending: unknown; fingerprint: string | null; receipt: unknown; error: string | null; applied_at: string; expires_at: string; link_id: string }>,
 ): Promise<ProposalRow | null> {
   let query = db().from('whatsapp_proposals').update({ ...to, updated_at: new Date().toISOString() })
     .eq('id', id).eq('status', from.status).eq('revision', from.revision);
   if (from.notExpired) query = query.gt('expires_at', new Date().toISOString());
+  // L'invio e la chiusura prima dell'invio competono sulla stessa riga.
+  if (from.inspecting) query = query.or('payload->>interrupted.is.null,payload->>interrupted.eq.false');
+  if (from.interrupted) query = query.eq('payload->>interrupted', 'true');
+  if (from.beforeDispatch) query = query.is('payload->applying', null);
   if (from.unlinked) query = query.is('link_id', null);
   const { data, error } = await query.select('*').maybeSingle();
   if (error) throw mapSupabaseError(error);
+  if (data) {
+    noteProposal(data as ProposalRow);
+    await publishObservation('whatsapp_proposals', data.id, data.status, data.revision);
+  }
   return (data as ProposalRow | null) ?? null;
 }
 
@@ -748,27 +780,51 @@ export async function listEventProposals(linkId: string, eventId: string): Promi
 /** Proposte ancora aperte di un tentativo che si ritira (presa superata): smettono di valere, in chat e sul sito. */
 export async function supersedeProposals(ids: readonly string[]): Promise<void> {
   if (ids.length === 0) return;
-  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+  const query = db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
     .in('id', [...ids]).eq('status', 'open');
+  const { data, error } = await ((process.env.LEARNING_CAPTURE === 'on' || process.env.PILOT_METADATA === 'on')
+    ? query.select('id,organization_id,revision,status,updated_at,link_id') : query);
+  if (!error && data) for (const row of data) {
+    noteProposal(row);
+    await publishObservation('whatsapp_proposals', row.id, row.status, row.revision);
+  }
   if (error) throw mapSupabaseError(error);
 }
 
 /** Le proposte ancora aperte di un tentativo interrotto smettono di valere (chat e sito) prima di rielaborare l'evento. */
 export async function supersedeEventProposals(linkId: string, eventId: string): Promise<void> {
-  const { error } = await db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
+  const query = db().from('whatsapp_proposals').update({ status: 'superseded', updated_at: new Date().toISOString() })
     .eq('link_id', linkId).eq('status', 'open').eq('payload->>origin_event_id', eventId);
+  const { data, error } = await ((process.env.LEARNING_CAPTURE === 'on' || process.env.PILOT_METADATA === 'on')
+    ? query.select('id,organization_id,revision,status,updated_at,link_id') : query);
+  if (!error && data) for (const row of data) {
+    noteProposal(row);
+    await publishObservation('whatsapp_proposals', row.id, row.status, row.revision);
+  }
   if (error) throw mapSupabaseError(error);
 }
 
 /** Chi non è più autorizzato non lascia proposte confermabili: i pulsanti già mostrati smettono di valere. */
 export async function revokeOpenProposals(linkId: string): Promise<void> {
-  const { error } = await db().from('whatsapp_proposals').update({ status: 'revoked', updated_at: new Date().toISOString() })
+  const query = db().from('whatsapp_proposals').update({ status: 'revoked', updated_at: new Date().toISOString() })
     .eq('link_id', linkId).eq('status', 'open');
+  const { data, error } = await ((process.env.LEARNING_CAPTURE === 'on' || process.env.PILOT_METADATA === 'on')
+    ? query.select('id,organization_id,revision,status,updated_at,link_id') : query);
+  if (!error && data) for (const row of data) {
+    noteProposal(row);
+    await publishObservation('whatsapp_proposals', row.id, row.status, row.revision);
+  }
   if (error) throw mapSupabaseError(error);
 }
 
 export async function expireProposals(linkId: string): Promise<void> {
-  const { error } = await db().from('whatsapp_proposals').update({ status: 'expired', updated_at: new Date().toISOString() })
+  const query = db().from('whatsapp_proposals').update({ status: 'expired', updated_at: new Date().toISOString() })
     .eq('link_id', linkId).eq('status', 'open').lte('expires_at', new Date().toISOString());
+  const { data, error } = await ((process.env.LEARNING_CAPTURE === 'on' || process.env.PILOT_METADATA === 'on')
+    ? query.select('id,organization_id,revision,status,updated_at,link_id') : query);
+  if (!error && data) for (const row of data) {
+    noteProposal(row);
+    await publishObservation('whatsapp_proposals', row.id, row.status, row.revision);
+  }
   if (error) throw mapSupabaseError(error);
 }

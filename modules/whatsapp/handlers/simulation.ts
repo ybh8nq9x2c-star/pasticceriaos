@@ -141,7 +141,8 @@ function view(result: SimResult, today: string): SimulationView {
 
 export const planCheck: WriteAction<CheckPayload, CheckResolved> = {
   id: PLAN_CHECK, kind: 'write', domain: 'produzione', roles: WRITERS,
-  idempotent: true,
+  // updatePlan non registra una chiave e potrebbe sovrascrivere una modifica successiva.
+  idempotent: resolved => resolved.mode === 'create',
   effects: 'Simula il piano di un giorno (fabbisogno congiunto delle ricette, saldi registrati, merce in arrivo, limiti). Alla conferma salva il piano in bozza: nessun movimento di magazzino, nessun ordine.',
   service: 'production.loadSimulationWorld + simulate; production.createPlan (requestKey) / production.updatePlan',
   schema: checkSchema,

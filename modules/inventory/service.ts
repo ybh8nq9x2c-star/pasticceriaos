@@ -239,13 +239,14 @@ export async function recordFinishedGoodsWaste(raw: unknown): Promise<void> {
  * scendono insieme. Prima il registro scendeva e i lotti restavano com'erano.
  * L'esito dichiara i lotti toccati e la quota senza lotto (mai compensata).
  */
-export async function recordStockExit(raw: unknown): Promise<repo.StockExitRow> {
+export async function recordStockExit(raw: unknown, recovering?: 'inspect' | 'retry'): Promise<repo.StockExitRow> {
   const session = await requireSession();
   if (session.role === 'viewer') {
     throw new AuthError('Non hai i permessi per modificare il magazzino.');
   }
   const input: StockExitInput = stockExitSchema.parse(raw);
   return repo.recordStockExitRpc({
+    verify: recovering ? { org: session.organizationId, user: session.userId, inspectOnly: recovering === 'inspect' } : undefined,
     ingredientProductId: input.ingredientProductId, kind: input.kind, quantity: input.quantity, unit: input.unit,
     batchId: input.batchId, notes: input.notes || null, requestKey: input.requestKey,
   });
@@ -384,7 +385,7 @@ export interface AdjustStockResult {
  * con `requestKey` la ripetizione restituisce l'esito già registrato.
  * Riservata a owner/baker; il viewer è sola lettura.
  */
-export async function adjustStockToCount(raw: unknown): Promise<AdjustStockResult> {
+export async function adjustStockToCount(raw: unknown, recovering?: 'inspect' | 'retry'): Promise<AdjustStockResult> {
   const session = await requireSession();
   if (session.role === 'viewer') {
     throw new AuthError('Non hai i permessi per rettificare il magazzino.');
@@ -396,6 +397,7 @@ export async function adjustStockToCount(raw: unknown): Promise<AdjustStockResul
   // (record_inventory_count). Prima il delta nasceva qui, da una lettura separata: due
   // conteggi partiti dallo stesso saldo si sommavano (audit §4).
   const result = await repo.recordInventoryCount({
+    verify: recovering ? { org: session.organizationId, user: session.userId, inspectOnly: recovering === 'inspect' } : undefined,
     ingredientProductId: input.ingredientProductId,
     counted: input.countedQuantity,
     unit: input.unit,

@@ -2,7 +2,7 @@
 // scarti. Ogni scrittura passa dal registro dei movimenti (RPC del modulo
 // inventory): mai il saldo. La soglia minima è un'impostazione: qui non esiste.
 import { z } from 'zod';
-import { BusinessRuleError } from '@/lib/errors';
+import { DatabaseError } from '@/lib/errors';
 import * as inventory from '@/modules/inventory/service';
 import type { ExpiringBatch } from '@/modules/inventory/types';
 import { unitConversionFactor } from '@/modules/goods-receipts/units';
@@ -181,14 +181,17 @@ export const count: WriteAction<{ ingredientProductId: string; name: string; cou
   async apply(resolved, ctx) {
     // Saldo visto nel riepilogo e chiave della proposta: il database respinge un saldo cambiato
     // e riconosce la ripetizione (risposta persa) senza un secondo movimento.
-    const result = await inventory.adjustStockToCount({
+    const input = {
       ingredientProductId: resolved.ingredientProductId, countedQuantity: String(resolved.countedQuantity), unit: resolved.unit,
       expectedQuantity: String(resolved.previous), requestKey: ctx.requestKey,
-    });
+    };
+    const result = ctx.recovering
+      ? await inventory.adjustStockToCount(input, ctx.recovering)
+      : await inventory.adjustStockToCount(input);
     if (!result.replayed) {
       const level = await inventory.getLevelForIngredient(resolved.ingredientProductId);
       if (!level || Math.abs(level.currentQuantity - resolved.countedQuantity) > 0.0005) {
-        throw new BusinessRuleError('La giacenza riletta non corrisponde al conteggio: controlla il magazzino dal sito.');
+        throw new DatabaseError('La giacenza riletta non corrisponde al conteggio: controlla il magazzino dal sito.');
       }
     }
     return {
@@ -231,16 +234,19 @@ export const waste: WriteAction<{ ingredientProductId: string; name: string; qua
   async apply(resolved, ctx) {
     // R4 (092): registro e lotti nella stessa transazione, con la chiave della proposta
     // (un reinvio non scarta due volte). I lotti toccati e la quota senza lotto si dichiarano.
-    const exit = await inventory.recordStockExit({
+    const input = {
       ingredientProductId: resolved.ingredientProductId, kind: 'waste',
       quantity: resolved.quantity, unit: resolved.unit, notes: `Scarto da ${channelLabel(ctx)}: ${resolved.reason}`, requestKey: ctx.requestKey,
-    });
+    };
+    const exit = ctx.recovering
+      ? await inventory.recordStockExit(input, ctx.recovering)
+      : await inventory.recordStockExit(input);
     return {
       lines: [
         `${resolved.name}: scarto di ${qty(exit.quantity, exit.unit)} salvato (${resolved.reason.toLowerCase()})${exit.replayed ? ' — già registrato prima, non ripetuto' : ''}.`,
         ...exit.lots.map((l) => `• dal lotto ${l.lotNumber ?? 'senza numero'} (scade il ${formatDate(l.expiryDate)}): ${qty(l.quantity, l.unit)}`),
         ...(exit.untrackedQuantity > 0 ? [`• ${qty(exit.untrackedQuantity, exit.unit)} senza lotto: nel registro la quantità c'era, nei lotti no.`] : []),
-        `Adesso in magazzino: ${qty(exit.qtyAfter, exit.unit)}.`,
+        `${exit.replayed ? 'Dopo questo scarto' : 'Adesso in magazzino'}: ${qty(exit.qtyAfter, exit.unit)}.`,
       ],
     };
   },

@@ -32,6 +32,8 @@ export interface SourceMedia {
 }
 
 export interface ActionContext {
+  /** Verifica di una conferma già avviata, impostata solo dal coordinatore. */
+  recovering?: 'inspect' | 'retry';
   /** Canale in cui è nata la proposta, anche quando si conferma dal sito. */
   channel?: 'whatsapp' | 'telegram' | 'web';
   today: string;

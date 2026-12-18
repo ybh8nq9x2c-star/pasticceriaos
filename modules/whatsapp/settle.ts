@@ -50,6 +50,8 @@ export interface StoredPayload {
   origin?: 'chat' | 'site';
   /** Valori `resolved` consegnati al servizio alla conferma: servono al recupero dopo un'interruzione. */
   applying?: unknown;
+  /** Esito non ripetibile, da verificare manualmente. */
+  manualReview?: boolean;
   /** L'applicazione è terminata senza un esito leggibile: il recupero può partire subito. */
   interrupted?: boolean;
 }
@@ -129,16 +131,18 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
 
   // I valori che partono verso il servizio restano scritti nella proposta: se il processo si ferma fra
   // la scrittura e la ricevuta, il recupero riparte da QUESTI, non da un'anteprima rifatta a cose fatte.
-  await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved } satisfies StoredPayload });
+  const staged = await repo.transitionProposal(claimed.id, { ...from, beforeDispatch: true }, {
+    payload: { ...stored, applying: prepared.result.resolved } satisfies StoredPayload,
+  });
+  if (!staged) return { outcome: 'taken', current: await repo.getProposal(claimed.id) };
+  let receipt: Receipt;
   try {
-    const receipt = await applyWrite(claimed.action_id, prepared.result.resolved, role, ctx);
-    const saved = await repo.transitionProposal(claimed.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
-    if (saved) await closePreviousMenu(saved, prepared.result.resolved);
-    return { outcome: 'applied', receipt };
+    receipt = await applyWrite(claimed.action_id, prepared.result.resolved, role, ctx);
   } catch (error) {
     if (isKnown(error)) {
       const message = channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : `Non fatto: ${userMessage(error)}`;
-      await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
+      const refused = await repo.transitionProposal(claimed.id, from, { status: 'failed', error: message });
+      if (refused?.status !== 'failed') return { outcome: 'taken', current: refused ?? await repo.getProposal(claimed.id) };
       return { outcome: 'failed', message };
     }
     console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
@@ -147,9 +151,29 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
       await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved, interrupted: true } satisfies StoredPayload });
       return { outcome: 'unconfirmed', message: UNCONFIRMED };
     }
-    await repo.transitionProposal(claimed.id, from, { status: 'failed', error: UNCERTAIN });
-    return { outcome: 'failed', message: UNCERTAIN };
+    await repo.transitionProposal(claimed.id, from, {
+      payload: { ...stored, applying: prepared.result.resolved, manualReview: true }, error: UNCERTAIN,
+    });
+    return { outcome: 'unconfirmed', message: UNCERTAIN };
   }
+  // Il dominio ha già risposto. Un errore nel salvataggio della ricevuta non è un rifiuto.
+  try {
+    const saved = await saveReceipt(claimed, receipt, prepared.result.resolved);
+    return saved ? { outcome: 'applied', receipt } : { outcome: 'taken', current: await repo.getProposal(claimed.id) };
+  } catch (error) {
+    logTechnical('ricevuta', claimed.action_id, error);
+    return { outcome: 'unconfirmed', message: isIdempotent(claimed.action_id, prepared.result.resolved) ? UNCONFIRMED : UNCERTAIN };
+  }
+}
+
+async function saveReceipt(proposal: repo.ProposalRow, receipt: Receipt, resolved: unknown) {
+  const saved = await repo.transitionProposal(proposal.id, { status: 'applying', revision: proposal.revision },
+    {
+      status: 'applied', receipt, error: null, applied_at: new Date().toISOString(),
+      payload: { ...(proposal.payload as unknown as StoredPayload), applying: resolved, manualReview: undefined, interrupted: undefined } satisfies StoredPayload,
+    });
+  if (saved) await closePreviousMenu(saved, resolved);
+  return saved;
 }
 
 /** Dopo quanto una proposta ferma «in applicazione» si considera interrotta (un'applicazione dura pochi secondi). */
@@ -157,12 +181,13 @@ export const INTERRUPTED_AFTER_MS = 45_000;
 
 export const isInterrupted = (proposal: repo.ProposalRow, now: Date, afterMs: number = INTERRUPTED_AFTER_MS): boolean =>
   proposal.status === 'applying'
-  && ((proposal.payload as unknown as StoredPayload).interrupted === true
+  && ((proposal.payload as unknown as StoredPayload).manualReview === true
+    || (proposal.payload as unknown as StoredPayload).interrupted === true
     || now.getTime() - new Date(proposal.updated_at ?? proposal.created_at).getTime() > afterMs);
 
 export type Recovered =
   | { outcome: 'applied'; receipt: Receipt }
-  /** Non ripetibile senza rischio: esito incerto, la proposta è chiusa come non riuscita. */
+  /** Nessun nuovo invio senza prova che sia sicuro. */
   | { outcome: 'uncertain' }
   | { outcome: 'failed'; message: string }
   /** Ancora un problema tecnico: resta in carico, si riprova al prossimo passaggio. */
@@ -177,21 +202,59 @@ export type Recovered =
 export async function recoverProposal(proposal: repo.ProposalRow, role: string, contextFor: ContextFor): Promise<Recovered> {
   const from = { status: 'applying' as const, revision: proposal.revision };
   const stored = proposal.payload as unknown as StoredPayload;
-  if (stored.applying === undefined || !isIdempotent(proposal.action_id, stored.applying)) {
-    return (await repo.transitionProposal(proposal.id, from, { status: 'failed', error: 'esito non confermato' })) ? { outcome: 'uncertain' } : { outcome: 'taken' };
+  if (stored.applying === undefined) {
+    const stopped = await repo.transitionProposal(proposal.id, { ...from, beforeDispatch: true },
+      { status: 'failed', error: 'esito non confermato' });
+    return stopped ? { outcome: 'uncertain' } : { outcome: 'taken' };
   }
+  const stock = proposal.action_id === 'inventory.count' || proposal.action_id === 'inventory.waste';
+  if (stored.manualReview && !stock) return { outcome: 'uncertain' };
+  if (!isIdempotent(proposal.action_id, stored.applying)) {
+    // Il primo processo potrebbe essere ancora attivo. Lasciargli salvare la ricevuta.
+    const pending = await repo.transitionProposal(proposal.id, from, {
+      payload: { ...stored, manualReview: true }, error: UNCERTAIN,
+    });
+    return pending ? { outcome: 'uncertain' } : { outcome: 'taken' };
+  }
+  // Una sola ripresa può reinviare un comando interrotto. Una rilettura tardiva può
+  // solo verificarlo. Se manca la chiave il primo processo potrebbe ancora scrivere.
+  const retry = stock && !stored.manualReview && stored.interrupted === true;
+  if (retry && !await repo.transitionProposal(proposal.id, { ...from, interrupted: true }, {
+    payload: { ...stored, interrupted: false },
+  })) return { outcome: 'taken' };
+  let receipt: Receipt;
   try {
-    const receipt = await applyWrite(proposal.action_id, stored.applying, role, await contextFor(proposal.request_key, proposal.source_event_id));
-    const saved = await repo.transitionProposal(proposal.id, from, { status: 'applied', receipt, applied_at: new Date().toISOString() });
-    if (!saved) return { outcome: 'taken' };
-    await closePreviousMenu(saved, stored.applying);
-    return { outcome: 'applied', receipt };
+    const ctx = await contextFor(proposal.request_key, proposal.source_event_id);
+    receipt = await applyWrite(proposal.action_id, stored.applying, role, { ...ctx, recovering: retry ? 'retry' : 'inspect' });
   } catch (error) {
+    if (stock && !retry) {
+      // Conservare la possibilità di ricevere l'esito del primo processo. Nessun invio.
+      if (stored.manualReview) return { outcome: 'uncertain' };
+      const pending = await repo.transitionProposal(proposal.id, { ...from, inspecting: true }, {
+        payload: { ...stored, manualReview: true, interrupted: false }, error: UNCERTAIN,
+      });
+      return pending ? { outcome: 'uncertain' } : { outcome: 'taken' };
+    }
+    if (stock && await repo.hasStockCommand(proposal)) {
+      await repo.transitionProposal(proposal.id, from, {
+        payload: { ...stored, interrupted: false, manualReview: true }, error: UNCERTAIN,
+      });
+      return { outcome: 'uncertain' };
+    }
     if (!isKnown(error) && !(error instanceof ActionRefused)) {
+      if (retry) await repo.transitionProposal(proposal.id, from, { payload: stored });
       console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
       return { outcome: 'again' };
     }
     const message = `Un'operazione rimasta senza risposta non risulta registrata: ${channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : error instanceof ActionRefused ? error.message : userMessage(error)}`;
-    return (await repo.transitionProposal(proposal.id, from, { status: 'failed', error: message })) ? { outcome: 'failed', message } : { outcome: 'taken' };
+    const refused = await repo.transitionProposal(proposal.id, from, { status: 'failed', error: message });
+    return refused?.status === 'failed' ? { outcome: 'failed', message } : { outcome: 'taken' };
+  }
+  try {
+    const saved = await saveReceipt(proposal, receipt, stored.applying);
+    return saved ? { outcome: 'applied', receipt } : { outcome: 'taken' };
+  } catch (error) {
+    logTechnical('ricevuta', proposal.action_id, error);
+    return { outcome: 'again' };
   }
 }

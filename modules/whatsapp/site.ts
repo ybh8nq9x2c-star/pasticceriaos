@@ -162,6 +162,9 @@ export async function confirmFromSite(id: string, revision: number): Promise<Sit
     const recovered = await recoverProposal(proposal, role, contextFor);
     if (recovered.outcome === 'applied') return { outcome: 'applied', lines: ['Verificato: è registrata, una volta sola.', ...recovered.receipt.lines] };
     if (recovered.outcome === 'failed') return { outcome: 'closed', message: recovered.message };
+    if (recovered.outcome === 'uncertain' && ['inventory.count', 'inventory.waste'].includes(proposal.action_id)) {
+      return { outcome: 'pending', message: 'Esito da verificare. Controlla il registro dei movimenti prima di riprovare. Non invierò un altro movimento.' };
+    }
     if (recovered.outcome === 'uncertain') return { outcome: 'closed', message: 'L\'operazione risulta avviata ma senza un esito verificabile da qui: controlla il registro prima di riprovare.' };
     if (recovered.outcome === 'again') return { outcome: 'pending', message: 'Non riesco ancora a verificare l\'esito per un problema tecnico: riprova tra poco. Nulla viene registrato due volte.' };
     return { outcome: 'closed', message: closedMessage(await repo.getProposal(id)) };

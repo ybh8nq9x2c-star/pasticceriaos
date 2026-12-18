@@ -46,6 +46,7 @@ import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { buttonId, ddtPage, receiptMessage, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
+import { observeTurn, noteError, noteModelFailure, noteDuplicate, noteAction, notePath } from './learning';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -105,7 +106,10 @@ const MAX_PDF_BYTES = 10 * 1024 * 1024;
 const RATE_PER_MINUTE = 20;
 const isChannelRole = (role: string): role is ChannelRole => role === 'owner' || role === 'baker' || role === 'viewer';
 
-interface StoredTranscript { text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused'; acquired?: repo.Acquisition; understand?: unknown }
+interface StoredTranscript {
+  reader?: { provider: 'claude' | 'mimo'; model: string; origin_event_id: string; fallback: false };
+  reused_from?: string;
+  text: string; issues: TranscriptIssue[]; status: string; source: 'typed' | 'mimo' | 'pdf' | 'reused'; acquired?: repo.Acquisition; understand?: unknown }
 
 /**
  * Trascrizione da salvare per QUESTO evento: conserva la sua acquisizione (didascalia, nome del file) e non eredita
@@ -242,6 +246,7 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   if (!duplicate) return processEvent(message, link, event, deps, { claimedAt: event.processed_at as string, created: [] });
   // L'evento appartiene al collegamento che lo ha ricevuto: una nuova identità o una nuova persona non lo eredita.
   if (event.link_id !== link.id) return 'handled';
+  if (link.channel === 'telegram') noteDuplicate(link.organization_id, event.id);
   // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
   if (event.status === 'done') return resendStored(link, message, event, deps);
   // Media acquisito (Telegram): lo elabora chi ne ha la presa in carico, o il recupero; mai una riconsegna.
@@ -267,6 +272,11 @@ interface Fence { claimedAt: string; created: string[] }
  */
 async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
   if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
+  if (link.channel !== 'telegram') return runTurn(message, link, event, deps, fence);
+  return observeTurn(link.organization_id, event.id, () => runTurn(message, link, event, deps, fence));
+}
+
+async function runTurn(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
   const recipient = { phone: message.phone, userId: message.userId };
   const created = fence?.created ?? [];
   // 2) ruolo e collegamento ricontrollati sullo stato corrente
@@ -289,6 +299,7 @@ async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.Ev
       return turn.out;
     });
   } catch (error) {
+    noteError(isTechnical(error) ? 'infrastructure' : error instanceof AppError || error instanceof ZodError ? 'business' : 'software');
     // Nessun contenuto del messaggio nei log ordinari.
     console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
     // «Non ho eseguito nessuna operazione» deve restare vero: le proposte nate prima dell'errore non restano
@@ -434,6 +445,7 @@ export async function acquireInbound(message: Inbound, deps: EngineDeps, replyTo
   });
   if (!duplicate) return { outcome: 'handled', eventId: event.id };
   if (event.link_id !== link.id) return none();
+  if (channel === 'telegram') noteDuplicate(link.organization_id, event.id);
   // Per i media Telegram il reinvio ha una sola porta (claimResend), anche se il webhook viene riconsegnato.
   if (event.status === 'done' && channel === 'telegram' && isAcquired(event)) return none();
   if (event.status === 'done') return none(await resendStored(link, message, event, deps));
@@ -599,6 +611,7 @@ async function consultAnalytics(turn: Turn, body: string, attachment = false): P
   if (turn.link.channel === 'whatsapp') return false;
   const question = interpretAnalytics(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
   if (!question) return false;
+  if (!('reply' in question)) noteAction(question.actionId);
   if (attachment || 'reply' in question) {
     turn.out.push(text('reply' in question ? question.reply : ANALYTICS_READ_ONLY));
     return true;
@@ -609,6 +622,7 @@ async function consultAnalytics(turn: Turn, body: string, attachment = false): P
     // Marcatore sulla risposta, in un'unica scrittura. Nessun dato finanziario nel contesto AI.
     turn.out.push({ type: 'text', body: lines.join('\n'), analyticsAudience: question.actionId === 'analytics.period_result' ? 'owner' : 'member' });
   } catch (error) {
+    noteError(isTechnical(error) ? 'infrastructure' : error instanceof AppError || error instanceof ZodError ? 'business' : 'software');
     logTechnical('lettura', question.actionId, error);
     turn.out.push(text(userMessage(error)));
   }
@@ -659,7 +673,9 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
       const kept = storedPhrase(turn.event.transcript, body);
       const typed = { text: body, issues: [], status: 'leggibile', source: 'typed', ...(kept ? { rephrase: kept } : {}) } satisfies StoredTranscript & { rephrase?: PhraseRecord };
       // Con `forEvent` un testo acquisito (chat del sito) conserva ciò che serve a rielaborarlo dopo un'interruzione.
-      await repo.patchEvent(turn.event.id, { transcript: forEvent(turn.event, typed) });
+      const transcript = forEvent(turn.event, typed);
+      await repo.patchEvent(turn.event.id, { transcript });
+      turn.event.transcript = { ...transcript };
       return onText(turn, body);
     }
     case 'audio': {
@@ -725,7 +741,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   // Stesso file già letto per questo collegamento: si riusa la lettura, zero chiamate.
   const known = await repo.findTranscriptBySha(turn.link.id, sha);
   if (known?.transcript) {
-    const reused = forEvent(turn.event, { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const });
+    const reused = forEvent(turn.event, { ...(known.transcript as unknown as StoredTranscript), source: 'reused' as const, reused_from: known.id });
     await repo.patchEvent(turn.event.id, { transcript: reused, transcript_status: known.transcript_status ?? 'leggibile', media_sha256: sha });
     // Anche in memoria: l'azione chiesta nella didascalia parte in questo stesso turno e deve trovare la sorgente.
     turn.event.transcript = reused as unknown as Record<string, unknown>;
@@ -736,6 +752,7 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
   // Le foto vanno a Claude solo se scelto per il canale; i vocali restano a MiMo. Nessun ripiego da uno all'altro.
   const claude = mode === 'immagine' && photoGoesToClaude(turn.deps.claude) ? turn.deps.claude : null;
   const read = async () => {
+    notePath('media');
     const r = claude ? await transcribePhoto(media, claude) : await transcribe(media, turn.deps.mimo);
     // Contatori e costi, mai il contenuto.
     await repo.insertAiCall({
@@ -754,11 +771,14 @@ async function readMedia(turn: Turn, message: Inbound, mode: 'audio' | 'immagine
     if (again.outcome === 'leggibile' || again.outcome === 'parziale') result = again;
   }
   if (result.outcome !== 'leggibile' && result.outcome !== 'parziale') {
+    noteModelFailure(result.outcome === 'errore_tecnico' ? result.reason : result.outcome);
     await repo.patchEvent(turn.event.id, { transcript_status: result.outcome === 'troncata' ? 'errore_tecnico' : result.outcome, media_sha256: sha });
     turn.out.push(text(mimoFailure(result, what)));
     return null;
   }
-  const stored = forEvent(turn.event, { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo' });
+  const stored = forEvent(turn.event, { text: result.transcript.text, issues: result.transcript.issues, status: result.transcript.status, source: 'mimo',
+    reader: { provider: claude ? 'claude' : 'mimo', model: claude ? claude.photoModel : MIMO_MODEL, origin_event_id: turn.event.id, fallback: false },
+  });
   await repo.patchEvent(turn.event.id, { transcript: stored, transcript_status: result.outcome, media_sha256: sha });
   turn.event.transcript = stored as unknown as Record<string, unknown>;
   turn.event.media_sha256 = sha;
@@ -833,8 +853,12 @@ async function onText(turn: Turn, body: string): Promise<void> {
     return;
   }
   const open = (await repo.listOpenProposals(turn.link.id)).filter(p => !legacyInterpretation(p));
-  if (turn.link.channel === 'telegram' && await telegramRecipeTurn(turn, body, open)) return;
+  if (turn.link.channel === 'telegram' && await telegramRecipeTurn(turn, body, open)) {
+    notePath('recipes');
+    return;
+  }
   const pending = open.find(p => isFormatChoice(p) || p.kind === 'question' || (p.kind === 'write' && (p.pending as StoredPending | null)?.field === 'amend'));
+  notePath('routing');
   await routeText(turn, body, open);
   // Mai ripetere una vecchia anteprima come risposta a una lettura indipendente.
   if (!pending || !newTopic(body) || !turn.out.length || turn.role === 'viewer') return;
@@ -1161,12 +1185,16 @@ async function freePhrase(turn: Turn, body: string): Promise<{ phrase: string; o
   let stored = storedPhrase(turn.event.transcript, body);
   // Un errore tecnico non è una lettura: la rielaborazione può ritentare. Ogni altro esito vale e non si ripaga.
   if (!stored || stored.outcome === 'errore_tecnico') {
+    notePath('rephrase');
     stored = { ...(await rephrase(body, claude)), of: phraseKey(body) };
-    // In memoria resta quello che c'era (la trascrizione di un vocale, o nulla per un testo digitato): se poi la
-    // domanda diventa una consultazione, sull'evento restano il filo e la riformulazione, non il testo scritto.
+    if (stored.outcome === 'errore_tecnico') noteModelFailure(stored.rejected ?? null);
+    // La lettura riformulata espone al filo solo la riformulazione (collaudo 32).
     const typed = turn.event.transcript ? {} : { text: body, issues: [], status: 'leggibile', source: 'typed' };
     await repo.patchEvent(turn.event.id, { transcript: { ...typed, ...(turn.event.transcript ?? {}), rephrase: stored } });
     turn.event.transcript = { ...(turn.event.transcript ?? {}), rephrase: stored };
+  }
+  if (turn.event.transcript?.source === 'typed' && !turn.event.transcript.acquired) {
+    turn.event.transcript = { rephrase: stored };
   }
   // Riletta dall'interprete; una domanda non diventa un'operazione (`rereadPhrase`).
   const outcomes = rereadPhrase(stored, body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
@@ -1264,9 +1292,11 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
 
   let stored = storedUnderstanding(turn.event.transcript, body, claude.textMode);
   if (!stored) {
+    notePath('understand');
     stored = await understand(body, claude.textMode, ctx, signals, claude,
       (reply) => decide(reply, body, ctx, interpretCtx, hasOpen, direct).kind === 'present');
     const typed = turn.event.transcript ? {} : { text: body, issues: [], status: 'leggibile', source: 'typed' };
+    for (const call of stored.calls) noteModelFailure(call.outcome);
     const transcript = { ...typed, ...(turn.event.transcript ?? {}), understand: stored };
     try {
       await repo.patchEvent(turn.event.id, { transcript });
@@ -1705,6 +1735,9 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
     if (plain.length > 0) turn.out.push(text(acted || skipped.length > 0 || explained.length > 0 ? `Non ho capito: ${plain.map((u) => `«${u}»`).join(', ')}.` : HELP));
   }
   if (skipped.length > 0) turn.out.push(text('Non ho registrato:', ...skipped.map((s) => `• ${s}`)));
+  for (const outcome of outcomes) {
+    if (outcome.type === 'read') noteAction(outcome.draft.actionId);
+  }
   await rememberTopic(turn, outcomes);
   await rememberDay(turn, outcomes);
 }
@@ -1766,6 +1799,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
         turn.out.push(optionsMessage(proposal.id, proposal.revision, 'choice', question, options.map((o) => o.label)));
       } catch (error) {
         // Un errore di lettura non è un valore: si dichiara, non si risponde zero.
+        noteError(isTechnical(error) ? 'infrastructure' : error instanceof AppError || error instanceof ZodError ? 'business' : 'software');
         logTechnical('lettura', outcome.draft.actionId, error);
         turn.out.push(text((error instanceof AppError || error instanceof ZodError) && !isTechnical(error)
           ? `Non riesco a darti questo dato: ${userMessage(error)}`
@@ -2474,6 +2508,7 @@ function statusReply(turn: Turn, proposal: repo.ProposalRow | null): OutMessage 
     case 'applied': return receiptMessage(proposal.id, proposal.revision, proposal.receipt ?? { lines: [] }, turn.link.channel,
       proposal.receipt?.ddt && turn.link.channel !== 'whatsapp' ? 'Già fatto, non lo ripeto.' : 'Già fatto, non lo ripeto. La ricevuta era:');
     case 'applying':
+      if ((proposal.payload as unknown as StoredPayload)?.manualReview) return text(UNCERTAIN);
       return text(turn.now.getTime() - new Date(proposal.created_at).getTime() > PROPOSAL_TTL_MS + 180_000
         ? STALE_APPLYING
         : BUSY_APPLYING);
@@ -2518,6 +2553,7 @@ function viewDdt(turn: Turn, p: repo.ProposalRow, request: NonNullable<ReturnTyp
 }
 
 async function onButton(turn: Turn, rawId: string): Promise<void> {
+  notePath('button');
   const parsed = parseButtonId(rawId);
   if (!parsed) { turn.out.push(text('Questo pulsante non è valido.')); return; }
   const proposal = await repo.getProposal(parsed.proposalId);

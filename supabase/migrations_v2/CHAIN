@@ -175,3 +175,11 @@
 146_pickup_checkout.sql
 147_ddt_initial_stock.sql
 148_ddt_provisional_prices.sql
+149_learning.sql
+150_capture.sql
+151_learning_recovery.sql
+152_pilot.sql
+!exclude 152_pilot_down.sql   # solo dopo arresto e decisione sulla cancellazione
+153_confirmations.sql
+!exclude 153_confirmations_down.sql   # solo dopo drenaggio e riconciliazione
+154_pilot_access.sql

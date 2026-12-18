@@ -157,15 +157,54 @@ export interface InventoryCountResult {
   replayed: boolean;
 }
 
+type CommandOwner = { org: string; user: string; inspectOnly: boolean };
+
+/** Chiave ed effetto sono registrati nella stessa transazione (089, 092).
+ * Rileggere il movimento originale anche se il saldo è già cambiato. */
+async function committedMovement(owner: CommandOwner, key: string, scope: 'inventory.exit' | 'inventory.count',
+  product: string, unit: UnitOfMeasure, quantity: number, previous?: number) {
+  const db = await createClient<GeneratedDatabase>();
+  const { data: command, error } = await db.from('command_keys').select('created_by,result')
+    .eq('organization_id', owner.org).eq('scope', scope).eq('request_key', key).maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  if (!command) {
+    // Il tempo trascorso da solo non prova che il primo tentativo si sia fermato.
+    if (owner.inspectOnly) throw new DatabaseError('Movimento non ancora verificabile.');
+    return null;
+  }
+  const result = command.result as Record<string, unknown>;
+  const mismatch = () => new DatabaseError('Esito del movimento da verificare.');
+  if (command.created_by !== owner.user || typeof result?.movement_id !== 'string') throw mismatch();
+  const { data: move, error: readError } = await db.from('inventory_movements')
+    .select('movement_type,quantity_delta,qty_before,qty_after,unit')
+    .eq('organization_id', owner.org).eq('performed_by', owner.user)
+    .eq('ingredient_product_id', product).eq('id', result.movement_id).maybeSingle();
+  if (readError) throw mapSupabaseError(readError);
+  const count = scope === 'inventory.count';
+  if (!move || move.unit !== unit || result.unit !== unit ||
+      move.movement_type !== (count ? 'manual_adjustment' : 'waste') ||
+      Number(move.quantity_delta) !== (count ? Number(result.delta) : -quantity) ||
+      Number(move.qty_before) !== Number(count ? result.previous : result.qty_before) ||
+      Number(move.qty_after) !== Number(count ? result.counted : result.qty_after) ||
+      (count ? Number(result.counted) !== quantity || Number(result.previous) !== previous
+        : result.kind !== 'waste' || result.ingredient_product_id !== product || Number(result.quantity) !== quantity)) {
+    throw mismatch();
+  }
+  return { ...result, replayed: true };
+}
+
 /**
  * Conteggio assoluto di una materia prima (089): saldo letto sotto lock, confronto con il saldo
  * visto, chiave di richiesta. Il delta lo calcola il database, mai l'app.
  */
 export async function recordInventoryCount(input: {
+  verify?: CommandOwner;
   ingredientProductId: string; counted: number; unit: UnitOfMeasure; expectedBalance?: number; requestKey?: string;
 }): Promise<InventoryCountResult> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc('record_inventory_count' as never, {
+  const confirmed = input.verify && input.requestKey
+    ? await committedMovement(input.verify, input.requestKey, 'inventory.count', input.ingredientProductId, input.unit, input.counted, input.expectedBalance) : null;
+  const { data, error } = confirmed ? { data: confirmed, error: null } : await supabase.rpc('record_inventory_count' as never, {
     p_ingredient_product_id: input.ingredientProductId,
     p_counted: input.counted,
     p_unit: input.unit,
@@ -381,6 +420,7 @@ export interface StockExitRow {
 
 /** 092: scarto o reso di una materia prima, registro + lotti (RPC record_stock_exit). */
 export async function recordStockExitRpc(row: {
+  verify?: CommandOwner;
   ingredientProductId: string;
   kind: 'waste' | 'return_to_supplier';
   quantity: number;
@@ -390,7 +430,9 @@ export async function recordStockExitRpc(row: {
   requestKey?: string;
 }): Promise<StockExitRow> {
   const supabase = await createClient();
-  const { data, error } = await supabase.rpc('record_stock_exit' as never, {
+  const confirmed = row.verify && row.requestKey && row.kind === 'waste'
+    ? await committedMovement(row.verify, row.requestKey, 'inventory.exit', row.ingredientProductId, row.unit, row.quantity) : null;
+  const { data, error } = confirmed ? { data: confirmed, error: null } : await supabase.rpc('record_stock_exit' as never, {
     p_ingredient_product_id: row.ingredientProductId,
     p_kind: row.kind,
     p_quantity: row.quantity,
