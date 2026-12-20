@@ -67,3 +67,17 @@ it('un guasto di Learning lascia invariati esito ed eccezioni del gestionale', a
   expect(await observeTurn(b,'evt',async () => { await emit('evt'); return 42; })).toBe(42);
   await expect(observeTurn(a,'evt',async () => { throw Error('operazione'); })).rejects.toThrow('operazione');
 });
+
+it('tiene separati i riferimenti Telegram di due turni e non li inventa al recupero', async () => {
+  await Promise.all([a,b].map((org, i) => observeTurn(org,'test'+i, async () => {
+    await Promise.resolve();
+    await emit('test'+i);
+  }, { telegramDate: 1800000000+i, updateId: i })));
+  for (const [i, org] of [a,b].entries()) {
+    expect(rpc).toHaveBeenCalledWith('pilot_observe', expect.objectContaining({
+      target:'test'+i, h:expect.objectContaining({ org, telegramDate: 1800000000+i, updateId:i }),
+    }));
+  }
+  await observeTurn(a,'recovery',() => emit('recovery'));
+  expect(rpc.mock.calls[2][1].h.telegramDate).toBeUndefined();
+});

@@ -103,6 +103,8 @@ const envelope = z.object({
 export interface InboundMedia { id: string; mime: string | null; sha256: string | null; caption: string | null; filename: string | null }
 export interface Inbound {
   wamid: string;
+  /** Solo in memoria, dal webhook Telegram privato. */
+  telegramOrigin?: { telegramDate: number; updateId: number };
   /** Numero del mittente (wa_id), quando Meta lo comunica. */
   phone: string | null;
   /** Identificativo business-scoped del mittente. */

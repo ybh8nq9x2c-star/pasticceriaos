@@ -273,7 +273,7 @@ interface Fence { claimedAt: string; created: string[] }
 async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
   if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
   if (link.channel !== 'telegram') return runTurn(message, link, event, deps, fence);
-  return observeTurn(link.organization_id, event.id, () => runTurn(message, link, event, deps, fence));
+  return observeTurn(link.organization_id, event.id, () => runTurn(message, link, event, deps, fence), message.telegramOrigin);
 }
 
 async function runTurn(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {

@@ -151,7 +151,13 @@ export function telegramToInbound(update: TelegramUpdate): Inbound | null {
   const message = update.message;
   const chat = message?.chat ?? callback?.message?.chat;
   if (!chat || telegramPrivateSender(update) === null) return null;
+  // Per un tap conosciamo solo la data della tastiera, limite inferiore
+  // conservativo. Mai sostituirla con l'ora di ricezione o di recupero.
+  const telegramDate = message?.date ?? callback?.message?.date;
+  const sender = message?.from ?? callback?.from;
   const base = {
+    ...(telegramDate && sender?.id === chat.id && sender.is_bot === false
+      ? { telegramOrigin: { telegramDate, updateId: update.update_id } } : {}),
     // update_id è unico per bot: una riconsegna dello stesso aggiornamento è un duplicato.
     wamid: `telegram:${chat.id}:${update.update_id}`,
     phone: null, userId: telegramSender(chat.id), phoneNumberId: 'telegram', profileName: null,

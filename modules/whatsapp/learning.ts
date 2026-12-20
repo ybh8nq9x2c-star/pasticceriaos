@@ -4,10 +4,12 @@ import { randomUUID } from 'node:crypto';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
 import manifest from '../../package.json';
+import type { Inbound } from './meta';
 
 type Change = { id: string; status: string; revision: number; changed_at: string };
 type Category = 'infrastructure' | 'business' | 'software' | 'model' | 'unknown';
 type Capture = {
+  origin?: Inbound['telegramOrigin'];
   org: string; event: string | null; changes: Change[]; error?: Category;
   path?: string; attempted?: boolean; attempt: string; started: number; action?: string;
 };
@@ -100,10 +102,10 @@ export function noteDuplicate(org: string, event: string) {
   if (enabled(org)) enqueue(capture(org, event), 'duplicate');
 }
 
-export function observeTurn<T>(org: string, event: string, run: () => Promise<T>): Promise<T> {
+export function observeTurn<T>(org: string, event: string, run: () => Promise<T>, origin?: Inbound['telegramOrigin']): Promise<T> {
   if (process.env.PILOT_METADATA === 'on') {
     if (!pilotOrgs()?.includes(org)) return active.run(null, run);
-    return active.run(capture(org, event), async () => {
+    return active.run({ ...capture(org, event), origin }, async () => {
       try { return await run(); } catch (error) { noteError('unknown'); throw error; }
     });
   }
@@ -168,6 +170,7 @@ export async function publishObservation(entity: string, target: string, expecte
     const batch = active.getStore();
     if (batch === null || (batch && !orgs.includes(batch.org))) return;
     const h = {
+      telegramDate: batch?.origin?.telegramDate, updateId: batch?.origin?.updateId,
       orgs, org: batch?.org, path: batch?.path, attempted: batch?.attempted, event: batch?.event, action: batch?.action, error: batch?.error, attempt: batch?.attempt,
       software: manifest.version, git: process.env.RAILWAY_GIT_COMMIT_SHA,
       deployment: process.env.RAILWAY_DEPLOYMENT_ID, history: process.env.PILOT_HISTORY === 'on',

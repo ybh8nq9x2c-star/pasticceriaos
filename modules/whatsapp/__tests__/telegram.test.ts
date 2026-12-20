@@ -217,3 +217,25 @@ describe('messaggio del canale → Telegram', () => {
     expect(await transport.media('assente', 1024)).toBeNull();
   });
 });
+
+describe('continuità Telegram e provenienza temporale', () => {
+  const from = { id: chat.id, is_bot: false };
+  const date = 1800000000;
+  it('associa la data del mittente privato al preciso aggiornamento anche per i media', () => {
+    const value = { telegramDate: date, updateId: 7 };
+    for (const payload of [{ text: 'prova' }, { voice: { file_id: 'a', duration: 1 } }]) {
+      expect(telegramToInbound(update({ message: { ...payload, chat, from, date } }))?.telegramOrigin).toEqual(value);
+    }
+    const callback = { id: 'a', data: 'b', from, message: { chat, date } };
+    expect(telegramToInbound(update({ callback_query: callback }))?.telegramOrigin).toEqual(value);
+  });
+  it('lascia passare il turno ordinario senza attribuire una data a messaggi incerti', () => {
+    for (const invalid of [undefined, 0, 'errata', 2.5, -1]) {
+      const m = telegramToInbound(update({ message: { chat, from, date: invalid, text: 'prova' } }));
+      expect(m?.kind).toBe('text');
+      expect(m?.telegramOrigin).toBeUndefined();
+    }
+    expect(telegramToInbound(update({ message: { chat, date, text: 'prova' } }))?.telegramOrigin).toBeUndefined();
+    expect(telegramToInbound(update({ callback_query: { id: 'x', from, message: { chat, date: 0 } } }))?.telegramOrigin).toBeUndefined();
+  });
+});

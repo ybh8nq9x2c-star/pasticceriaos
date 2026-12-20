@@ -184,3 +184,4 @@
 !exclude 153_confirmations_down.sql   # solo dopo drenaggio e riconciliazione
 154_pilot_access.sql
 155_pilot_two_orgs.sql
+156_pilot_continuity.sql

@@ -18,16 +18,19 @@ const voiceSchema = z.object({
 const fileSchema = z.object({ file_id: z.string().min(1).max(512), file_size: z.number().int().nonnegative().optional() });
 const photoSchema = fileSchema.extend({ width: z.number().int().nonnegative(), height: z.number().int().nonnegative() });
 const documentSchema = fileSchema.extend({ file_name: z.string().max(300).optional(), mime_type: z.string().max(120).optional() });
+// Una data inutilizzabile esclude la copia Learning, senza scartare l'update operativo.
+const telegramDate = z.number().int().safe().positive().optional().catch(undefined);
 export const telegramUpdateSchema = z.object({
   update_id: z.number().int().safe().nonnegative(),
   message: z.object({
+    date: telegramDate,
     chat: chatSchema, from: fromSchema.optional(), text: z.string().max(4096).optional(), voice: voiceSchema.optional(),
     caption: z.string().max(1024).optional(), photo: z.array(photoSchema).max(12).optional(), document: documentSchema.optional(),
   }).optional(),
   callback_query: z.object({
     id: z.string().min(1).max(128),
     from: fromSchema.optional(),
-    message: z.object({ chat: chatSchema }).optional(),
+    message: z.object({ chat: chatSchema, date: telegramDate }).optional(),
     data: z.string().max(64).optional(),
   }).optional(),
 }).refine(({ message, callback_query }) => !(message && callback_query));
