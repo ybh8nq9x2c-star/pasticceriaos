@@ -388,6 +388,13 @@ export async function claimTelegramReply(event: EventRow, leaseMs: number): Prom
   return data as EventRow | null;
 }
 
+// La chiusura ha già riservato l'invio. Ritira solo la risposta di quel tentativo.
+export async function withholdTelegramReply(id: string, claimedAt: string): Promise<void> {
+  const { error } = await db().from('whatsapp_events').update({ reply: null })
+    .eq('id', id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', claimedAt);
+  if (error) throw mapSupabaseError(error);
+}
+
 export async function releaseTelegramReply(id: string, claimedAt: string): Promise<void> {
   const { error } = await db().from('whatsapp_events').update({ processed_at: null })
     .eq('id', id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', claimedAt);

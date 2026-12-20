@@ -9,13 +9,19 @@ import type { Inbound } from './meta';
 type Change = { id: string; status: string; revision: number; changed_at: string };
 type Category = 'infrastructure' | 'business' | 'software' | 'model' | 'unknown';
 type Capture = {
-  origin?: Inbound['telegramOrigin']; candidate?: string;
+  origin?: Inbound['telegramOrigin']; candidate?: string; pendingInput?: boolean; pilot?: boolean;
   org: string; event: string | null; changes: Change[]; error?: Category;
   path?: string; attempted?: boolean; attempt: string; started: number; action?: string;
 };
 type Phase = 'start' | 'change' | 'finish' | 'duplicate';
 // null distingue un turno escluso da una notifica asincrona senza turno.
 const active = new AsyncLocalStorage<Capture | null>();
+// Resta legato al turno anche se il pilota viene spento durante la RPC.
+export function isPilotTurn(eventId: string): boolean {
+  const turn = active.getStore();
+  return turn?.event === eventId && turn.pilot === true;
+}
+
 function pilotOrgs() {
   if (process.env.PILOT_METADATA !== 'on' || process.env.PILOT_ORG_ID || process.env.LEARNING_CAPTURE === 'on') return null;
   const ids = (process.env.PILOT_ORG_IDS ?? '').split(',').map(id => id.trim().toLowerCase()).sort();
@@ -108,7 +114,7 @@ export function observeTurn<T>(org: string, event: string, run: () => Promise<T>
     const body = origin && process.env.PILOT_TEXTS === 'on' ? input?.trim() : undefined;
     const candidate = body && JSON.stringify(body).length <= 2000 &&
       !/https?:|@|bearer|password|token|secret|api.key|collega\s+\d|\u0000/iu.test(body) ? body : undefined;
-    const scope = { ...capture(org, event), origin, candidate };
+    const scope = { ...capture(org, event), origin, candidate, pilot: true };
     return active.run(scope, async () => {
       try { return await run(); } catch (error) { noteError('unknown'); throw error; }
       finally { scope.candidate = undefined; }
@@ -165,7 +171,7 @@ export function noteModelFailure(outcome: string | null) {
 }
 
 // PILOTA-002. La RPC determina l'organizzazione dal record e controlla la coppia autorizzata.
-const diagnostics = { missed: 0, repeated: 0, divergent: 0 };
+const diagnostics = { missed: 0, repeated: 0, divergent: 0, retried: 0, recovered: 0, denied: 0 };
 export function journalStats() { return { ...diagnostics }; }
 
 export async function publishObservation(entity: string, target: string, expected: string, ver: number | null) {
@@ -185,18 +191,68 @@ export async function publishObservation(entity: string, target: string, expecte
       texts: process.env.PILOT_TEXTS === 'on',
     };
     const client = createAdminClient() as unknown as SupabaseClient;
-    const { data, error } = await client.rpc('pilot_observe', { entity, target, expected, ver, h })
-      .abortSignal(AbortSignal.timeout(350));
-    if (!error && data === 'need_input' && candidate && process.env.PILOT_TEXTS === 'on' &&
-        batch && pilotOrgs()?.includes(batch.org)) {
-      const result = await client.rpc('pilot_observe', { entity, target, expected, ver, h: { ...h, input: candidate } })
-        .abortSignal(AbortSignal.timeout(350));
-      if (result.error || result.data !== 'saved') throw Error('input');
+    const canSend = () => !!candidate && batch?.candidate === candidate &&
+      process.env.PILOT_TEXTS === 'on' && pilotOrgs()?.join() === orgs.join();
+    // I recuperi ripartono dai metadati, senza richiamare motore o trasporto.
+    const finalCheck = entity === 'whatsapp_events' && batch?.event === target && batch.pendingInput === true;
+    if (finalCheck) batch.pendingInput = false;
+    const resumable = entity === 'delivery' || (entity === 'whatsapp_events' && !!batch?.origin && batch.event === target);
+    let phase = entity === 'delivery' ? 'delivery' : 'metadata';
+    for (const resume of finalCheck ? [true] : [false, true]) {
+      if (resume) {
+        if (!resumable || pilotOrgs()?.join() !== orgs.join() || (candidate && !canSend())) break;
+        diagnostics.retried++;
+      }
+      const call = async (input?: string) => {
+        phase = input ? 'input' : entity === 'delivery' ? 'delivery' : 'metadata';
+        const signal = AbortSignal.timeout(resume ? 600 : 350);
+        try {
+          const { data, error, status } = await client.rpc('pilot_observe', {
+            entity, target, expected, ver, h: { ...h, ...(resume ? {resume:true} : {}), ...(input ? {input} : {}) },
+          }).abortSignal(signal);
+          if (!error) return data;
+          if (signal.aborted || [0, 502, 503, 504].includes(status)) return 'busy';
+          return 'error';
+        } catch (error) {
+          if (signal.aborted) return 'busy';
+          throw error;
+        }
+      };
+      let data = await call();
+      if (data === 'need_input' && canSend()) {
+        data = await call(candidate);
+        if (data !== 'saved' && data !== 'busy' && data !== 'denied') data = 'error';
+      }
+      if (data === 'busy' && resumable && !resume) {
+        console.warn('[pilot] recupero', phase);
+        await new Promise(resolve => setTimeout(resolve, 65));
+        continue;
+      }
+      if (data === 'denied') {
+        diagnostics.denied++;
+        console.warn('[pilot] negato', phase);
+        return;
+      }
+      if (data === 'saved') {
+        if (resume) diagnostics.recovered++;
+        // Solo una consegna confermata può sbloccare l'ultima verifica del turno.
+        if (entity === 'delivery' && batch?.pendingInput && batch.event === target) {
+          if (batch.candidate && process.env.PILOT_TEXTS === 'on' && performance.now() - batch.started < 4500) {
+            await publishObservation('whatsapp_events', target, 'done', null);
+          } else batch.pendingInput = false;
+        }
+        return;
+      }
+      if (data === 'repeat' && !resume) { diagnostics.repeated++; return; }
+      if (data === 'divergent') { console.warn('[pilot] conflitti', ++diagnostics.divergent); return; }
+      if (data === 'busy' && !finalCheck && candidate && batch && expected === 'done') {
+        batch.pendingInput = true;
+      }
+      console.warn('[pilot] incompleto', phase, ++diagnostics.missed);
       return;
     }
-    if (error || !['saved', 'repeat', 'divergent', 'denied'].includes(data)) throw Error('journal');
-    if (data === 'repeat') diagnostics.repeated++;
-    if (data === 'divergent') console.warn('[pilot] conflitti', ++diagnostics.divergent);
+    diagnostics.missed++;
+    console.warn('[pilot] recupero sospeso', phase);
   } catch {
     console.warn('[pilot] osservazioni incomplete', ++diagnostics.missed);
   }

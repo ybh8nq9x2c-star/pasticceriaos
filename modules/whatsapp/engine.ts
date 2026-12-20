@@ -46,7 +46,7 @@ import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, type TranscriptIssue } from './reading';
 import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { buttonId, ddtPage, receiptMessage, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
-import { observeTurn, noteError, noteModelFailure, noteDuplicate, noteAction, notePath } from './learning';
+import { observeTurn, isPilotTurn, noteError, noteModelFailure, noteDuplicate, noteAction, notePath } from './learning';
 import * as repo from './repository';
 import { amendReceiving } from './receiving-amend';
 import { CATALOG_ACTION, LEAVE_OPEN, RECEIVE_ACTION, isReceivingAction, patchReceiving, receivingRows } from './handlers/receiving';
@@ -419,6 +419,21 @@ async function finish(
   }
   // La risposta si salva PRIMA dell'invio: se il canale la perde, la riconsegna la ritrova.
   if (!(await closeEvent(event, { status: 'done', reply: messages, reply_sent: false }, fence))) return true;
+  // La chiusura può aver atteso Learning. Una revoca nel frattempo vale anche
+  // per la risposta in memoria. Non attestare la consegna di dati trattenuti.
+  if (guard && guard.link.channel === 'telegram' && isPilotTurn(event.id)) {
+    const gate = await recipientGate(guard.link, guard.message, messages).catch(() => null);
+    if (gate === null) {
+      console.warn('[telegram] verifica destinatario non disponibile');
+      await deliveryResult(deps, event, false);
+      return false;
+    }
+    if (gate !== 'ok') {
+      if (event.processed_at) await repo.withholdTelegramReply(event.id, event.processed_at);
+      console.info('[telegram] risposta trattenuta dopo Learning', { reason: gate });
+      return true;
+    }
+  }
   const sent = await deliver(deps.transport, to, messages);
   await deliveryResult(deps, event, sent);
   return sent;

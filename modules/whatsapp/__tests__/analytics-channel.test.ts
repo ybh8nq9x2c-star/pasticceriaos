@@ -17,7 +17,7 @@ import { summary, topProducts } from '../handlers/sales';
 import { sale } from '../handlers/counter';
 
 const f = vi.hoisted(() => ({
-  claimReply: vi.fn(), previous: vi.fn(), purchase: vi.fn(), daily: vi.fn(),
+  hold: vi.fn(), release: vi.fn(), claimReply: vi.fn(), previous: vi.fn(), purchase: vi.fn(), daily: vi.fn(),
   session: vi.fn(), result: vi.fn(), demand: vi.fn(), stock: vi.fn(), products: vi.fn(), top: vi.fn(), units: vi.fn(),
   membership: vi.fn(), atDelivery: vi.fn(), claim: vi.fn(), expire: vi.fn(), insert: vi.fn(), getLink: vi.fn(),
   patch: vi.fn(), lookup: vi.fn(), revoke: vi.fn(), history: vi.fn(), proposals: vi.fn(), recovery: vi.fn(),
@@ -38,6 +38,7 @@ vi.mock('@/modules/documents/purchase-history', async original => ({
 vi.mock('../catalog', () => ({ loadCatalog: async () => CATALOG }));
 vi.mock('../repository', () => ({
   getMembershipRole: f.atDelivery, getMemberRole: f.membership, getLink: f.getLink, ensureWebLink: f.getLink,
+  withholdTelegramReply: f.hold, releaseTelegramReply: f.release,
   claimTelegramReply: f.claimReply, findActiveLink: f.lookup, insertEvent: f.insert, patchEvent: f.patch, completeClaimed: f.claim,
   countRecentEvents: async () => 1, touchLink: vi.fn(), expireProposals: f.expire,
   insertProposal: f.proposals, listApplyingProposals: f.recovery, revokeOpenProposals: f.revoke,
@@ -294,6 +295,30 @@ describe('accesso ai riepiloghi dell’agente', () => {
     expect(f.result).toHaveBeenCalledTimes(1);
     expect(f.revoke).not.toHaveBeenCalled();
     expect(f.patch).toHaveBeenCalledWith(event.id, expect.objectContaining({ reply: [{ type: 'text', body: expect.stringContaining('riservati') }] }));
+  });
+  it.each(['ruolo', 'collegamento', 'guasto', 'valido'])('ricontrolla il destinatario dopo Learning (%s)', async caso => {
+    const org = '00000000-0000-4000-8000-000000000001';
+    const current = { ...link, organization_id: org };
+    vi.stubEnv('PILOT_METADATA', 'on');
+    vi.stubEnv('PILOT_ORG_IDS', org + ',' + org.replace(/1$/, '2'));
+    f.session.mockResolvedValue({ ...member, organizationId: org });
+    f.lookup.mockResolvedValue(current);
+    f.getLink.mockResolvedValue(current);
+    f.insert.mockResolvedValue({ event: { ...event, organization_id: org }, duplicate: false });
+    f.claim.mockImplementationOnce(async () => {
+      if (caso === 'ruolo') f.atDelivery.mockResolvedValue('baker');
+      if (caso === 'collegamento') f.getLink.mockResolvedValue({ ...current, status: 'revoked' });
+      if (caso === 'guasto') f.getLink.mockRejectedValue(new Error('offline'));
+      return true;
+    });
+    const out = await ask('Utile di ieri');
+    expect(f.claim).toHaveBeenCalledOnce();
+    expect(f.result).toHaveBeenCalledOnce();
+    expect(out).toHaveLength(caso === 'valido' ? 1 : 0);
+    if (caso !== 'valido') expect(f.patch).not.toHaveBeenCalledWith(event.id, { reply_sent: true });
+    if (caso === 'guasto') expect(f.release).toHaveBeenCalledWith(event.id, expect.any(String));
+    else if (caso !== 'valido') expect(f.hold).toHaveBeenCalledWith(event.id, expect.any(String));
+    else expect(out[0].body).toContain('32,04');
   });
   it('non consegna più dopo la revoca del collegamento', async () => {
     f.getLink.mockResolvedValueOnce({ ...link, status: 'revoked' });
