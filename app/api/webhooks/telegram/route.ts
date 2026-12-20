@@ -21,6 +21,7 @@
 //   • altrimenti il pilota M1T di sola trascrizione (ADR 013), senza scritture.
 // Senza alcuna configurazione risponde 503.
 // =============================================================================
+import { diagnosticKind } from '@/modules/whatsapp/errors';
 import { after } from 'next/server';
 import { admitPilotUpdate, processPilotUpdate } from '@/modules/agent-capture/pilot';
 import { readBoundedBody, readPilotConfig, telegramUpdateSchema, validWebhookSecret } from '@/modules/agent-capture/telegram';
@@ -99,7 +100,7 @@ export async function POST(request: Request) {
       const since = firstFailure.get(id) ?? now;
       firstFailure.set(id, since);
       // Mai il contenuto del messaggio nei log ordinari.
-      const name = error instanceof Error ? error.name : 'unknown';
+      const name = diagnosticKind(error);
       if (now - since >= GIVE_UP_MS) {
         firstFailure.delete(id);
         console.error('[telegram] aggiornamento non elaborato da dieci minuti: smetto di chiederne la riconsegna', { error: name });

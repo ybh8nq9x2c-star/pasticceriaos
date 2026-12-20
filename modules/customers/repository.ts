@@ -4,7 +4,7 @@
 
 import { createClient } from '@/lib/supabase/server';
 import { readAllPages } from '@/lib/supabase/paging';
-import { mapSupabaseError, NotFoundError } from '@/lib/errors';
+import { DatabaseError, mapSupabaseError, NotFoundError } from '@/lib/errors';
 import type { CustomerOrderStatus } from '@/lib/database.types';
 import type { CustomerOrder, CustomerOrderListItem } from './types';
 import type { CreateCustomerOrderInput, ReschedulePickupInput } from './schemas';
@@ -100,14 +100,11 @@ export async function listOrders(orgId: string, includeClosed = false): Promise<
 /** Una descrizione scritta a mano può riferirsi a più clienti. La scelta resta all'operatore. */
 export async function openOrdersByItem(orgId: string, description: string): Promise<CustomerOrder[]> {
   const supabase = await createClient();
-  const { data, error } = await supabase.from('customer_orders')
-    .select('*, customer_order_items!inner(*, recipes(name))')
-    .eq('organization_id', orgId)
-    .not('status', 'in', '(delivered,cancelled)')
-    .ilike('customer_order_items.description', description.replace(/[\\%_]/gu, '\\$&'))
-    .order('pickup_date').order('id').limit(4);
-  if (error) throw mapSupabaseError(error);
-  return (data ?? []).map(toOrder);
+  const { data, error } = await supabase.rpc('pickup_open_by_item' as never, {
+    p_org: orgId, p_description: description,
+  } as never);
+  if (error) throw new DatabaseError('Ricerca dei ritiri non riuscita.');
+  return ((data ?? []) as unknown[]).map(toOrder);
 }
 
 export async function listOrdersForDate(orgId: string, pickupDate: string): Promise<CustomerOrder[]> {
@@ -159,14 +156,12 @@ export async function getOrderById(id: string): Promise<CustomerOrder> {
 // già spostato o consegnato il ritiro dopo la rilettura della proposta.
 export async function patchPickupTime(orgId: string, input: ReschedulePickupInput): Promise<boolean> {
   const supabase = await createClient();
-  const patch = supabase.from('customer_orders').update({ pickup_time: input.time })
-    .eq('organization_id', orgId).eq('id', input.orderId).eq('customer_name', input.customerName)
-    .eq('pickup_date', input.date).eq('status', input.status);
-  const { data, error } = await (input.previousTime === null
-    ? patch.is('pickup_time', null)
-    : patch.eq('pickup_time', input.previousTime)).select('id');
-  if (error) throw mapSupabaseError(error);
-  return data?.length === 1;
+  const { data, error } = await supabase.rpc('pickup_reschedule_if_current' as never, {
+    p_org: orgId, p_order: input.orderId, p_name: input.customerName, p_date: input.date,
+    p_status: input.status, p_previous: input.previousTime, p_time: input.time,
+  } as never);
+  if (error) throw new DatabaseError('Modifica del ritiro non riuscita.');
+  return data === true;
 }
 
 export async function patchStatus(id: string, status: CustomerOrderStatus, previous: CustomerOrderStatus): Promise<void> {

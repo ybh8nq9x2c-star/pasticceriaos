@@ -10,6 +10,7 @@
 // se il processo cade Meta riconsegna). Vocali, foto e PDF rispondono subito 200
 // e si elaborano dopo: la deduplica sul wamid rende innocua ogni riconsegna.
 // =============================================================================
+import { diagnosticKind } from '@/modules/whatsapp/errors';
 import { after } from 'next/server';
 import { handleInbound, type EngineDeps } from '@/modules/whatsapp/engine';
 import { createTransport, metaConfigFromEnv, parseWebhook, readBounded, verifyChallenge, verifySignature, type Inbound } from '@/modules/whatsapp/meta';
@@ -37,7 +38,7 @@ async function run(messages: Inbound[], deps: EngineDeps): Promise<void> {
       await handleInbound(message, deps);
     } catch (error) {
       // Mai il contenuto del messaggio nei log ordinari.
-      console.error('[whatsapp] messaggio non elaborato', { kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
+      console.error('[whatsapp] messaggio non elaborato', { kind: message.kind, error: diagnosticKind(error) });
     }
   }
 }

@@ -20,7 +20,7 @@ import 'server-only';
 import { ZodError } from 'zod';
 import { AppError } from '@/lib/errors';
 import type { ActionContext, DdtCard, Receipt, SimulationView } from './contract';
-import { isTechnical, logTechnical } from './errors';
+import { diagnosticCode, diagnosticKind, isTechnical, logTechnical } from './errors';
 import type { Draft, Frame } from './frames';
 import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, applyWrite, channelRule, previewWrite, userMessage, type Prepared } from './registry';
 import * as repo from './repository';
@@ -145,7 +145,7 @@ export async function settleProposal(proposal: repo.ProposalRow, role: string, c
       if (refused?.status !== 'failed') return { outcome: 'taken', current: refused ?? await repo.getProposal(claimed.id) };
       return { outcome: 'failed', message };
     }
-    console.error('[whatsapp] applicazione fallita', { proposal: claimed.id, action: claimed.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
+    console.error('[whatsapp] applicazione fallita', { action: claimed.action_id, error: diagnosticKind(error), ...(isTechnical(error) ? { code: diagnosticCode(error) } : {}) });
     if (isIdempotent(claimed.action_id, prepared.result.resolved)) {
       // La scrittura può essere avvenuta: resta in carico e il recupero la verifica con la stessa chiave.
       await repo.transitionProposal(claimed.id, from, { payload: { ...stored, applying: prepared.result.resolved, interrupted: true } satisfies StoredPayload });
@@ -243,7 +243,7 @@ export async function recoverProposal(proposal: repo.ProposalRow, role: string, 
     }
     if (!isKnown(error) && !(error instanceof ActionRefused)) {
       if (retry) await repo.transitionProposal(proposal.id, from, { payload: stored });
-      console.error('[whatsapp] recupero fallito', { proposal: proposal.id, action: proposal.action_id, error: error instanceof Error ? error.name : 'unknown', ...(isTechnical(error) ? { code: (error as { pgCode?: string }).pgCode || 'senza_codice' } : {}) });
+      console.error('[whatsapp] recupero fallito', { action: proposal.action_id, error: diagnosticKind(error), ...(isTechnical(error) ? { code: diagnosticCode(error) } : {}) });
       return { outcome: 'again' };
     }
     const message = `Un'operazione rimasta senza risposta non risulta registrata: ${channelRule(error) ? FORBIDDEN_REPLY[channelRule(error)!] : error instanceof ActionRefused ? error.message : userMessage(error)}`;

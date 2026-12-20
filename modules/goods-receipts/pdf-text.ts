@@ -28,8 +28,8 @@ export async function extractPdfText(file: File): Promise<string> {
       | PdfParseFn
       | { default: PdfParseFn };
     pdfParse = typeof mod === 'function' ? mod : mod.default;
-  } catch (err) {
-    console.error('[goods-receipts] pdf-parse non disponibile', err);
+  } catch {
+    console.error('[goods-receipts] pdf-parse non disponibile');
     throw new BusinessRuleError(
       'Lettura PDF non disponibile su questo server. Aggiungi le righe manualmente.',
     );
@@ -38,8 +38,8 @@ export async function extractPdfText(file: File): Promise<string> {
   try {
     const result = await pdfParse(buffer);
     return result.text ?? '';
-  } catch (err) {
-    console.error('[goods-receipts] estrazione testo PDF fallita', err);
+  } catch {
+    console.error('[goods-receipts] estrazione testo PDF fallita');
     throw new BusinessRuleError(
       'PDF non leggibile (scansione o formato non supportato). Puoi comunque registrare il ricevimento manualmente.',
     );

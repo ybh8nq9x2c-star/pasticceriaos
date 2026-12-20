@@ -283,8 +283,8 @@ function prepareDdtLines(
 async function tryArchive(file: File, orgId: string): Promise<string | null> {
   try {
     return await uploadCommercialDocument(file, orgId, 'delivery_note');
-  } catch (err) {
-    console.error('[goods-receipts] archiviazione DDT fallita', err);
+  } catch {
+    console.error('[goods-receipts] archiviazione DDT fallita');
     return null;
   }
 }
@@ -297,8 +297,8 @@ async function tryArchive(file: File, orgId: string): Promise<string | null> {
 async function touchReceipt(receiptId: string, lineId?: string): Promise<void> {
   try {
     await repo.patchReceipt(receiptId, lineId ? { last_line_id: lineId, last_line_at: new Date().toISOString() } : {});
-  } catch (err) {
-    console.error('[goods-receipts] aggiornamento ultimo salvataggio fallito', err);
+  } catch {
+    console.error('[goods-receipts] aggiornamento ultimo salvataggio fallito');
   }
 }
 
@@ -480,8 +480,8 @@ export async function acquireDocument(raw: unknown, file: File): Promise<Acquire
       },
       parsed ? ddtLines(parsed) : [],
     );
-  } catch (err) {
-    console.error('[goods-receipts] registrazione documento fallita', err);
+  } catch {
+    console.error('[goods-receipts] registrazione documento fallita');
   }
 
   if (documentId && !receipt.source_document_id) {
@@ -950,7 +950,7 @@ async function rememberItemLink(
       supplierId: receipt.supplier_id, itemKey, itemCode: line.sku, itemDescription: line.raw_product_name.slice(0, 300), productId,
     });
   } catch (error) {
-    console.error('[goods-receipts] collegamento articolo-fornitore non salvato', { code: (error as { pgCode?: string })?.pgCode ?? 'senza_codice' });
+    console.error('[goods-receipts] collegamento articolo-fornitore non salvato', { code: error instanceof Error ? 'tecnico' : 'sconosciuto' });
   }
 }
 
@@ -1011,7 +1011,7 @@ export async function resolveLineProduct(raw: unknown): Promise<void> {
       .eq('id', product.id)
       .is('barcode', null);
     if (error) {
-      console.error('[goods-receipts] salvataggio barcode su prodotto fallito', error);
+      console.error('[goods-receipts] salvataggio barcode su prodotto fallito');
     }
   }
 }
@@ -1060,7 +1060,7 @@ export async function createProductFromLine(raw: unknown): Promise<void> {
       .from('ingredient_products')
       .update({ barcode })
       .eq('id', created.id);
-    if (error) console.error('[goods-receipts] set barcode su nuovo prodotto fallito', error);
+    if (error) console.error('[goods-receipts] set barcode su nuovo prodotto fallito');
   }
 
   await repo.patchLine(input.lineId, {

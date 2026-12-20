@@ -185,3 +185,5 @@
 154_pilot_access.sql
 155_pilot_two_orgs.sql
 156_pilot_continuity.sql
+157_pilot_telegram_input.sql
+158_channel_private_lookup.sql

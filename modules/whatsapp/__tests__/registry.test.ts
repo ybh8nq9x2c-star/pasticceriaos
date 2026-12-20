@@ -10,13 +10,13 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(82);
+    expect(ACTIONS.size).toBe(88);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
       // ADR 015: la matrice è esplicita. Consultazioni a chi fa parte dell'organizzazione,
       // scritture a chi può scrivere anche dal sito; il viewer non scrive mai.
-      expect(action.roles, action.id).toEqual(id === 'analytics.period_result' ? ['owner']
+      expect(action.roles, action.id).toEqual(['analytics.period_result','analytics.telegram_quotes','analytics.telegram_report','purchases.history'].includes(id) ? ['owner']
         : action.kind === 'read' ? ['owner', 'baker', 'viewer'] : ['owner', 'baker']);
       if (id.startsWith('analytics.')) expect(action.kind).toBe('read');
       expect(action.effects.length, id).toBeGreaterThan(15);
@@ -30,6 +30,7 @@ describe('registro delle azioni WhatsApp', () => {
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
       'analytics.period_result', 'analytics.production_need', 'analytics.stock_value',
+      'analytics.telegram_production', 'analytics.telegram_quotes', 'analytics.telegram_report', 'analytics.telegram_sales', 'analytics.telegram_stock_delta',
       'bookings.assign_recipe', 'bookings.balance', 'bookings.coverage', 'bookings.create', 'bookings.payment', 'bookings.plan', 'bookings.query', 'bookings.reschedule', 'bookings.set_status',
       'catalog.add_from_document', 'catalog.ingredient_info',
       'costs.recipe_change', 'costs.recipe_margin',
@@ -39,7 +40,7 @@ describe('registro delle azioni WhatsApp', () => {
       'inventory.count', 'inventory.expiring', 'inventory.low_stock', 'inventory.movements', 'inventory.stock', 'inventory.waste',
       'orders.cancel', 'orders.draft_create', 'orders.from_plan', 'orders.send', 'orders.shared_place', 'orders.status',
       'production.allergens', 'production.apply_template', 'production.coverage', 'production.make_preparation', 'production.output_actual', 'production.oven_availability', 'production.oven_check', 'production.oven_profile_save', 'production.plan_check', 'production.plan_complete', 'production.plan_move', 'production.plan_set', 'production.plan_view', 'production.preparations', 'production.quick_produce', 'production.requirements', 'production.simulate',
-      'purchases.spend', 'queue.causes', 'quotes.decide', 'quotes.query', 'quotes.save',
+      'purchases.history', 'purchases.spend', 'queue.causes', 'quotes.decide', 'quotes.query', 'quotes.save',
       'receipts.open', 'receipts.open_from_document', 'receipts.practice', 'receipts.practice_open', 'receipts.prepare_shared', 'receipts.query', 'receipts.receive_all', 'receipts.receive_document', 'receipts.record', 'receipts.record_without_order',
       'recipes.import', 'recipes.set_yield', 'recipes.view', 'sales.receipts', 'sales.record', 'sales.summary', 'sales.top_products', 'summary.today',
     ]);

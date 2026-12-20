@@ -8,6 +8,7 @@ import { cache } from 'react';
 import { requireOrgId, requireSession } from '@/modules/identity/service';
 import { requireSupplierSession } from '@/modules/identity/workspace';
 import { createClient } from '@/lib/supabase/server';
+import { documentByDigest } from './private-lookup';
 import {
   uploadCommercialDocument, getDocumentSignedUrl, supplierDocumentPath, storeSupplierDocument,
   removeSupplierDocument, getSupplierDocumentSignedUrl,
@@ -742,15 +743,7 @@ export async function supplierUploadDocument(raw: unknown, file?: File | null): 
   // Stesso file già inviato a questo cliente (risposta persa, doppio tocco): si completa quello.
   const findSent = async () => {
     if (!sha) return null;
-    const { data, error: twinErr } = await supabase
-      .from('commercial_documents')
-      .select('id, storage_path, marketplace_order_id')
-      .eq('organization_id', mo.customer_org_id)
-      .eq('uploaded_by_org_id', supplierOrgId)
-      .eq('content_sha256', sha)
-      .maybeSingle();
-    if (twinErr) throw mapSupabaseError(twinErr);
-    return data;
+    return documentByDigest(mo.customer_org_id, sha, supplierOrgId);
   };
   const complete = async (doc: { id: string; storage_path: string | null; marketplace_order_id: string | null }): Promise<SupplierDocumentOutcome> => {
     if (doc.marketplace_order_id !== mo.id) {

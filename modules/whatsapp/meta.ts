@@ -10,6 +10,7 @@
 //     presente) e dal numero (`wa_id`) quando Meta lo comunica.
 // Nessuna regola di dominio qui: solo protocollo.
 // =============================================================================
+import { channelFetch } from '../agent-capture/channel-fetch';
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
 
@@ -234,7 +235,7 @@ export async function readBounded(message: Request | Response, limit: number): P
   }
 }
 
-export function createTransport(config: MetaConfig, fetcher: typeof fetch = globalThis.fetch): Transport {
+export function createTransport(config: MetaConfig, fetcher: typeof fetch = channelFetch): Transport {
   const root = `${config.graphUrl}/${config.graphVersion}`;
   const auth = { authorization: `Bearer ${config.accessToken}` };
   return {

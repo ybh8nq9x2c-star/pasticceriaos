@@ -11,6 +11,7 @@ import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { sha256OfFile } from '@/lib/file-hash';
 import { uploadCommercialDocument } from '@/lib/storage';
 import { createClient } from '@/lib/supabase/server';
+import { documentByDigest } from './private-lookup';
 import { requireOrgId } from '@/modules/identity/service';
 import { lineTimestamps } from './line-order';
 
@@ -59,11 +60,9 @@ export async function archivePracticeDocument(raw: unknown, file: File) {
   const input = practiceDocumentSchema.parse(raw);
   const supabase = await createClient<GeneratedDatabase>();
   const sha = await sha256OfFile(file);
-  const byFile = () => supabase.from('commercial_documents')
-    .select('id, storage_path, document_status').eq('organization_id', orgId).eq('content_sha256', sha).maybeSingle();
-  const { data: same, error: sameErr } = await byFile();
-  if (sameErr) throw mapSupabaseError(sameErr);
-  let doc = same;
+  const byFile = () => documentByDigest(orgId, sha);
+  const same = await byFile();
+  let doc: Pick<NonNullable<typeof same>, 'id' | 'storage_path' | 'document_status'> | null = same;
   if (!doc) {
     const storagePath = await uploadCommercialDocument(file, orgId, 'delivery_note');
     const { data, error } = await supabase.from('commercial_documents').insert({
@@ -77,7 +76,7 @@ export async function archivePracticeDocument(raw: unknown, file: File) {
     }).select('id, storage_path, document_status').single();
     if (error) {
       // Due aperture simultanee dello stesso file: l'indice unico ne lascia passare una.
-      const { data: again } = await byFile();
+      const again = await byFile();
       if (!again) throw mapSupabaseError(error);
       doc = again;
     } else {

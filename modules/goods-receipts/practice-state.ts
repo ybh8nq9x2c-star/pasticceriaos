@@ -11,6 +11,7 @@ import type { ReceiptStatus, UnitOfMeasure } from '@/lib/database.types';
 import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
 import { createClient } from '@/lib/supabase/server';
 import { requireOrgId } from '@/modules/identity/service';
+import { documentByDigest, receiptMatches } from '@/modules/documents/private-lookup';
 import { getPracticeDocument, type PracticeDocumentView } from '@/modules/documents/practice';
 import * as repo from './repository';
 import { documentQuantity, type SheetLine } from './ddt-practice';
@@ -193,12 +194,8 @@ export async function practiceOfDocument(documentId: string): Promise<{ id: stri
  */
 export async function practiceByIdentity(supplierId: string, number: string, date: string): Promise<PracticeState | null> {
   const orgId = await requireOrgId();
-  const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.from('commercial_documents').select('id')
-    .eq('organization_id', orgId).eq('document_type', 'delivery_note').eq('supplier_id', supplierId)
-    .ilike('document_number', number.trim()).eq('document_date', date).order('created_at').limit(5);
-  if (error) throw mapSupabaseError(error);
-  for (const d of data ?? []) {
+  const data = await receiptMatches(orgId, number, { supplier: supplierId, date });
+  for (const d of data) {
     const practice = await practiceOfDocument(d.id);
     if (practice) return loadPractice(practice.id, d.id);
   }
@@ -225,20 +222,14 @@ export async function receiptDocuments(receiptId: string): Promise<string[]> {
 /** Il documento archiviato con questa impronta, se c'è (lo stesso file rimandato). */
 export async function documentBySha(sha: string): Promise<string | null> {
   const orgId = await requireOrgId();
-  const supabase = await createClient<GeneratedDatabase>();
-  const { data, error } = await supabase.from('commercial_documents').select('id')
-    .eq('organization_id', orgId).eq('content_sha256', sha).eq('document_type', 'delivery_note').limit(1);
-  if (error) throw mapSupabaseError(error);
-  return data?.[0]?.id ?? null;
+  const doc = await documentByDigest(orgId, sha);
+  return doc?.document_type === 'delivery_note' ? doc.id : null;
 }
 
 /** Prima le pratiche aperte. Se esiste un unico DDT già chiuso, mostra la ricevuta e gli eventuali prezzi da completare. */
 export async function findPracticeByNumber(number: string): Promise<{ receiptId: string; documentId: string | null }[]> {
   const orgId = await requireOrgId();
-  const supabase = await createClient<GeneratedDatabase>();
-  const { data: docs, error } = await supabase.from('commercial_documents').select('id')
-    .eq('organization_id', orgId).eq('document_type', 'delivery_note').ilike('document_number', number.trim()).limit(5);
-  if (error) throw mapSupabaseError(error);
+  const docs = await receiptMatches(orgId, number, 'documents');
   const found: { receiptId: string; documentId: string | null }[] = [];
   let closed: { receiptId: string; documentId: string } | null = null;
   for (const d of docs ?? []) {
@@ -252,11 +243,8 @@ export async function findPracticeByNumber(number: string): Promise<{ receiptId:
   }
   if (found.length > 0) return found.slice(0, 3);
   if (closed) return [closed];
-  const { data, error: rErr } = await supabase.from('purchase_receipts').select('id')
-    .eq('organization_id', orgId).ilike('ddt_number', number.trim()).not('source_document_id', 'is', null)
-    .in('status', ['draft', 'expected', 'partial', 'discrepancy']).order('created_at', { ascending: false }).limit(3);
-  if (rErr) throw mapSupabaseError(rErr);
-  return (data ?? []).map((r) => ({ receiptId: r.id, documentId: null }));
+  const data = await receiptMatches(orgId, number, 'receipts');
+  return data.map((r) => ({ receiptId: r.id, documentId: null }));
 }
 
 /** Gli ALTRI DDT di un ricevimento (oltre a quello d'origine), per mostrarli e aprirli nell'app. */

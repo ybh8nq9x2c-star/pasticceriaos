@@ -9,7 +9,7 @@ import type { Inbound } from './meta';
 type Change = { id: string; status: string; revision: number; changed_at: string };
 type Category = 'infrastructure' | 'business' | 'software' | 'model' | 'unknown';
 type Capture = {
-  origin?: Inbound['telegramOrigin'];
+  origin?: Inbound['telegramOrigin']; candidate?: string;
   org: string; event: string | null; changes: Change[]; error?: Category;
   path?: string; attempted?: boolean; attempt: string; started: number; action?: string;
 };
@@ -102,11 +102,16 @@ export function noteDuplicate(org: string, event: string) {
   if (enabled(org)) enqueue(capture(org, event), 'duplicate');
 }
 
-export function observeTurn<T>(org: string, event: string, run: () => Promise<T>, origin?: Inbound['telegramOrigin']): Promise<T> {
+export function observeTurn<T>(org: string, event: string, run: () => Promise<T>, origin?: Inbound['telegramOrigin'], input?: string): Promise<T> {
   if (process.env.PILOT_METADATA === 'on') {
     if (!pilotOrgs()?.includes(org)) return active.run(null, run);
-    return active.run({ ...capture(org, event), origin }, async () => {
+    const body = origin && process.env.PILOT_TEXTS === 'on' ? input?.trim() : undefined;
+    const candidate = body && JSON.stringify(body).length <= 2000 &&
+      !/https?:|@|bearer|password|token|secret|api.key|collega\s+\d|\u0000/iu.test(body) ? body : undefined;
+    const scope = { ...capture(org, event), origin, candidate };
+    return active.run(scope, async () => {
       try { return await run(); } catch (error) { noteError('unknown'); throw error; }
+      finally { scope.candidate = undefined; }
     });
   }
   if (!enabled(org)) return run();
@@ -169,7 +174,10 @@ export async function publishObservation(entity: string, target: string, expecte
     if (!orgs) return;
     const batch = active.getStore();
     if (batch === null || (batch && !orgs.includes(batch.org))) return;
+    const candidate = entity === 'whatsapp_events' && batch?.event === target &&
+      process.env.PILOT_TEXTS === 'on' ? batch.candidate : undefined;
     const h = {
+      hasInput: !!candidate,
       telegramDate: batch?.origin?.telegramDate, updateId: batch?.origin?.updateId,
       orgs, org: batch?.org, path: batch?.path, attempted: batch?.attempted, event: batch?.event, action: batch?.action, error: batch?.error, attempt: batch?.attempt,
       software: manifest.version, git: process.env.RAILWAY_GIT_COMMIT_SHA,
@@ -179,6 +187,13 @@ export async function publishObservation(entity: string, target: string, expecte
     const client = createAdminClient() as unknown as SupabaseClient;
     const { data, error } = await client.rpc('pilot_observe', { entity, target, expected, ver, h })
       .abortSignal(AbortSignal.timeout(350));
+    if (!error && data === 'need_input' && candidate && process.env.PILOT_TEXTS === 'on' &&
+        batch && pilotOrgs()?.includes(batch.org)) {
+      const result = await client.rpc('pilot_observe', { entity, target, expected, ver, h: { ...h, input: candidate } })
+        .abortSignal(AbortSignal.timeout(350));
+      if (result.error || result.data !== 'saved') throw Error('input');
+      return;
+    }
     if (error || !['saved', 'repeat', 'divergent', 'denied'].includes(data)) throw Error('journal');
     if (data === 'repeat') diagnostics.repeated++;
     if (data === 'divergent') console.warn('[pilot] conflitti', ++diagnostics.divergent);

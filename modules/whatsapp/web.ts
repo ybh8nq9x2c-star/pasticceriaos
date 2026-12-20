@@ -20,6 +20,7 @@
 // (fornitori, impostazioni) valgono identici.
 // =============================================================================
 import 'server-only';
+import { diagnosticKind } from './errors';
 import { createHash } from 'node:crypto';
 import { after } from 'next/server';
 import { z } from 'zod';
@@ -260,7 +261,7 @@ export async function retryWebMessage(rawClientId: string, deps: WebDeps = {}, v
     else {
       const run = async () => {
         try { await retryConcluded(job.message, event.id, engine, WEB_LEASE_MS); } catch (error) {
-          console.error('[web-agent] ripresa non conclusa: resta al recupero', { error: error instanceof Error ? error.name : 'unknown' });
+          console.error('[web-agent] ripresa non conclusa: resta al recupero', { error: diagnosticKind(error) });
         }
       };
       // La riapertura avviene subito (il pannello vede «sto leggendo»); la lettura dopo la risposta.
@@ -321,7 +322,7 @@ function runAfterResponse(message: Inbound, eventId: string, engine: EngineDeps)
       await processAcquired(message, eventId, engine, WEB_LEASE_MS);
     } catch (error) {
       // Mai il contenuto nei log.
-      console.error('[web-agent] lettura dopo la risposta non conclusa: la riprende il recupero', { error: error instanceof Error ? error.name : 'unknown' });
+      console.error('[web-agent] lettura dopo la risposta non conclusa: la riprende il recupero', { error: diagnosticKind(error) });
     }
   };
   try { after(job); } catch { trackWebBackground(job()); }
@@ -420,7 +421,7 @@ export async function sweepWeb(deps: WebDeps = {}): Promise<WebSweepReport> {
         else { await processAcquired(job.message, event.id, engine, WEB_LEASE_MS); report.resumed += 1; }
       } catch (error) {
         report.failed += 1;
-        console.error('[web-agent] recupero: evento non ripreso', { error: error instanceof Error ? error.name : 'unknown' });
+        console.error('[web-agent] recupero: evento non ripreso', { error: diagnosticKind(error) });
       }
     }
   };
@@ -439,7 +440,7 @@ export async function sweepWebSoon(deps: WebDeps = {}): Promise<void> {
   if (sweeping || nowMs - lastSweep < SWEEP_EVERY_MS) return;
   lastSweep = nowMs;
   sweeping = sweepWeb(deps).catch((error) => {
-    console.error('[web-agent] recupero non riuscito', { error: error instanceof Error ? error.name : 'unknown' });
+    console.error('[web-agent] recupero non riuscito', { error: diagnosticKind(error) });
   });
   try { await sweeping; } finally { sweeping = null; }
 }

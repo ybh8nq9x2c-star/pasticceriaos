@@ -1,5 +1,6 @@
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { z } from 'zod';
+import { channelFetch } from './channel-fetch';
 import { MAX_VOICE_BYTES } from './transcribe';
 
 const BASE = 'https://api.telegram.org';
@@ -109,7 +110,7 @@ export function createTelegramClient(token: string, base: string = BASE) {
     let response: Response | undefined;
     let failure: TelegramSendFailure;
     try {
-      response = await fetch(base + '/bot' + token + '/' + method, {
+      response = await channelFetch(base + '/bot' + token + '/' + method, {
         ...requestOptions(),
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
@@ -154,7 +155,7 @@ export function createTelegramClient(token: string, base: string = BASE) {
       }).safeParse(result);
       if (!file.success || /\.{1,2}$/u.test(file.data.file_path.split('/')[1])) return null;
       try {
-        const response = await fetch(base + '/file/bot' + token + '/' + file.data.file_path, requestOptions(30_000));
+        const response = await channelFetch(base + '/file/bot' + token + '/' + file.data.file_path, requestOptions(30_000));
         if (!response.ok) {
           await response.body?.cancel();
           return null;

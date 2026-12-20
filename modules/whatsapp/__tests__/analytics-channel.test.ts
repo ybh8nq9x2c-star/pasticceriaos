@@ -1,4 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { addDays } from '@/lib/business-calendar';
 import { currentChannelStore } from '@/lib/supabase/channel-context';
 import type { ActionContext } from '../contract';
 import type { Inbound, OutMessage } from '../meta';
@@ -6,11 +7,17 @@ import { handleInbound, type EngineDeps } from '../engine';
 import { applyWrite, previewWrite, readAnswer } from '../registry';
 import { mintChannelJwt, runAsMember } from '../session';
 import { openWebThread } from '../web';
-import { CATALOG, TODAY } from './fixtures';
+import { CATALOG, CTX, TODAY } from './fixtures';
+import { interpret } from '../interpret';
+import * as operational from '../operational-reads';
+import { CLARIFY_READ } from '../consultation';
+import { claudeDepsFromEnv } from '../claude';
+import * as understanding from '../understand';
 import { summary, topProducts } from '../handlers/sales';
 import { sale } from '../handlers/counter';
 
 const f = vi.hoisted(() => ({
+  claimReply: vi.fn(), previous: vi.fn(), purchase: vi.fn(), daily: vi.fn(),
   session: vi.fn(), result: vi.fn(), demand: vi.fn(), stock: vi.fn(), products: vi.fn(), top: vi.fn(), units: vi.fn(),
   membership: vi.fn(), atDelivery: vi.fn(), claim: vi.fn(), expire: vi.fn(), insert: vi.fn(), getLink: vi.fn(),
   patch: vi.fn(), lookup: vi.fn(), revoke: vi.fn(), history: vi.fn(), proposals: vi.fn(), recovery: vi.fn(),
@@ -23,14 +30,18 @@ vi.mock('@/modules/sales/demand', () => ({ getDemandAnalytics: f.demand }));
 vi.mock('@/modules/inventory/analytics', () => ({ getStockAnalytics: f.stock }));
 vi.mock('@/modules/sales/analytics', () => ({
   getProductsByRecipeIds: f.products, getTopProducts: f.top, getUnitsSold: f.units, getSalesRegime: async () => ({ regime: 'pos' }),
-  getSalesDaily: async () => [{ receipts: 1, coverage: 'complete', amountMissing: 0, grossAmount: 12, netAmount: 12, unitsLinked: 5, unitsUnlinked: 0 }],
+  getSalesDaily: f.daily,
+}));
+vi.mock('@/modules/documents/purchase-history', async original => ({
+  ...await original<typeof import('@/modules/documents/purchase-history')>(),getPurchaseHistory:f.purchase,
 }));
 vi.mock('../catalog', () => ({ loadCatalog: async () => CATALOG }));
 vi.mock('../repository', () => ({
   getMembershipRole: f.atDelivery, getMemberRole: f.membership, getLink: f.getLink, ensureWebLink: f.getLink,
-  findActiveLink: f.lookup, insertEvent: f.insert, patchEvent: f.patch, completeClaimed: f.claim,
+  claimTelegramReply: f.claimReply, findActiveLink: f.lookup, insertEvent: f.insert, patchEvent: f.patch, completeClaimed: f.claim,
   countRecentEvents: async () => 1, touchLink: vi.fn(), expireProposals: f.expire,
   insertProposal: f.proposals, listApplyingProposals: f.recovery, revokeOpenProposals: f.revoke,
+  previousEvent: f.previous, recentEvents: async () => [],
   listThreadEvents: f.history, listMemberProposals: async () => [], listProposalsByIds: async () => [],
   listAcquiredWork: async () => ({ expired: [], resume: [] }),
 }));
@@ -46,14 +57,31 @@ const result = { ...input, days: 1, verifiedDays: 1, resultCents: 3204, resultPc
   energyCents: 1500, wasteCents: 200, otherCostsCents: 3416, expenseDetails: [{ label: 'Affitto e spese del locale', cents: 3416 }], estimated: true, warnings: ['Un dato stimato.'] };
 const asTelegram = <T>(fn: () => Promise<T>) => runAsMember({ userId: member.userId, email: null, surface: 'telegram' }, fn);
 
-async function ask(text: string) {
+async function ask(text: string, telegramOrigin?: Inbound['telegramOrigin'], beforeSend?: () => void) {
   const out: OutMessage[] = [];
   const deps: EngineDeps = {
     now: () => now, channel: 'telegram', mimo: null,
+    transport: { send: async (_, m) => { beforeSend?.(); out.push(m); return true; }, media: async () => null },
+  };
+  const msg: Inbound = { telegramOrigin, wamid: 'telegram:7:1', kind: 'text', rawType: 'text', userId: link.wa_user_id, text,
+    phone: null, phoneNumberId: 'telegram', profileName: null, buttonId: null, media: null };
+  await handleInbound(msg, deps);
+  return out;
+}
+
+async function askWithOptions(text: string, options: { image?: boolean; claude?: EngineDeps['claude'] } = {}) {
+  const out: OutMessage[] = [];
+  const deps: EngineDeps = {
+    now: () => now, channel: 'telegram', mimo: null, claude: options.claude,
     transport: { send: async (_, m) => { out.push(m); return true; }, media: async () => null },
   };
   const msg: Inbound = { wamid: 'telegram:7:1', kind: 'text', rawType: 'text', userId: link.wa_user_id, text,
     phone: null, phoneNumberId: 'telegram', profileName: null, buttonId: null, media: null };
+  if (options.image) {
+    msg.kind = 'image';
+    msg.text = null;
+    msg.media = { id: 'foto-test', caption: text, mime: 'image/jpeg', sha256: null, filename: null };
+  }
   await handleInbound(msg, deps);
   return out;
 }
@@ -69,7 +97,17 @@ beforeEach(() => {
   f.getLink.mockResolvedValue(link);
   f.insert.mockResolvedValue({ event, duplicate: false });
   f.claim.mockResolvedValue(true);
+  f.claimReply.mockImplementation(async row => row);
+  f.patch.mockResolvedValue(undefined);
   f.result.mockResolvedValue(result);
+  f.daily.mockImplementation(async (from:string,to:string)=>{
+    const rows=[];
+    for (let day=from; day<=to; day=addDays(day,1)) rows.push({day,receipts:1,reversedReceipts:0,reversedAmount:0,coverage:'complete',
+      amountMissing:0,grossAmount:12,netAmount:12,unitsLinked:5,unitsUnlinked:0});
+    return rows;
+  });
+  f.previous.mockResolvedValue(null);
+  f.purchase.mockResolvedValue({ delivery:{ count:3,cents:4280,missing:0,undated:0 }, invoice:{count:1,cents:4280,missing:0,undated:0} });
 });
 afterEach(() => { vi.unstubAllEnvs(); vi.resetAllMocks(); });
 
@@ -107,6 +145,57 @@ describe('accesso ai riepiloghi dell’agente', () => {
     expect(answer.offers).toEqual([]);
     expect(f.result).not.toHaveBeenCalled();
   });
+  it.each([
+    'Solo le due Mandorle. Dammi i kg separati e totali e il valore dei lotti.',
+    'Per 100 cornetti alla crema, quanta farina serve nel solo impasto? Calcola anche il burro con dosi frazionabili.',
+    'Confronta le consegne e le fatture di ottobre. Che errore farei se le sommassi come acquisti diversi?',
+  ])('mantiene in sola lettura tutto il turno «%s»', async body => {
+    const out = await ask(body);
+    expect(out[0]).toMatchObject({ type: 'text', body: expect.stringMatching(/consultazione|pesata|DDT per data di consegna/u) });
+    if (body.startsWith('Confronta')) {
+      expect(f.purchase).toHaveBeenCalledWith({from:'2026-10-01', to:'2026-10-31', basis:'both'});
+      expect(out[0].body).toContain('due volte');
+    }
+    expect(out.every(message => message.type === 'text')).toBe(true);
+    expect(f.expire).not.toHaveBeenCalled();
+    expect(f.recovery).not.toHaveBeenCalled();
+    expect(f.proposals).not.toHaveBeenCalled();
+  });
+
+  it('scarta anche una proposta restituita da un percorso specializzato', async () => {
+    const writes = interpret('Ho contato 3 kg di burro', CTX);
+    expect(writes[0].type).toBe('write');
+    const route = vi.spyOn(operational, 'operationalRequest').mockReturnValueOnce(writes);
+    try {
+      expect(await ask('Quanti kg di burro restano?')).toEqual([{ type: 'text', body: CLARIFY_READ }]);
+      expect(route).toHaveBeenCalledOnce();
+      expect(f.proposals).not.toHaveBeenCalled();
+    } finally { route.mockRestore(); }
+  });
+
+  it('una domanda in didascalia non avvia il ricevimento', async () => {
+    const out = await askWithOptions('Quanto burro abbiamo ricevuto a ottobre?', { image: true });
+    expect(out).toEqual([{ type: 'text', body: expect.stringContaining('senza allegati') }]);
+    expect(f.recovery).not.toHaveBeenCalled();
+    expect(f.proposals).not.toHaveBeenCalled();
+  });
+
+  it('la decisione del modello non può trasformare la domanda in un conteggio', async () => {
+    const claude = claudeDepsFromEnv({ CHANNEL_TEXT_AI: 'haiku', CHANNEL_ANTHROPIC_API_KEY: 'test' } as NodeJS.ProcessEnv);
+    claude.create = async () => { throw new Error('simulazione offline'); };
+    const phrase = 'Ho contato 3 kg di burro';
+    const outcomes = interpret(phrase, CTX);
+    expect(outcomes[0].type).toBe('write');
+    const decision = vi.spyOn(understanding, 'decide').mockReturnValue({ kind: 'present', outcomes, phrase });
+    try {
+      const out = await askWithOptions('Come mai il dato di ieri è così basso?', { claude });
+      expect(decision).toHaveBeenCalled();
+      expect(out).toEqual([{ type: 'text', body: CLARIFY_READ }]);
+      expect(f.recovery).not.toHaveBeenCalled();
+      expect(f.proposals).not.toHaveBeenCalled();
+    } finally { decision.mockRestore(); }
+  });
+
   it('la richiesta non entra mai nei percorsi di conferma e recupero', async () => {
     const out = await ask('Quanto abbiamo guadagnato oggi?');
     expect(f.result).toHaveBeenCalledWith(TODAY, TODAY);
@@ -117,6 +206,43 @@ describe('accesso ai riepiloghi dell’agente', () => {
     expect(f.recovery).not.toHaveBeenCalled();
     expect(f.expire).not.toHaveBeenCalled();
     expect(f.proposals).not.toHaveBeenCalled();
+  });
+  it('mantiene quattro letture, ricalcola il confronto e ignora le bozze aperte', async()=>{
+    const turns=['Quanto ho fatturato a ottobre?', 'E a settembre?', 'Qual è la differenza percentuale?', 'E considerando solo i fine settimana?'];
+    f.result.mockImplementation(async (from:string)=>({...result,revenueCents:from.startsWith('2026-10')?10000:8000}));
+    for (const [i,body] of turns.entries()) {
+      const row={...event,id:'test-'+i,created_at:new Date(now.getTime()-(4-i)*1000).toISOString()};
+      f.insert.mockResolvedValueOnce({event:row,duplicate:false});
+      const answer=await ask(body);
+      expect(answer).toHaveLength(1);
+      expect(answer[0]).toMatchObject({type:'text',analyticsAudience:'owner'});
+      if (i===2) expect(answer[0].body).toContain('-20%');
+      if (i===3) expect(answer[0].body).toContain('sabato e domenica');
+      const saved=f.patch.mock.calls.find(([id,patch])=>id===row.id && patch.transcript?.queryContext)?.[1];
+      expect(saved.transcript.queryContext).not.toHaveProperty('text');
+      f.previous.mockResolvedValue({...row,...saved,status:'done',reply_sent:true});
+    }
+    expect(f.revoke).not.toHaveBeenCalled();
+    expect(f.expire).not.toHaveBeenCalled();
+    expect(f.proposals).not.toHaveBeenCalled();
+    expect(f.recovery).not.toHaveBeenCalled();
+  });
+  it('non permette accesso al conto economico o ai documenti con permessi di lettore',async()=>{
+    for (const body of ['Quanto ho fatturato a settembre?', 'Quante fatture abbiamo ricevuto a ottobre?']){
+      f.membership.mockResolvedValue({role:'viewer',email:null});
+      const out=await ask(body);
+      expect(out[0].body).toMatch(/titolare/i);
+    }
+    expect(f.result).not.toHaveBeenCalled();
+    expect(f.purchase).not.toHaveBeenCalled();
+  });
+  it('un errore di copertura non attiva una lettura di oggi o un recupero operativo',async()=>{
+    f.daily.mockResolvedValueOnce([]);
+    const [answer]=await ask('Quanti scontrini ho emesso dal 2 al 5 settembre?');
+    expect(answer.body).toContain('incompleta');
+    expect(f.daily).toHaveBeenCalledOnce();
+    expect(f.daily).toHaveBeenCalledWith('2026-09-02','2026-09-05');
+    expect(f.recovery).not.toHaveBeenCalled();
   });
   it('nei dati incompleti non inventa un utile', async () => {
     f.result.mockResolvedValueOnce({ ...result, resultCents: null, resultPct: null, warnings: ['Mancano i prezzi.'] });
@@ -148,6 +274,15 @@ describe('accesso ai riepiloghi dell’agente', () => {
     expect(out[0].body).toContain('Invia le altre operazioni a parte');
     expect(f.result).not.toHaveBeenCalled();
     expect(f.recovery).not.toHaveBeenCalled();
+    expect(f.proposals).not.toHaveBeenCalled();
+  });
+  it.each(['text', 'button'])('non raddoppia la consegna Telegram già in corso (%s)', async kind => {
+    const reply = [{ type: 'text', body: 'Risposta già salvata' }];
+    f.insert.mockResolvedValueOnce({ duplicate: true, event: { ...event, kind, status: 'done', reply_sent: false, reply } });
+    f.claimReply.mockResolvedValueOnce(null);
+    expect(await ask('Utile di ieri')).toEqual([]);
+    expect(f.claimReply).toHaveBeenCalledOnce();
+    expect(f.result).not.toHaveBeenCalled();
     expect(f.proposals).not.toHaveBeenCalled();
   });
   it('ricontrolla il titolare alla consegna e alla riconsegna senza revocare proposte indipendenti', async () => {
@@ -196,4 +331,35 @@ describe('accesso ai riepiloghi dell’agente', () => {
     expect(missing).toContain('• Quantità per unità di vendita non disponibili.');
     expect(missing).not.toContain('• Pezzi venduti: 5');
   });
+});
+
+import { publishObservation } from '../learning';
+const probe = vi.hoisted(() => vi.fn());
+vi.mock('@/lib/supabase/admin', () => ({createAdminClient: () => ({rpc: probe})}));
+it('analisi Telegram senza testo operativo, acquisizione autorizzata separata', async () => {
+  const org = '00000000-0000-4000-8000-000000000001';
+  vi.stubEnv('PILOT_ORG_IDS', org + ',' + recipe);
+  vi.stubEnv('PILOT_METADATA', 'on');
+  vi.stubEnv('PILOT_TEXTS', 'on');
+  f.session.mockResolvedValue({...member,organizationId:org});
+  f.lookup.mockResolvedValue({...link, organization_id: org});
+  f.getLink.mockResolvedValue({...link, organization_id: org});
+  f.insert.mockResolvedValue({ event:{...event,organization_id:org}, duplicate:false });
+  const steps:string[]=[];
+  probe.mockImplementation((_,p) => ({abortSignal:async()=>{
+    await Promise.resolve();
+    steps.push(p.h.input?'testo':'metadati');
+    return {data:p.h.input?'saved':'need_input'};
+  }}));
+  const send = async () => {await publishObservation('whatsapp_events',event.id,'done',null);return true;};
+  f.claim.mockImplementation(send);
+  f.patch.mockImplementation(async (_,p)=>{if(p.status==='done')await send()});
+  const question = 'Quanto ho guadagnato oggi?';
+  const [reply]=await ask(question,{telegramDate:Math.floor(now.getTime()/1000),updateId:1},()=>steps.push('invio'));
+  expect(steps).toEqual(['metadati','testo','invio']);
+  expect(reply.body).toContain('32,04 €');
+  expect(f.result).toHaveBeenCalledOnce();
+  expect(f.proposals).not.toHaveBeenCalled();
+  expect(JSON.stringify(f.patch.mock.calls)).not.toContain(question);
+  expect(probe.mock.calls.map(x=>x[1].h.input)).toEqual([undefined,question]);
 });

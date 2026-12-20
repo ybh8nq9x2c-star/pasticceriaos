@@ -10,6 +10,7 @@ import { parseStoredVatCheck } from '@/modules/fiscal/document-vat';
 import { usableSupplierName } from '@/modules/goods-receipts/supplier-names';
 import { lineTimestamps } from './line-order';
 import { createClient } from '@/lib/supabase/server';
+import { documentByDigest } from './private-lookup';
 import { mapSupabaseError, NotFoundError } from '@/lib/errors';
 import { READ_PAGE, chunked, exactCount, readAllPages } from '@/lib/supabase/paging';
 import type { DocumentType, DocumentStatus, AnomalyType, UnitOfMeasure, DocumentLineSource, ReadingCoverage, Json } from '@/lib/database.types';
@@ -163,10 +164,8 @@ export async function findTwins(
   const found = new Map<string, Omit<DocumentTwin, 'linesCount'>>();
 
   if (key.sha) {
-    const { data, error } = await supabase.from('commercial_documents').select(cols)
-      .eq('organization_id', orgId).eq('content_sha256', key.sha);
-    if (error) throw mapSupabaseError(error);
-    for (const d of data ?? []) found.set(d.id, { ...toTwin(d), relation: 'same_file' });
+    const d = await documentByDigest(orgId, key.sha);
+    if (d) found.set(d.id, { ...toTwin(d), relation: 'same_file' });
   }
   if (key.supplierId && key.date && normNumber(key.number) !== '') {
     const { data, error } = await supabase.from('commercial_documents').select(cols)

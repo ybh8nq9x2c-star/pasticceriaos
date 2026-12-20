@@ -13,6 +13,7 @@
 // Più righe della stessa operazione finiscono in UN quadro (una sola conferma);
 // operazioni diverse restano proposte distinte.
 // =============================================================================
+import { consultation, protectConsultation } from './consultation';
 import { recipeInput, recipeRequest } from './recipe-guide';
 import type { UnitOfMeasure } from '@/lib/database.types';
 import {
@@ -2302,6 +2303,11 @@ export function ddtPriceRequest(text: string): Outcome[] | null {
 }
 
 export function interpret(text: string, ctx: InterpretContext): Outcome[] {
+  const outcomes = interpretRequest(text, ctx);
+  return consultation(text) ? protectConsultation(outcomes) : outcomes;
+}
+
+function interpretRequest(text: string, ctx: InterpretContext): Outcome[] {
   const ddtPrices = ddtPriceRequest(text);
   if (ddtPrices) return ddtPrices;
   const invoice = invoiceRequest(text);

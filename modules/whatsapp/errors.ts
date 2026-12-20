@@ -38,8 +38,25 @@ export function reasonOf(error: unknown): string {
   return TECHNICAL;
 }
 
+// name e code possono arrivare da SDK o risposte esterne. Non registrarli alla cieca.
+export function diagnosticKind(error: unknown): string {
+  if (error instanceof DatabaseError) return 'DatabaseError';
+  if (error instanceof ZodError) return 'ZodError';
+  if (error instanceof AppError) return 'AppError';
+  if (error instanceof Error) {
+    if (error.name === 'TimeoutError' || error.name === 'AbortError') return 'timeout';
+    return error instanceof TypeError ? 'TypeError' : 'Error';
+  }
+  return 'unknown';
+}
+
+export function diagnosticCode(error: unknown): string {
+  const code = error instanceof DatabaseError ? error.pgCode : null;
+  return typeof code === 'string' && /^(?:[0-9A-Z]{5}|PGRST[0-9]{3})$/.test(code) ? code : 'senza_codice';
+}
+
 /** Traccia per chi fa assistenza: dove, quale azione, quale codice. Mai il testo dell'errore. */
 export function logTechnical(where: string, action: string, error: unknown): void {
   if (!isTechnical(error)) return;
-  console.error('[whatsapp] errore tecnico del database', { where, action, code: (error as DatabaseError).pgCode || 'senza_codice' });
+  console.error('[whatsapp] errore tecnico del database', { where, action, code: diagnosticCode(error) });
 }

@@ -61,7 +61,7 @@ import { siteLink } from './site-link';
 import { findMentions } from './resolve';
 import { runAsMember } from './session';
 import { legacyInterpretation, REENTER, UNCERTAIN, isInterrupted, recoverProposal, refusal, settleProposal, type StoredPayload } from './settle';
-import { isTechnical, logTechnical } from './errors';
+import { diagnosticKind, isTechnical, logTechnical } from './errors';
 import { isPhraseActive, isTextAiActive, photoGoesToClaude, transcribePhoto, type ClaudeDeps } from './claude';
 import { decide, deepReasons, describeTopic, isHypotheticalPlan, storedUnderstanding, understand, type TextContext } from './understand';
 import { MAX_PHRASE_CHARS, keepsQuestion, looksLikeQuestion, phraseKey, rephrase, rereadPhrase, storedPhrase, unrecognised, type PhraseRecord } from './phrase';
@@ -73,6 +73,10 @@ import { workshopIntent } from './workshop';
 import { recipeInput, recipeRequest, recipeSheets } from './recipe-guide';
 import { parseRecipeBlocks } from './recipe-blocks';
 import { chooseRecipeLink, importQuestion, recipeFrom, recipeOutline, reviewRecipe } from './recipe-review';
+import { consultation, protectConsultation } from './consultation';
+import { queryPeriod, type QueryPeriod } from './query-period';
+import { callsFor, planQuery, possibleFollowUp, respectsPeriod, wantsQuery } from './query-plan';
+import { readMemory, type QueryMemory } from './query-model';
 import { correctionSignal, operationalRefusal, previousRequests } from './misunderstanding';
 
 export interface EngineDeps {
@@ -134,6 +138,9 @@ interface StoredPending { field: string; frame?: Frame; index?: number; options?
 const blank = (o: Outcome): boolean => o.type === 'unknown' && !o.explained;
 
 interface Turn {
+  /** Vincolo fissato sul testo originale prima del recupero delle scritture. */
+  readOnly?: true;
+  calendar?: QueryPeriod;
   practiceTap?: boolean;
   deps: EngineDeps;
   link: repo.LinkRow;
@@ -164,6 +171,7 @@ const FRAME_ACTION: Record<Frame['kind'], string> = {
 
 /** Ogni proposta nuova porta l'evento del turno che l'ha creata: se quell'evento si rielabora, si ritrova (e non si duplica). */
 const insertProposal = async (turn: Turn, row: Omit<Parameters<typeof repo.insertProposal>[0], 'originEventId'>) => {
+  if (turn.readOnly) throw new Error('Proposta vietata durante una consultazione');
   const proposal = await repo.insertProposal({ ...row, payload: { ...(row.payload as StoredPayload), interpretationVersion: 2 }, originEventId: turn.event.id });
   turn.created.push(proposal.id);
   if (proposal.kind === 'choice' && ['quotes.query', 'bookings.balance'].includes(proposal.action_id)) {
@@ -248,7 +256,16 @@ export async function handleInbound(message: Inbound, deps: EngineDeps): Promise
   if (event.link_id !== link.id) return 'handled';
   if (link.channel === 'telegram') noteDuplicate(link.organization_id, event.id);
   // Riconsegna: se la risposta non era partita la rimando identica, senza rielaborare.
-  if (event.status === 'done') return resendStored(link, message, event, deps);
+  if (event.status === 'done') {
+    // Durante il primo invio (compresa l'attesa di Learning) il webhook deve riprovare.
+    if (channel === 'telegram' && (event.kind === 'text' || event.kind === 'button') &&
+        !event.reply_sent && Array.isArray(event.reply)) {
+      const owned = await repo.claimTelegramReply(event, STALE_MS);
+      if (!owned) return 'busy';
+      return resendStored(link, message, owned, deps);
+    }
+    return resendStored(link, message, event, deps);
+  }
   // Media acquisito (Telegram): lo elabora chi ne ha la presa in carico, o il recupero; mai una riconsegna.
   if (isAcquired(event)) return 'handled';
   // Ancora in lavorazione da meno di due minuti: non parte una seconda elaborazione.
@@ -273,7 +290,8 @@ interface Fence { claimedAt: string; created: string[] }
 async function processEvent(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
   if (link.channel !== (deps.channel ?? 'whatsapp') || event.link_id !== link.id || event.organization_id !== link.organization_id) return 'handled';
   if (link.channel !== 'telegram') return runTurn(message, link, event, deps, fence);
-  return observeTurn(link.organization_id, event.id, () => runTurn(message, link, event, deps, fence), message.telegramOrigin);
+  return observeTurn(link.organization_id, event.id, () => runTurn(message, link, event, deps, fence), message.telegramOrigin,
+    link.channel === 'telegram' && message.kind === 'text' ? message.text ?? undefined : undefined);
 }
 
 async function runTurn(message: Inbound, link: repo.LinkRow, event: repo.EventRow, deps: EngineDeps, fence?: Fence): Promise<InboundOutcome> {
@@ -301,7 +319,7 @@ async function runTurn(message: Inbound, link: repo.LinkRow, event: repo.EventRo
   } catch (error) {
     noteError(isTechnical(error) ? 'infrastructure' : error instanceof AppError || error instanceof ZodError ? 'business' : 'software');
     // Nessun contenuto del messaggio nei log ordinari.
-    console.error('[whatsapp] elaborazione fallita', { event: event.id, kind: message.kind, error: error instanceof Error ? error.name : 'unknown' });
+    console.error('[whatsapp] elaborazione fallita', { kind: message.kind, error: diagnosticKind(error) });
     // «Non ho eseguito nessuna operazione» deve restare vero: le proposte nate prima dell'errore non restano
     // confermabili (chat o sito). L'evento resta salvato (`failed`): non si dice «non ho registrato nulla».
     await repo.supersedeProposals(created).catch(() => undefined);
@@ -352,8 +370,15 @@ async function resendStored(
   const reply = event.reply as OutMessage[];
   const messages = select ? select(reply) : reply;
   const sent = messages.length > 0 && await deliver(deps.transport, recipient, messages);
-  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  await deliveryResult(deps, event, sent);
   return afterDelivery(sent, event, deps);
+}
+
+async function deliveryResult(deps: EngineDeps, event: repo.EventRow, sent: boolean) {
+  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  else if (deps.channel === 'telegram' && (event.kind === 'text' || event.kind === 'button') && event.processed_at) {
+    await repo.releaseTelegramReply(event.id, event.processed_at);
+  }
 }
 
 async function deliver(transport: Transport, to: { phone: string | null; userId: string | null }, messages: OutMessage[]): Promise<boolean> {
@@ -364,12 +389,17 @@ async function deliver(transport: Transport, to: { phone: string | null; userId:
 
 /** Chiude l'evento. Con una presa in carico, solo se è ancora di questo tentativo; altrimenti si ritira. */
 async function closeEvent(event: repo.EventRow, patch: { status: 'done' | 'failed'; reply?: OutMessage[]; reply_sent?: boolean }, fence?: Fence): Promise<boolean> {
+  const completedAt = new Date().toISOString();
   if (!fence) {
-    await repo.patchEvent(event.id, patch);
+    await repo.patchEvent(event.id, { ...patch, processed_at: completedAt });
+    event.processed_at = completedAt;
     return true;
   }
-  if (await repo.completeClaimed(event.id, fence.claimedAt, patch)) return true;
-  console.warn('[whatsapp] presa in carico superata: il tentativo non risponde', { event: event.id });
+  if (await repo.completeClaimed(event.id, fence.claimedAt, patch, completedAt)) {
+    event.processed_at = completedAt;
+    return true;
+  }
+  console.warn('[whatsapp] presa in carico superata: il tentativo non risponde');
   await repo.supersedeProposals(fence.created);
   return false;
 }
@@ -390,7 +420,7 @@ async function finish(
   // La risposta si salva PRIMA dell'invio: se il canale la perde, la riconsegna la ritrova.
   if (!(await closeEvent(event, { status: 'done', reply: messages, reply_sent: false }, fence))) return true;
   const sent = await deliver(deps.transport, to, messages);
-  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  await deliveryResult(deps, event, sent);
   return sent;
 }
 
@@ -403,7 +433,7 @@ async function withhold(
   if (!(await closeEvent(event, { status: 'done', reply: notice, reply_sent: false }, fence))) return true;
   console.info('[whatsapp] risposta trattenuta', { reason: gate });
   const sent = await deliver(deps.transport, to, notice);
-  if (sent) await repo.patchEvent(event.id, { reply_sent: true });
+  await deliveryResult(deps, event, sent);
   return sent;
 }
 
@@ -517,7 +547,7 @@ export async function resendAcquired(
   if (!claimed?.link_id) return false;
   const link = await repo.getLink(claimed.link_id);
   if (!link) return false;
-  console.info('[whatsapp] risposta non partita: nuovo invio dal recupero', { event: event.id });
+  console.info('[whatsapp] risposta non partita: nuovo invio dal recupero');
   await resendStored(link, message, claimed, deps, select);
   return true;
 }
@@ -535,7 +565,7 @@ export async function expireAcquired(message: Inbound, event: repo.EventRow, dep
     notice = text(await settleRetake(link!, event) === 'confirmed' ? acquiredConfirmedNotice(event.kind) : acquiredGiveUpNotice(event.kind));
   }
   if (!(await repo.failAcquired(event, [notice]))) return false; // ripreso o chiuso da un altro nel frattempo
-  console.info('[whatsapp] media acquisito non concluso: chiuso dal recupero', { event: event.id });
+  console.info('[whatsapp] media acquisito non concluso: chiuso dal recupero');
   if (await deliver(deps.transport, recipient, [notice])) await repo.patchEvent(event.id, { reply_sent: true });
   return true;
 }
@@ -607,9 +637,79 @@ async function beginOperations(turn: Turn): Promise<void> {
   await recoverInterrupted(turn);
 }
 
-async function consultAnalytics(turn: Turn, body: string, attachment = false): Promise<boolean> {
+async function consultQuery(turn:Turn, body:string, message:Inbound, legacy: ReturnType<typeof interpretAnalytics>) {
+  if (turn.link.channel !== 'telegram' || !isChannelRole(turn.role) || !body.trim()) return false;
+  const calendar=queryPeriod(body,turn.today);
+  const reading=consultation(body) || wantsQuery(body,calendar);
+  const follow=possibleFollowUp(body,calendar);
+  if (!reading && !legacy && !follow) return false;
+  if (legacy && 'reply' in legacy && !legacy.reply.startsWith('Indica un periodo')) return false;
+  if (legacy && 'actionId' in legacy && legacy.actionId==='analytics.production_need') {
+    if (!respectsPeriod(legacy.actionId,legacy.payload,calendar,turn.today)) {
+      turn.out.push(text('Per la produzione prevista indica un solo giorno valido.')); return true;
+    }
+    return false;
+  }
+  const who = {linkId:turn.link.id,userId:turn.link.user_id,organizationId:turn.link.organization_id,role:turn.role};
+  const origin=message.telegramOrigin;
+  let previous:QueryMemory|undefined;
+  if (follow) {
+    try {
+      previous=readMemory(await repo.previousEvent(turn.event,turn.link.id),turn.event,turn.now.getTime(),who,turn.catalog,origin);
+    } catch (error) { logTechnical('filo','queryContext',error); }
+  }
+  if (!reading && !legacy && !previous?.plan.pending) return false;
+  const result=planQuery(body,calendar,turn.catalog,previous);
+  if (!result) {
+    if (legacy && 'actionId' in legacy && !respectsPeriod(legacy.actionId,legacy.payload,calendar,turn.today)) {
+      turn.out.push(text(calendar.issue ?? 'Questa lettura non copre il periodo richiesto. Indica una data o un intervallo diverso.'));
+      return true;
+    }
+    if (reading) {
+      turn.readOnly=true;
+      if (calendar.explicit) turn.calendar=calendar;
+    }
+    return false;
+  }
+  turn.readOnly=true;
+  const {plan,ask,prior,limit}=result;
+  if (plan?.periods.some(p=>p.to>turn.today)) {
+    turn.out.push(text('Per i dati storici scegli un periodo che termini entro oggi.')); return true;
+  }
+  try {
+    if (ask) turn.out.push(text(ask));
+    else if (plan) {
+      const ctx=await contextFor(turn,randomUUID(),null);
+      const lines:string[]=[];
+      let owner=false;
+      for (const {actionId,payload} of callsFor(plan,turn.today)) {
+        noteAction(actionId);
+        if (!ACTIONS.get(actionId)?.roles.includes('viewer')) owner=true;
+        const answer=await readAnswer(actionId,payload,turn.role,ctx);
+        lines.push(...answer.lines);
+      }
+      if (limit) lines.push(limit);
+      turn.out.push({type:'text',body:lines.join('\n'),analyticsAudience:owner?'owner':'member'});
+    }
+    if (plan) {
+      const queryContext:QueryMemory={...who, version:1, plan, prior, sent:origin?.telegramDate, update:origin?.updateId};
+      // Conserva il normale testo acquisito, mai il testo di Analisi nel contesto per il modello.
+      const typed = !legacy && message.kind==='text' && !turn.event.transcript?.text
+        ? {text:body,issues:[],status:'leggibile',source:'typed'} : {};
+      await saveContext(turn,{...typed,queryContext}).catch(err=>logTechnical('filo','salvaQuery',err));
+    }
+  } catch (error) {
+    noteError(isTechnical(error)?'infrastructure':error instanceof AppError || error instanceof ZodError?'business':'software');
+    logTechnical('lettura','query',error);
+    turn.out.push(text(userMessage(error)));
+  }
+  return true;
+}
+
+async function consultAnalytics(turn: Turn, body: string, attachment = false, message?:Inbound): Promise<boolean> {
   if (turn.link.channel === 'whatsapp') return false;
   const question = interpretAnalytics(body, { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay });
+  if (message && await consultQuery(turn, body, message, question)) return true;
   if (!question) return false;
   if (!('reply' in question)) noteAction(question.actionId);
   if (attachment || 'reply' in question) {
@@ -626,6 +726,12 @@ async function consultAnalytics(turn: Turn, body: string, attachment = false): P
     logTechnical('lettura', question.actionId, error);
     turn.out.push(text(userMessage(error)));
   }
+  return true;
+}
+
+function readOnlyCaption(turn: Turn, caption?: string | null): boolean {
+  if (turn.link.channel !== 'telegram' || !caption || !consultation(caption)) return false;
+  turn.out.push(text('Per consultare i dati scrivi la domanda senza allegati. Non ho aperto operazioni sul documento.'));
   return true;
 }
 
@@ -656,14 +762,16 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
   }
   if (message.kind !== 'text' && message.kind !== 'audio') {
     if (message.media?.caption && await consultAnalytics(turn, message.media.caption, true)) return;
+    if (readOnlyCaption(turn, message.media?.caption)) return;
     await beginOperations(turn);
   }
   switch (message.kind) {
     case 'button': return onButton(turn, message.buttonId ?? '');
     case 'text': {
       const body = (message.text ?? '').trim();
-      if (await consultAnalytics(turn, body)) return;
-      await beginOperations(turn);
+      if (await consultAnalytics(turn, body, false, message)) return;
+      if (turn.readOnly || (turn.link.channel === 'telegram' && consultation(body))) turn.readOnly = true;
+      else await beginOperations(turn);
       if (/^\s*collega\s+\d{4}\s?\d{4}\s*$/iu.test(body)) {
         const chat = (turn.deps.channel ?? 'whatsapp') !== 'whatsapp';
         turn.out.push(text(`${chat ? 'Questa chat è già collegata' : 'Questo numero è già collegato'} alla tua pasticceria.`));
@@ -681,8 +789,9 @@ async function dispatch(turn: Turn, message: Inbound): Promise<void> {
     case 'audio': {
       const transcript = await readMedia(turn, message, 'audio');
       if (!transcript) return;
-      if (await consultAnalytics(turn, transcript.text)) return;
-      await beginOperations(turn);
+      if (await consultAnalytics(turn, transcript.text, false, message)) return;
+      if (turn.readOnly || (turn.link.channel === 'telegram' && consultation(transcript.text))) turn.readOnly = true;
+      else await beginOperations(turn);
       turn.out.push(text(`🎙️ «${transcript.text.replace(/\s+/gu, ' ').trim()}»`));
       return onText(turn, transcript.text);
     }
@@ -852,6 +961,9 @@ async function onText(turn: Turn, body: string): Promise<void> {
     turn.out.push(text('Non riesco a leggere questa simulazione. Riprova con giorno, quantità e ricetta.'));
     return;
   }
+  // Una consultazione non completa una bozza, non cambia il giorno del piano
+  // e non sceglie una voce di un menu precedente.
+  if (turn.readOnly) return routeText(turn, body, []);
   const open = (await repo.listOpenProposals(turn.link.id)).filter(p => !legacyInterpretation(p));
   if (turn.link.channel === 'telegram' && await telegramRecipeTurn(turn, body, open)) {
     notePath('recipes');
@@ -907,6 +1019,24 @@ async function replyToFormats(turn: Turn, proposal: repo.ProposalRow, body: stri
   return true;
 }
 
+function specificRequest(body: string, context: { today: string; catalog: Catalog; defaultDay: string | null }) {
+  return ddtPriceRequest(body) ?? invoiceRequest(body) ?? protectedStockRequest(body, context)
+    ?? invoicePriceRequest(body, context.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
+}
+
+async function consultText(turn: Turn, body: string): Promise<void> {
+  notePath('routing');
+  const context = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
+  const hint = channelReply(body);
+  if (hint) { turn.out.push(text(hint)); return; }
+  const specific = specificRequest(body, context);
+  if (specific) return presentAll(turn, specific, null);
+  if (!commercialMessage(body) && await aiText(turn, body, [])) return;
+  const outcomes = interpret(body, { ...context, previous: await previousTopic(turn), defaultDay: turn.hintDay ?? await spokenDay(turn) });
+  const again = outcomes.every(unrecognised) ? await freePhrase(turn, body) : null;
+  await presentAll(turn, again?.outcomes ?? outcomes, null);
+}
+
 async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Promise<void> {
   const bare = fold(body).replace(/[^\p{L}\d ]+/gu, ' ').replace(/\s+/gu, ' ').trim();
 
@@ -920,6 +1050,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
     }
     return;
   }
+  if (turn.readOnly) return consultText(turn, body);
   // Una risposta scritta non conferma mai una scrittura: serve il pulsante.
   if (CONFIRM_WORDS.test(bare)) {
     const waiting = open.find((p) => p.kind === 'write' && !p.pending);
@@ -1033,8 +1164,7 @@ async function routeText(turn: Turn, body: string, open: repo.ProposalRow[]): Pr
     }
   }
   const context = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
-  const stock = protectedStockRequest(body, context);
-  const specific = ddtPriceRequest(body) ?? invoiceRequest(body) ?? stock ?? invoicePriceRequest(body, turn.catalog) ?? workshopIntent(body, context) ?? operationalRequest(body, context);
+  const specific = specificRequest(body, context);
   if (specific) {
     // Conserva i divieti e i comandi citati anche su un percorso specializzato.
     const unsafe = specific.some(o => o.type === 'write' || o.type === 'choice' || o.type === 'ask');
@@ -1367,7 +1497,11 @@ async function aiText(turn: Turn, body: string, open: repo.ProposalRow[]): Promi
       if (decision.kind === 'answer') return false;
     }
   }
-  if (decision.kind === 'present') { await presentRequest(turn, decision.outcomes, open); return true; }
+  if (decision.kind === 'present') {
+    if (turn.readOnly) await presentAll(turn, decision.outcomes, null);
+    else await presentRequest(turn, decision.outcomes, open);
+    return true;
+  }
   if (decision.kind === 'clarify') { turn.out.push(text(decision.question)); return true; }
   if (decision.kind === 'answer' && waiting && !newTopic(body) && await answer(turn, waiting, body)) return true;
   if ((claude.textMode === 'hybrid' || claude.textMode === 'haiku') && isHypotheticalPlan(body) && !keepsQuestion(direct)) {
@@ -1711,6 +1845,14 @@ async function showScenario(turn: Turn, frame: Scenario, draft: Draft, mode: 'si
 }
 
 async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string | null): Promise<void> {
+  // Vale anche per una parafrasi del modello e per i percorsi specializzati.
+  if (turn.readOnly) outcomes = protectConsultation(outcomes);
+  const calendar=turn.calendar;
+  if (calendar && outcomes.some(o=>o.type==='read' && !respectsPeriod(o.draft.actionId,o.draft.payload,calendar,turn.today))) {
+    turn.out.push(text(calendar.issue ?? 'Questa consultazione non copre il periodo richiesto. Non ho usato i dati di oggi.'));
+    return;
+  }
+  const firstReply = turn.out.length;
   const skipped: string[] = [];
   const unknown: Extract<Outcome, { type: 'unknown' }>[] = [];
   // Più domande da un solo messaggio (un vocale lungo): una alla volta. Due domande aperte insieme si rubavano la
@@ -1735,6 +1877,16 @@ async function presentAll(turn: Turn, outcomes: Outcome[], sourceEventId: string
     if (plain.length > 0) turn.out.push(text(acted || skipped.length > 0 || explained.length > 0 ? `Non ho capito: ${plain.map((u) => `«${u}»`).join(', ')}.` : HELP));
   }
   if (skipped.length > 0) turn.out.push(text('Non ho registrato:', ...skipped.map((s) => `• ${s}`)));
+  if (turn.readOnly && turn.out.length>firstReply+1) {
+    // Un solo testo per il turno analitico, mantenendo il vincolo di visibilità più restrittivo.
+    const replies=turn.out.slice(firstReply);
+    if (replies.every(r=>r.type==='text')) {
+      const body=[...new Set(replies.map(r=>r.body))].join('\n\n');
+      const audience=analyticsAudience(replies);
+      if (body.length<=3900) turn.out.splice(firstReply,replies.length,
+        {type:'text',body,...(audience ? {analyticsAudience:audience} : {})});
+    }
+  }
   for (const outcome of outcomes) {
     if (outcome.type === 'read') noteAction(outcome.draft.actionId);
   }
@@ -1769,19 +1921,20 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       try {
         // Un pulsante precedente o un testo riformulato non possono aggirare il turno
         // isolato, che associa alle cifre il vincolo per la riconsegna e la cronologia.
-        if (outcome.draft.actionId.startsWith('analytics.')) {
+        if (outcome.draft.actionId.startsWith('analytics.') || outcome.draft.actionId==='purchases.history') {
           turn.out.push(text(ANALYTICS_READ_ONLY));
           return;
         }
         const answer = await readAnswer(outcome.draft.actionId, outcome.draft.payload, turn.role, await contextFor(turn, randomUUID(), sourceEventId));
         // Alla consultazione manca un dato della persona: la domanda resta aperta, la risposta breve la rifà.
         if (answer.ask) {
+          if (turn.readOnly) { turn.out.push(text(...answer.lines)); return; }
           await askFrame(turn, { type: 'ask', question: answer.lines.join('\n'), pending: { field: answer.ask.field, frame: answer.ask.frame }, notes: [] }, sourceEventId);
           return;
         }
         // Niente pulsanti verso scritture che il ruolo non può fare («È Brioche» a chi è in sola lettura); la
         // simulazione del piano resta: per chi è in sola lettura diventa la consultazione senza salvataggio.
-        const offers = answer.offers.filter((o) => o.actionId === PLAN_CHECK || (ACTIONS.get(o.actionId)?.roles ?? []).some((r) => r === turn.role));
+        const offers = turn.readOnly ? [] : answer.offers.filter((o) => o.actionId === PLAN_CHECK || (ACTIONS.get(o.actionId)?.roles ?? []).some((r) => r === turn.role));
         if (offers.length === 0) {
           const phrased = naturalAnswer(turn.wording, { dati: answer.lines.join('\n') });
           turn.out.push(phrased ? text(phrased) : text(...answer.lines));
@@ -1834,6 +1987,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
       return;
     }
     case 'ask':
+      if (turn.readOnly) { turn.out.push(text(outcome.question)); return; }
       await askFrame(turn, outcome, sourceEventId);
       return;
     case 'write':
@@ -1842,7 +1996,7 @@ async function present(turn: Turn, outcome: Exclude<Outcome, { type: 'ignored' |
         return;
       }
       // Simulazione chiesta da chi è in sola lettura: la stessa risposta, senza il pulsante che salva.
-      if (outcome.draft.actionId === PLAN_CHECK && turn.role === 'viewer') {
+      if (outcome.draft.actionId === PLAN_CHECK && (turn.readOnly || turn.role === 'viewer')) {
         await present(turn, { type: 'read', draft: { actionId: SIMULATE, payload: outcome.draft.payload } }, sourceEventId);
         return;
       }
@@ -3075,6 +3229,8 @@ async function onRecipes(turn: Turn, body: string, sourceEventId: string | null,
 async function onMedia(turn: Turn, caption: string | null, transcript: StoredTranscript, sourceEventId: string = turn.event.id, acceptCut = false): Promise<void> {
   const body = transcript.text;
   const said = (caption ?? '').trim();
+  // Una didascalia può arrivare anche durante la lettura del documento.
+  if (readOnlyCaption(turn, said)) return;
   const eventId = sourceEventId;
   const ictx = { today: turn.today, catalog: turn.catalog, defaultDay: turn.hintDay };
 

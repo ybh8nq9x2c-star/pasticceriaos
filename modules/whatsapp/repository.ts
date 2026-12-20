@@ -12,7 +12,7 @@ import { noteProposal, publishObservation } from './learning';
 import type { Receipt } from './contract';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { createAdminClient } from '@/lib/supabase/admin';
-import { BusinessRuleError, mapSupabaseError } from '@/lib/errors';
+import { BusinessRuleError, DatabaseError, mapSupabaseError } from '@/lib/errors';
 
 // Le tabelle 088 non sono nei tipi generati (lib/database.types.ts si rigenera
 // dal DB, non si edita a mano): qui il client è volutamente non tipizzato.
@@ -55,7 +55,8 @@ export interface EventRow {
   /**
    * Fine elaborazione (`done` / `failed`). Per un evento ACQUISITO e ancora `received` (Telegram, media: vedi
    * `claimEvent`) è l'istante della presa in carico: chi lo elabora lo tiene per `leaseMs`, poi può riprenderlo
-   * un altro. Nessuna colonna nuova: un evento `received` non ha altrimenti un `processed_at`.
+   * un altro. Per testo e pulsanti Telegram conclusi con risposta da inviare, data anche l'ultimo tentativo
+   * di consegna. Un esito negativo esplicito libera subito la presa (null).
    */
   processed_at?: string | null;
 }
@@ -110,29 +111,35 @@ export interface ProposalRow {
 }
 
 // ── Collegamenti ─────────────────────────────────────────────────────────────
-export async function findActiveLink(sender: { channel?: LinkChannel; waUserId: string | null; waPhone: string | null }): Promise<LinkRow | null> {
-  const channel = sender.channel ?? 'whatsapp';
-  // Prima l'identificativo business-scoped (sempre presente), poi il numero. Sempre dentro il canale del mittente.
-  for (const [column, value] of [['wa_user_id', sender.waUserId], ['wa_phone', sender.waPhone]] as const) {
-    if (!value) continue;
-    const { data, error } = await db().from('whatsapp_links').select('*').eq('status', 'active').eq('channel', channel).eq(column, value).maybeSingle();
-    if (error) throw mapSupabaseError(error);
-    if (data) return data as LinkRow;
-  }
-  return null;
+// Le identità esterne viaggiano solo nel corpo POST. In caso di errore non
+// ripetere la ricerca con filtri GET né propagare dettagli restituiti dal gateway.
+type Sender = { channel?: LinkChannel; waUserId: string | null; waPhone: string | null };
+type Lookup = 'channel_sender_lookup' | 'channel_delivery_lookup' | 'channel_media_lookup';
+
+async function privateLookup<T>(name: Lookup, params: Record<string, unknown>): Promise<T | null> {
+  try {
+    const { data, error } = await db().rpc(name, params, { get: false });
+    if (!error) return (data as T | null) ?? null;
+  } catch { /* Il trasporto può includere la richiesta nell'eccezione. */ }
+  throw new DatabaseError('Ricerca del canale non riuscita.');
 }
 
-/** L'ultimo collegamento CHIUSO di questa identità: serve solo a dire al mittente perché non vale più. */
-export async function findLastRevokedLink(sender: { channel?: LinkChannel; waUserId: string | null; waPhone: string | null }): Promise<LinkRow | null> {
+function findSender(sender: Sender, revoked: boolean): Promise<LinkRow | null> {
   const channel = sender.channel ?? 'whatsapp';
-  for (const [column, value] of [['wa_user_id', sender.waUserId], ['wa_phone', sender.waPhone]] as const) {
-    if (!value) continue;
-    const { data, error } = await db().from('whatsapp_links').select('*').eq('status', 'revoked').eq('channel', channel).eq(column, value)
-      .order('revoked_at', { ascending: false }).limit(1).maybeSingle();
-    if (error) throw mapSupabaseError(error);
-    if (data) return data as LinkRow;
-  }
-  return null;
+  const phone = channel === 'whatsapp' ? sender.waPhone : null;
+  if (!sender.waUserId && !phone) return Promise.resolve(null);
+  return privateLookup<LinkRow>('channel_sender_lookup', {
+    p_channel: channel, p_sender: sender.waUserId ?? null, p_phone: phone ?? null, p_revoked: revoked,
+  });
+}
+
+export function findActiveLink(sender: Sender): Promise<LinkRow | null> {
+  return findSender(sender, false);
+}
+
+/** L'ultimo collegamento chiuso spiega al mittente perché deve collegarsi di nuovo. */
+export function findLastRevokedLink(sender: Sender): Promise<LinkRow | null> {
+  return findSender(sender, true);
 }
 
 export async function getLink(id: string): Promise<LinkRow | null> {
@@ -226,24 +233,25 @@ export async function insertEvent(row: {
   /** Evento elaborato subito da chi lo inserisce: nasce già preso in carico (`processed_at`), vedi `handleInbound`. */
   claimedAt?: string;
 }): Promise<{ event: EventRow; duplicate: boolean }> {
-  const { data, error } = await db().from('whatsapp_events').insert({
+  const values = {
     wamid: row.wamid, link_id: row.linkId, organization_id: row.organizationId, kind: row.kind,
     media_id: row.mediaId ?? null, media_mime: row.mediaMime ?? null,
     ...(row.acquired ? { transcript: { acquired: row.acquired } } : {}),
     ...(row.claimedAt ? { processed_at: row.claimedAt } : {}),
-  }).select('*').single();
-  if (!error) return { event: data as EventRow, duplicate: false };
-  if (error.code !== '23505') throw mapSupabaseError(error);
-  const existing = await db().from('whatsapp_events').select('*').eq('wamid', row.wamid).single();
-  if (existing.error) throw mapSupabaseError(existing.error);
-  return { event: existing.data as EventRow, duplicate: true };
+  };
+  // Evita che l'errore di unicità scriva nei log PostgreSQL il codice di chat incluso nel wamid.
+  const { data, error } = await db().from('whatsapp_events')
+    .upsert(values, { onConflict: 'wamid', ignoreDuplicates: true }).select('*').maybeSingle();
+  if (error) throw new DatabaseError('Acquisizione del messaggio non riuscita.');
+  if (data) return { event: data as EventRow, duplicate: false };
+  const existing = await getEventByWamid(row.wamid);
+  if (!existing) throw new DatabaseError('Consegna già acquisita non disponibile.');
+  return { event: existing, duplicate: true };
 }
 
 /** L'evento con questo identificativo di consegna, se c'è già (un invio ripetuto dal sito). */
 export async function getEventByWamid(wamid: string): Promise<EventRow | null> {
-  const { data, error } = await db().from('whatsapp_events').select('*').eq('wamid', wamid).maybeSingle();
-  if (error) throw mapSupabaseError(error);
-  return (data as EventRow | null) ?? null;
+  return privateLookup<EventRow>('channel_delivery_lookup', { p_delivery: wamid });
 }
 
 /** Un evento concluso senza risultato che la persona può far ripartire: fallito, o file non letto per un problema tecnico. */
@@ -304,10 +312,10 @@ export async function recentEvents(event: Pick<EventRow, 'id' | 'created_at'>, l
 }
 
 export async function patchEvent(id: string, patch: Partial<{
-  status: EventRow['status']; transcript: unknown; transcript_status: string; reply: unknown; reply_sent: boolean; media_sha256: string;
+  status: EventRow['status']; transcript: unknown; transcript_status: string; reply: unknown; reply_sent: boolean; media_sha256: string; processed_at: string;
 }>): Promise<void> {
   const update: Record<string, unknown> = { ...patch };
-  if (patch.status && patch.status !== 'received') update.processed_at = new Date().toISOString();
+  if (patch.status && patch.status !== 'received') update.processed_at = patch.processed_at ?? new Date().toISOString();
   const { error } = await db().from('whatsapp_events').update(update).eq('id', id);
   if (error) throw mapSupabaseError(error);
 
@@ -356,12 +364,34 @@ export async function adoptAcquired(event: EventRow, acquired: Acquisition): Pro
  * Chiude un evento preso in carico, solo se la presa è ancora quella di chi lo chiude: un tentativo superato da una
  * ripresa (presa scaduta) non lo chiude e non risponde.
  */
-export async function completeClaimed(id: string, claimedAt: string, patch: { status: 'done' | 'failed'; reply?: unknown; reply_sent?: boolean }): Promise<boolean> {
-  const { data, error } = await db().from('whatsapp_events').update({ ...patch, processed_at: new Date().toISOString() })
+export async function completeClaimed(id: string, claimedAt: string, patch: { status: 'done' | 'failed'; reply?: unknown; reply_sent?: boolean }, completedAt = new Date().toISOString()): Promise<boolean> {
+  const { data, error } = await db().from('whatsapp_events').update({ ...patch, processed_at: completedAt })
     .eq('id', id).eq('status', 'received').eq('processed_at', claimedAt).select('id').maybeSingle();
   if (error) throw mapSupabaseError(error);
   if (data) await publishObservation('whatsapp_events', id, patch.status, null);
   return Boolean(data);
+}
+
+/** La chiusura del turno riserva il primo invio. Solo una riconsegna può riprendere la risposta
+ * dopo un rifiuto del trasporto o l'interruzione del processo. Nessuna riapertura del turno. */
+export async function claimTelegramReply(event: EventRow, leaseMs: number): Promise<EventRow | null> {
+  if (!event.wamid.startsWith('telegram:') || event.status !== 'done' || event.reply_sent ||
+      (event.kind !== 'text' && event.kind !== 'button')) return null;
+  const now = new Date();
+  const held = event.processed_at;
+  if (held && Date.parse(held) > now.getTime() - leaseMs) return null;
+  let query = db().from('whatsapp_events').update({ processed_at: now.toISOString() })
+    .eq('id', event.id).eq('status', 'done').eq('reply_sent', false);
+  query = held ? query.eq('processed_at', held) : query.is('processed_at', null);
+  const { data, error } = await query.select('*').maybeSingle();
+  if (error) throw mapSupabaseError(error);
+  return data as EventRow | null;
+}
+
+export async function releaseTelegramReply(id: string, claimedAt: string): Promise<void> {
+  const { error } = await db().from('whatsapp_events').update({ processed_at: null })
+    .eq('id', id).eq('status', 'done').eq('reply_sent', false).eq('processed_at', claimedAt);
+  if (error) throw mapSupabaseError(error);
 }
 
 /** Il primo invio è terminato. Se il processo si ferma nell'attesa, il controllo periodico conosce già le parti mancanti. */
@@ -424,7 +454,7 @@ export async function listAcquiredWork(args: {
   resume: EventRow[]; expired: EventRow[]; resend: EventRow[];
 }> {
   const iso = (ms: number) => new Date(args.now.getTime() - ms).toISOString();
-  const acquired = () => db().from('whatsapp_events').select('*').like('wamid', `${args.prefix ?? 'telegram:'}%`).not('link_id', 'is', null)
+  const acquired = () => db().from('whatsapp_events').select('*').like('wamid', args.prefix === 'web:' ? 'web:%' : 'telegram:%').not('link_id', 'is', null)
     .not('transcript->acquired', 'is', null).gt('created_at', iso(args.windowMs));
   const [resume, expired, resend] = await Promise.all([
     acquired().eq('status', 'received').gt('created_at', iso(args.giveUpMs))
@@ -471,11 +501,7 @@ export async function latestTextAfter(linkId: string, afterIso: string): Promise
 
 /** Stessa foto o stesso vocale già letto per questo collegamento: la lettura si riusa. */
 export async function findTranscriptBySha(linkId: string, sha256: string): Promise<EventRow | null> {
-  const { data, error } = await db().from('whatsapp_events').select('*')
-    .eq('link_id', linkId).eq('media_sha256', sha256).in('transcript_status', ['leggibile', 'parziale'])
-    .order('created_at', { ascending: false }).limit(1).maybeSingle();
-  if (error) throw mapSupabaseError(error);
-  return (data as EventRow | null) ?? null;
+  return privateLookup<EventRow>('channel_media_lookup', { p_link: linkId, p_digest: sha256 });
 }
 
 export async function countRecentEvents(linkId: string, sinceIso: string): Promise<number> {

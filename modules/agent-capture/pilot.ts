@@ -4,7 +4,7 @@ import { FACT_LABELS } from '@/lib/fact-state';
 import { readPilotCatalog } from './catalog';
 import { CAPTURE_COPY, extractReservation } from './extract';
 import { PilotState, pilotChatAllowed, proposalButtons } from './pilot-state';
-import { dryRunPayload, renderProposal } from './proposal';
+import { renderProposal } from './proposal';
 import { createTelegramClient, type TelegramUpdate, type readPilotConfig } from './telegram';
 import { MAX_VOICE_BYTES, MAX_VOICE_SECONDS, transcribeVoice } from './transcribe';
 
@@ -61,7 +61,7 @@ export async function processPilotUpdate(
     }
     await telegram.answer(callback.id);
     if (consumed.action === 'confirm') {
-      console.info('[telegram-pilot] conferma_dry_run', dryRunPayload(config.organizationId, consumed.reservation));
+      console.info('[telegram-pilot] conferma_dry_run');
       await telegram.send(chat.id, 'Pilota: conferma registrata — la scrittura non è collegata in prova.');
     } else {
       await telegram.send(chat.id, consumed.action === 'correct' ? CORRECTION : 'Annullato: niente registrato.');

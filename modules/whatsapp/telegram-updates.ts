@@ -19,6 +19,7 @@
 // riprende il recupero (`sweepTelegram`), che legge solo il database.
 // =============================================================================
 import 'server-only';
+import { diagnosticKind } from './errors';
 import { setTimeout as wait } from 'node:timers/promises';
 import { createTelegramClient, type TelegramClient, type TelegramUpdate } from '@/modules/agent-capture/telegram';
 import { acquireInbound, ACQUIRED_LEASE_MS, expireAcquired, handleInbound, processAcquired, resendAcquired, type EngineDeps } from './engine';
@@ -184,7 +185,7 @@ export async function runTelegramJob(config: TelegramBenchConfig, job: TelegramJ
     await processMedia(job, engineDeps(client, job.chatId, deps));
   } catch (error) {
     // Mai il contenuto del messaggio nei log ordinari.
-    console.error('[telegram] lettura dopo la risposta non conclusa: la riprende il recupero', { error: error instanceof Error ? error.name : 'unknown' });
+    console.error('[telegram] lettura dopo la risposta non conclusa: la riprende il recupero', { error: diagnosticKind(error) });
   }
 }
 
@@ -251,7 +252,7 @@ export async function sweepTelegram(config: TelegramBenchConfig, deps: BenchDeps
         if (await run(job, event, engineDeps(client, job.chatId, deps))) report[key] += 1;
       } catch (error) {
         report.failed += 1;
-        console.error('[telegram] recupero: evento non ripreso', { error: error instanceof Error ? error.name : 'unknown' });
+        console.error('[telegram] recupero: evento non ripreso', { error: diagnosticKind(error) });
       }
     }
   };
@@ -271,7 +272,7 @@ export async function sweepTelegramSoon(config: TelegramBenchConfig, deps: Bench
   if (sweeping || nowMs - lastSweep < SWEEP_EVERY_MS) return;
   lastSweep = nowMs;
   sweeping = sweepTelegram(config, deps).catch((error) => {
-    console.error('[telegram] recupero non riuscito', { error: error instanceof Error ? error.name : 'unknown' });
+    console.error('[telegram] recupero non riuscito', { error: diagnosticKind(error) });
   });
   try {
     await sweeping;
