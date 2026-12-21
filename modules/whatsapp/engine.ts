@@ -44,7 +44,7 @@ import { buildVocabulary, findDates, findQuantities, fold, formatDate, romeDay, 
 import type { Inbound, OutMessage, Transport } from './meta';
 import { MIMO_MODEL, transcribe, type MimoDeps, type MimoResult } from './mimo';
 import { amountOf, assessSource, documentSummary, excerpt, looksLikeDocument, looksLikeRecipe, readDocument, type TranscriptIssue } from './reading';
-import { ACTIONS, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
+import { ACTIONS, ActionRefused, FORBIDDEN_REPLY, previewWrite, readAnswer, userMessage, type Prepared } from './registry';
 import { buttonId, ddtPage, receiptMessage, uncertainOutcome, CHANNEL_WORDS, HELP, IGNORED_REASON, acquiredConfirmedNotice, acquiredGiveUpNotice, acquiredNotice, calcMessage, linkClosedNotice, notMemberNotice, optionsMessage, parseButtonId, proposalMessage, revokedByOwnerNotice, simulationMessage, summaryText, text, type ChannelName, BUSY_APPLYING, STALE_APPLYING } from './render';
 import { observeTurn, isPilotTurn, noteError, noteModelFailure, noteDuplicate, noteAction, notePath } from './learning';
 import * as repo from './repository';
@@ -658,7 +658,8 @@ async function consultQuery(turn:Turn, body:string, message:Inbound, legacy: Ret
   const reading=consultation(body) || wantsQuery(body,calendar);
   const follow=possibleFollowUp(body,calendar);
   if (!reading && !legacy && !follow) return false;
-  if (legacy && 'reply' in legacy && !legacy.reply.startsWith('Indica un periodo')) return false;
+  const legacyGuard=legacy && 'reply' in legacy && !legacy.reply.startsWith('Indica un periodo');
+  if (legacyGuard && legacy.reply!==ANALYTICS_READ_ONLY) return false;
   if (legacy && 'actionId' in legacy && legacy.actionId==='analytics.production_need') {
     if (!respectsPeriod(legacy.actionId,legacy.payload,calendar,turn.today)) {
       turn.out.push(text('Per la produzione prevista indica un solo giorno valido.')); return true;
@@ -675,6 +676,7 @@ async function consultQuery(turn:Turn, body:string, message:Inbound, legacy: Ret
   }
   if (!reading && !legacy && !previous?.plan.pending) return false;
   const result=planQuery(body,calendar,turn.catalog,previous);
+  if (legacyGuard && result?.read?.actionId!=='analytics.telegram_scenario' && result?.read?.actionId!=='analytics.telegram_price_scenario') return false;
   if (!result) {
     if (legacy && 'actionId' in legacy && !respectsPeriod(legacy.actionId,legacy.payload,calendar,turn.today)) {
       turn.out.push(text(calendar.issue ?? 'Questa lettura non copre il periodo richiesto. Indica una data o un intervallo diverso.'));
@@ -697,13 +699,14 @@ async function consultQuery(turn:Turn, body:string, message:Inbound, legacy: Ret
       const ctx=await contextFor(turn,randomUUID(),null);
       const lines:string[]=[];
       let owner=false;
-      for (const {actionId,payload} of callsFor(plan,turn.today)) {
+      for (const {actionId,payload} of result.read ? [result.read] : callsFor(plan,turn.today)) {
         noteAction(actionId);
         if (!ACTIONS.get(actionId)?.roles.includes('viewer')) owner=true;
         const answer=await readAnswer(actionId,payload,turn.role,ctx);
         lines.push(...answer.lines);
       }
       if (limit) lines.push(limit);
+      if (calendar.inferred) lines.unshift('Ho usato gli ultimi sei mesi civili completi.');
       turn.out.push({type:'text',body:lines.join('\n'),analyticsAudience:owner?'owner':'member'});
     }
     if (plan) {
@@ -716,7 +719,9 @@ async function consultQuery(turn:Turn, body:string, message:Inbound, legacy: Ret
   } catch (error) {
     noteError(isTechnical(error)?'infrastructure':error instanceof AppError || error instanceof ZodError?'business':'software');
     logTechnical('lettura','query',error);
-    turn.out.push(text(userMessage(error)));
+    turn.out.push(text(error instanceof ActionRefused && error.reason==='schema'
+      ? 'Non ho potuto verificare i parametri della consultazione. Ricontrolla articolo, quantità e periodo.'
+      : userMessage(error)));
   }
   return true;
 }

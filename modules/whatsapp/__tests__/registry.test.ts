@@ -10,13 +10,13 @@ const ctx: ActionContext = { today: TODAY, now: new Date(`${TODAY}T08:00:00Z`), 
 
 describe('registro delle azioni WhatsApp', () => {
   it('ogni voce ha id stabile, schema, ruoli, effetti dichiarati e servizio di dominio', () => {
-    expect(ACTIONS.size).toBe(88);
+    expect(ACTIONS.size).toBe(97);
     for (const [id, action] of ACTIONS) {
       expect(action.id).toBe(id);
       expect(id).toMatch(/^[a-z]+(\.[a-z_]+)+$/);
       // ADR 015: la matrice è esplicita. Consultazioni a chi fa parte dell'organizzazione,
       // scritture a chi può scrivere anche dal sito; il viewer non scrive mai.
-      expect(action.roles, action.id).toEqual(['analytics.period_result','analytics.telegram_quotes','analytics.telegram_report','purchases.history'].includes(id) ? ['owner']
+      expect(action.roles, action.id).toEqual(['analytics.telegram_groups', 'analytics.telegram_lot_value', 'analytics.telegram_price_history', 'analytics.telegram_price_scenario', 'analytics.telegram_recipe_standard', 'analytics.telegram_scenario','analytics.period_result','analytics.telegram_quotes','analytics.telegram_report','purchases.history'].includes(id) ? ['owner']
         : action.kind === 'read' ? ['owner', 'baker', 'viewer'] : ['owner', 'baker']);
       if (id.startsWith('analytics.')) expect(action.kind).toBe('read');
       expect(action.effects.length, id).toBeGreaterThan(15);
@@ -30,7 +30,7 @@ describe('registro delle azioni WhatsApp', () => {
   it('gli id sono quelli dichiarati (un id rinominato romperebbe i pulsanti già inviati)', () => {
     expect([...ACTIONS.keys()].sort()).toEqual([
       'analytics.period_result', 'analytics.production_need', 'analytics.stock_value',
-      'analytics.telegram_production', 'analytics.telegram_quotes', 'analytics.telegram_report', 'analytics.telegram_sales', 'analytics.telegram_stock_delta',
+      'analytics.telegram_groups', 'analytics.telegram_lot_value', 'analytics.telegram_price_history', 'analytics.telegram_price_scenario', 'analytics.telegram_production', 'analytics.telegram_quotes', 'analytics.telegram_receipts', 'analytics.telegram_recipe_output', 'analytics.telegram_recipe_scale', 'analytics.telegram_recipe_standard', 'analytics.telegram_report', 'analytics.telegram_sales', 'analytics.telegram_scenario', 'analytics.telegram_stock_delta',
       'bookings.assign_recipe', 'bookings.balance', 'bookings.coverage', 'bookings.create', 'bookings.payment', 'bookings.plan', 'bookings.query', 'bookings.reschedule', 'bookings.set_status',
       'catalog.add_from_document', 'catalog.ingredient_info',
       'costs.recipe_change', 'costs.recipe_margin',

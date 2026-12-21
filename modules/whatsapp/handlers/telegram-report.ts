@@ -31,7 +31,7 @@ const valueText = (k: Metric, v: number) => k === 'days' || k === 'receipts' ? n
 const date = (d: string) => d.split('-').reverse().join('/');
 export const span = (p: Period) => p.from === p.to ? date(p.from) : date(p.from) + ' – ' + date(p.to);
 const weekend = (d: string) => [0,6].includes(new Date(d + 'T12:00Z').getUTCDay());
-const filterNote = { weekend: 'sabato e domenica', weekday: 'da lunedì a venerdì' };
+const filterNote = { weekend: 'sabato e domenica', weekday: 'da lunedì a venerdì',tue:'da martedì a venerdì' };
 
 // Gli imponibili vengono sempre dal servizio contabile, mai da una percentuale IVA presunta.
 async function filteredRevenue(days: string[]): Promise<number | null> {
@@ -60,9 +60,9 @@ async function groups(p: Period, metrics: Metric[], filter?: Request['filter'], 
   if (tickets && (!all.length || all.at(-1)?.day !== p.to || all.some((d,i) => d.day !== addDays(p.from, i))))
     throw new BusinessRuleError('La serie dei giorni è incompleta. Non posso confrontare questi importi.');
   const result: Group[] = [];
-  const filters = filter === 'split' ? ['weekday', 'weekend'] as const : [filter] as const;
+  const filters = filter==='tue_split'?['tue','weekend'] as const : filter === 'split' ? ['weekday', 'weekend'] as const : [filter] as const;
   for (const which of filters) {
-    let days = which ? all.filter(d => weekend(d.day) === (which === 'weekend')) : all;
+    let days = which==='tue' ? all.filter(d=>!weekend(d.day) && new Date(d.day).getUTCDay()!==1) : which ? all.filter(d => weekend(d.day) === (which === 'weekend')) : all;
     const label = span(p) + (which ? ' · ' + filterNote[which] : '');
     const values: Values = {};
     const notes: string[] = [];
@@ -180,6 +180,8 @@ async function answer(q: Request, today: string) {
       lines.push(title(k) + ' · ' + (delta > 0 ? '+' : '') + change);
     }
     const [a,b]=sets.map(g=>g.values);
+    if (metrics.includes('net') && metrics.includes('costs') && a.costs!=null && b.costs!=null && a.net!=null && b.net!=null)
+      lines.push('Effetto ricavi sul risultato · '+valueText('gross',b.net-a.net)+' · effetto costi '+valueText('gross',a.costs-b.costs));
     const x=utilities(a), y=utilities(b);
     if (x != null && y != null && x) lines.push('Variazione complessiva utenze · '+num((y-x)*100/Math.abs(x))+'%');
     if (metrics.includes('average') && metrics.includes('gross') && metrics.includes('receipts') &&

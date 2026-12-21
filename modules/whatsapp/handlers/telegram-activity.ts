@@ -12,7 +12,7 @@ import { span } from './telegram-report';
 
 const dateRange = { from:z.string().date(), to:z.string().date() };
 const valid = (p: {from:string;to:string}) => periodSchema.safeParse({ from:p.from, to:p.to }).success;
-const quotes = z.object({ ...dateRange, closedOnly:z.boolean().optional() }).strict().refine(valid);
+const quotes = z.object({ ...dateRange, closedOnly:z.boolean().optional(),recipeIds:z.array(z.string().uuid()).min(1).max(8).optional() }).strict().refine(valid);
 const production = z.object({ ...dateRange, recipeIds:z.array(z.string().uuid()).min(1).max(8).optional() }).strict().refine(valid);
 const delta = z.object({ ...dateRange, ingredientProductIds:z.array(z.string().uuid()).min(1).max(8) }).strict().refine(valid);
 const pct = (n:number, d:number) => d ? (100*n/d).toLocaleString('it-IT',{maximumFractionDigits:2})+'%' : 'non calcolabile';
@@ -23,13 +23,16 @@ export const telegramQuotes: ReadAction<z.infer<typeof quotes>> = {
   service:'customers.listQuotes',
   async answer(q,ctx) {
     if (q.to > ctx.today) throw new BusinessRuleError('La data di emissione è futura.');
+    const products=q.recipeIds?.map(id=>ctx.catalog.recipes.find(r=>r.id===id)?.name);
+    if (products?.some(n=>!n)) throw new BusinessRuleError('La ricetta non è disponibile nella sede corrente.');
     const rows = (await listQuotes()).filter(x => {
       const day = businessDayOf(x.createdAt);
-      return day >= q.from && day <= q.to && (!q.closedOnly || x.status !== 'draft');
+      return (!q.recipeIds || x.items.some(i=>i.recipeId && q.recipeIds!.includes(i.recipeId))) && day >= q.from && day <= q.to && (!q.closedOnly || x.status !== 'draft');
     });
     const sum = (items: typeof rows) => items.reduce((n,x) => n + Math.round(x.totalAmount*100),0);
     const accepted = rows.filter(x => x.status === 'accepted');
     return ['Preventivi emessi · '+span(q)+(q.closedOnly ? ' · solo chiusi' : ''),
+      ...(products?['Offerte contenenti '+products.join(' o ')+' · valore di tutta l’offerta, solo righe collegate alla ricetta.']:[]),
       'Stato attuale di '+rows.length+' offerte. Lo stato alla data passata non è ricostruibile dalle sole schede.',
       ...(['accepted','declined','draft'] as const).flatMap(status => {
         if (q.closedOnly && status==='draft') return [];
@@ -81,11 +84,18 @@ export const telegramStockDelta: ReadAction<z.infer<typeof delta>> = {
     if (q.to >= ctx.today || q.ingredientProductIds.some(id=>!ctx.catalog.ingredients.some(i=>i.id===id)))
       throw new BusinessRuleError('Servono due giorni conclusi e articoli della sede corrente.');
     const [a,b] = await Promise.all([stockThrough(q.ingredientProductIds,q.from),stockThrough(q.ingredientProductIds,q.to)]);
-    return ['Saldi di fine giornata · '+span(q), ...q.ingredientProductIds.map(id=>{
+    const changes:{name:string;unit:string;value:number}[]=[];
+    const lines=['Saldi di fine giornata · '+span(q), ...q.ingredientProductIds.map(id=>{
       const name = ctx.catalog.ingredients.find(i=>i.id===id)!.name;
       const x=a.get(id), y=b.get(id);
       if (!x || !y || x.unit!==y.unit) return name+' · confronto non disponibile.';
+      changes.push({name,unit:x.unit,value:Math.round((y.quantity-x.quantity)*10000)});
       return name+' · '+formatQuantityFull(x.quantity)+' → '+formatQuantityFull(y.quantity)+' · variazione '+formatQuantityFull(y.quantity-x.quantity)+' '+x.unit;
     })];
+    if (changes.length>1 && changes.length===q.ingredientProductIds.length && new Set(changes.map(r=>r.unit)).size===1) {
+      const min=Math.min(...changes.map(r=>r.value));
+      lines.push(min<0?'Calo maggiore · '+changes.filter(r=>r.value===min).map(r=>r.name).join(', '):'Nessuna diminuzione.');
+    }
+    return lines;
   },
 };

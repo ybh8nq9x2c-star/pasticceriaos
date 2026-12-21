@@ -65,8 +65,11 @@ SQL
   echo "  $label: bloccata la seconda conferma"
 }
 
+# La 131 usa le scorte già pronte solo per i ritiri di oggi a Roma.
+# Due giorni civili mantengono il ritiro futuro anche se tra le sessioni scatta mezzanotte.
 quote=$("${sql[@]}" -c "$(actor "$owner")
-  select public.save_customer_quote(null,null,jsonb_build_object('customer_name','Prova','pickup_date',current_date+1,
+  select public.save_customer_quote(null,null,jsonb_build_object('customer_name','Prova','pickup_date',
+    (now() at time zone 'Europe/Rome')::date + 2,
     'deposit_requested',40,'items',jsonb_build_array(jsonb_build_object(
       'recipe_id','$cake','description','Torta','quantity',1,'unit_price',120))),gen_random_uuid())->>'id'")
 concurrent "Preventivo" "select public.decide_customer_quote('$quote',1,true,gen_random_uuid())"
@@ -79,6 +82,8 @@ concurrent "Vendita con saldo" "select public.register_pickup_sale('$booking',js
 "${sql[@]}" <<SQL
 do \$\$
 begin
+  assert (select pickup_date=(created_at at time zone 'Europe/Rome')::date + 2
+          from public.customer_quotes where id='$quote');
   assert (select status='delivered' from public.customer_orders where id='$booking');
   assert (select sum(batch_count)=1 from public.production_plan_items where recipe_id='$cake');
   assert (select count(*)=2 and sum(amount)=120 from public.customer_payments where order_id='$booking');

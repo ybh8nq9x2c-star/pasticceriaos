@@ -4,10 +4,11 @@ import { findMentions, type Ref } from './resolve';
 import type { Catalog } from './frames';
 import { PERIOD_REFERENCE, type QueryPeriod, type Period } from './query-period';
 import { periodSchema, salesMetrics, type QueryMemory, type QueryPlan, type Metric } from './query-model';
+import { dedicated, type SpecialRead } from './query-special';
 import { refusalFor } from './guide';
 
 const plain = (s:string) => fold(s).replace(/[^\p{L}\d]+/gu,' ').trim();
-const follow = /^(?:e |invece |sempre |solo |anche |allora |rifai |nello stesso |per (?:le|gli|lo) stess|di quel|fra le stesse|se tolgo gli aperti|in che percentuale)|\b(?:quell[oaie]|quel|stess[oaie]|differenza|variazione|rispetto a prima|confrontali|percentualmente|considerando solo)\b/u;
+const follow = /^(?:e |invece |sempre |solo |anche |allora |rifai |nello stesso |per (?:le|gli|lo) stess|di quel|fra le stesse|se tolgo gli aperti|in che percentuale|con quel |di quei |dei due |per gli stessi |tra le stesse |di entrambi |quanto mi rimane di entrambi)|\b(?:quell[oaie]|quel|stess[oaie]|differenza|variazione|rispetto a prima|confrontali|percentualmente|considerando solo)\b/u;
 const comparison = /\b(?:confront\w*|differenza|scarto percentuale|variazion\w*|aumentat\w*|calat\w*|cambiat\w*|crescit\w*|calo|rispetto|distanza|in piu|in meno|peggio|meglio)\b/u;
 const weekend = /\b(?:week ?end|fine settimana|sabati|domeniche)\b/u;
 const weekday = /\b(?:ferial\w*|lunedi (?:al|a) venerdi)\b/u;
@@ -67,8 +68,8 @@ const signals: [Metric, RegExp][] = [
   ['costs',/\b(?:costi (?:operativi|totali|complessivi)|totale dei costi|spese complessive|(?:costa|costo di) (?:un |una )?giorn\w* di apertura)\b/u],
   ['staff',/\b(?:personale|costo del lavoro)\b/u],
   ['utilities',/\b(?:gas|acqua|utenze)\b/u],
-  ['packaging',/\b(?:imballagg\w*|confezion[ei])\b/u],
-  ['monthly_average',/\bmedi[ae] (?:delle (?:\w+ )?)?medie mensili\b/u],
+  ['packaging',/\b(?:imball[oi]|imballagg\w*|confezion[ei])\b/u],
+  ['monthly_average',/\bmedie mensili\b/u],
   ['energy',/\b(?:bollett\w*|elettricit\w*|energia)\b/u],
   ['food',/\b(?:food ?cost|materie prime|ingredienti (?:confezioni|e imballaggi))\b/u],
   ['rent',/\baffitto\b/u],
@@ -77,12 +78,15 @@ const signals: [Metric, RegExp][] = [
 ];
 function measures(t: string): Metric[] {
   const keys = signals.filter(([,test])=>test.test(t)).map(([k])=>k);
+  if (/\b(?:incasso|lordo) medio|\bmedio lordo per gruppo\b/u.test(t) && !keys.includes('average') && !keys.includes('daily'))keys.push('daily');
+
+  if (/\b(?:variazione dei costi|effetto dei costi|aumentati i costi)\b/u.test(t)&&!keys.includes('costs')) keys.push('costs');
   if (keys.includes('monthly_average') && !keys.includes('daily')) keys.push('daily');
   if (keys.includes('margin') && !keys.includes('result')) keys.push('result');
   if (keys.includes('gross') && !keys.includes('receipts') && /\bvendite\b/u.test(t)) keys.push('receipts');
   return keys;
 }
-type PlanResult = { plan?:QueryPlan; prior?:Period; ask?:string; limit?:string };
+type PlanResult = { read?:Exclude<SpecialRead,{ask:string}>; plan?:QueryPlan; prior?:Period; ask?:string; limit?:string };
 export const needPeriod = 'Per quale periodo? Indica il giorno o le date di inizio e fine.';
 const needArticle = 'Quale prodotto intendi? Indicami il nome completo della scheda.';
 const tooWide = 'Posso confrontare due periodi al massimo, ciascuno fino a 366 giorni. Quali date devo usare?';
@@ -93,13 +97,46 @@ export function planQuery(body:string, calendar:QueryPeriod, catalog:Catalog, ol
   const previous = memory?.plan;
   const hasBackRef = contextual.test(t);
   const delta = comparison.test(t);
-  const filter = weekend.test(t) ? weekday.test(t) ? 'split' : 'weekend' : weekday.test(t) ? 'weekday' : undefined;
+  const tue=/\bmartedi (?:al|a) venerdi\b/u.test(t);
+  const filter = weekend.test(t) ? tue ? 'tue_split' : weekday.test(t) ? 'split' : 'weekend' : weekday.test(t) ? 'weekday' : undefined;
   const metrics = measures(t);
   const top = /\b(?:(\d+|[a-z]+) giorni|giorno) (?:con (?:il |l )?(?:piu|maggior|massimo) incasso|miglior[ei] per incasso)\b/u.exec(t);
   const removeDays = /\b(?:esclud\w*|tolg\w*|senza|tolti)\b.*\b(?:giorni|giornate|giorno)\b/u.test(t);
   if (refusalFor(t) || /\b(?:stipend\w*|retribuzion\w*|per persona|singol\w* dipendente|busta paga|credenzial\w*|compens\w*)\b/u.test(t))
     return null;
   if (explicitTask(t) && (!body.includes('?') || operative.test(t) || /^(?:puoi|potresti) /u.test(t))) return null;
+  if (/\bfattur[ae]\b/u.test(t) && /\b(?:ddt|bolle)\b/u.test(t) &&
+      /\b(?:raggrupp\w*|riunisc\w*|riepilogativ\w*|comprendon\w*)\b/u.test(t))
+    return {ask:'Per contare le fatture riepilogative occorre verificare i DDT distinti collegati a ogni fattura. Il totale dei documenti in archivio non basta.'};
+  if (!calendar.explicit && /\bordini ricevuti\b/u.test(t) && /\b(?:a chi|quale fornitore)\b/u.test(t))
+    return {ask:'Per quale periodo di consegna vuoi confrontare gli acquisti per fornitore? Gli ordini ricevuti non provano i pagamenti.'};
+  // Una causa di scarto non è una categoria di spesa. Non allargare
+  // una richiesta filtrata al totale aziendale.
+  if (/\b(?:rott[ei]|rottur[ae]|danneggiat[ei]|caus[ae] di scarto|scadenz[ae] all apertura|stesse cause)\b/u.test(t)
+    && /\b(?:cost\w*|confezion\w*|scart\w*|pers\w*|frequente|valore)\b/u.test(t))
+    return {ask:'Non posso attribuire con certezza gli scarti a questa causa. Il costo totale degli acquisti o degli imballaggi non misura la perdita richiesta.'};
+  if (/\b(?:fornitor\w*|fattur[ae])\b/u.test(t) && /\b(?:da pagare|debit\w*|scadut\w*|scadenze|saldare)\b/u.test(t))
+    return {ask:'Le scadenze delle fatture non dimostrano il debito residuo. Servono i pagamenti e gli storni alla data richiesta.'};
+  if (/\b(?:conversioni|unico totale in kg)\b/u.test(t) && /\b(?:litri|latte|sacchetti|pezzi|uova)\b/u.test(t))
+    return {ask:'Non posso sommare kg, litri e pezzi. Occorrono densità e peso per unità documentati per ciascun articolo.'};
+  if (/\b(?:per ora lavorata|ore lavorate)\b/u.test(t) && /\b(?:pasticcer\w*|prodott\w*)\b/u.test(t))
+    return {ask:'Le quantità per giornata non provano la produttività individuale. Servono ore lavorate e produzioni attribuibili alla stessa persona.'};
+  if (/\b(?:qualita|puntualita)\b/u.test(t) && /\blistin\w*\b/u.test(t))
+    return {ask:'Il listino dimostra il prezzo offerto. Per stabilire la convenienza servono anche qualità comparabile, puntualità e costo di trasporto.'};
+  if (/\b(?:perche|causa)\b/u.test(t) && /\brifiutat\w*\b/u.test(t) && /\bpreventiv\w*\b/u.test(t))
+    return {ask:'Prezzo e rifiuto insieme non provano la causa. Occorrono motivazioni documentate e un confronto tra offerte equivalenti.'};
+  if (/\b(?:previsione|preved\w*|dimostrami|garanti\w*)\b/u.test(t) && /\b(?:vender\w*|incassero|fatturero|guadagnero)\b/u.test(t))
+    return {ask:'Le vendite storiche non dimostrano quelle future. Serve una serie di stagioni comparabili e vanno esplicitate le ipotesi su prezzi, aperture e domanda.'};
+  if (/\b(?:sotto il minimo|scorta minima|tornare alla soglia|soglia di scorta|soglia minima)\b/u.test(t) && calendar.explicit)
+    return {ask:'La soglia attuale non dimostra quella in vigore alla data richiesta. Per calcolare la differenza indicami il minimo di allora.'};
+  if (/\bscart\w*\b/u.test(t) && /\b(?:sole materie|solo materie|soli ingredienti|sole confezioni|singolo giorno con il costo)\b/u.test(t))
+    return {ask:'Il totale degli scarti non separa in modo verificabile quella quota. Occorre il costo di ciascun episodio.'};
+  if (!calendar.explicit && !previous && /\b(?:mese migliore|peggior mese|miglior mese|oltre \d+|superato \d+|giorno ho fatto piu|al giorno di apertura)\b/u.test(t))
+    return {ask:needPeriod};
+  if (/\b(?:senza|tranne|escludendo|escludi|eccetto|non contare)\b/u.test(t) &&
+      /\b(?:prodott\w*|vendit\w*|incass\w*|fatturato|ricav[oi])\b/u.test(t) &&
+      !/\b(?:giorni|giornate|giorno|esatti|senza cambiare|senza modificare|senza variare|senza costi|senza (?:contare|considerare) gli utilizzi|senza iva|senza trattarl\w*)\b/u.test(t))
+    return {ask:'Non posso verificare questa esclusione sul totale. Indica il gruppo da includere.'};
   const wantsMoney = /\b(?:cost\w*|valgon\w*|valev\w*|euro|risultato|spes\w*|valore|ricav[oi]|percentuale dei ricavi)\b/u.test(t);
   const supplierQuery = /\b(?:ddt|bolle|fattur[ae]|consegne|consegnato|consegnati|acquist\w*|ordini ricevuti)\b/u.test(t);
   const preparation = /\b(?:dose|dosi|ricetta|impasto|resa|preparare)\b/u.test(t);
@@ -107,11 +144,50 @@ export function planQuery(body:string, calendar:QueryPeriod, catalog:Catalog, ol
   const physical = /\b(?:giacenz\w*|scort\w*|rimanenz\w*|saldo|rimast\w*|avevo|c era|c erano|magazzino|disponibil[ei])\b/u.test(t);
   const waste = /\b(?:scart\w*|buttat\w*|invendut\w*)\b/u.test(t);
   const usage = /\b(?:usat\w*|consum\w*|moviment\w*|impiegat\w*)\b/u.test(t);
-  const produced = /\b(?:prodott[oaie]|produzione|sfornat\w*|uscit\w*|fatto|fatti|fatte)\b/u.test(t);
+  const produced = !metrics.includes('margin') && /\b(?:prodott[oaie]|produzione|sfornat\w*|uscit\w*|fatto|fatti|fatte)\b/u.test(t);
   const projected = /\b(?:avrei|avremmo|fosse|avessi|avessimo|riduc\w*|dimezz\w*|ipotizza\w*|sarebb\w*|con quel nuovo prezzo|risparmi\w*|potut\w*)\b/u.test(t);
   const ingredients = named(t, catalog.ingredients);
+  // Un nome commerciale può essere una sequenza interna al nome di scheda.
+  // Non si sceglie mai fra più risultati solo per somiglianza.
+  if (!ingredients.ids.length && !ingredients.ambiguous) {
+    const alternatives = catalog.ingredients.filter(i=>{
+      const words=plain(i.name).split(' ');
+      return words.slice(1).some((word,j)=>word.length>=3 && !/^(?:per|con|alla|della|del|allo|dei|degli|delle)$/u.test(word) &&
+        words[j+2] && (' '+t+' ').includes(' '+word+' '+words[j+2]+' '));
+    });
+    if (alternatives.length===1) ingredients.ids=[alternatives[0].id];
+    else if (alternatives.length>1) ingredients.ambiguous=true;
+  }
+  if ((physical || previous?.pending==='article') && !ingredients.ids.length && !waste && !sales && !usage) {
+    const group=catalog.ingredients.filter(i=>{
+      const names=plain(i.name).split(' ');
+      return names.some((a,k)=>a.length>=4 && !/^(?:base|della|delle|alla|allo|senza|confezione|pezzi|intero|tipo|kg)$/u.test(a) &&
+        (!k || previous?.pending==='article') && (' '+t+' ').includes(' '+a+' '));
+    });
+    const requested=/^(?:solo |soltanto )?(?:i|le|gli) (\w+)\b/u.exec(t)?.[1];
+    if (group.length>1 && previous?.pending==='article' && requested && (numberWord(requested)??Number(requested))===group.length && group.length<=8)
+      ingredients.ids=group.map(g=>g.id);
+    else if (group.length>1 && !calendar.issue && calendar.periods.length===1)
+      return {ask:'Quali schede intendi? '+group.slice(0,8).map(i=>i.name).join(' · '),plan:{topic:'stock',metrics:[],pending:'article',periods:calendar.periods}};
+  }
   const finished = catalog.recipes.filter(r=>!r.preparation);
   const recipes = named(t, finished);
+  // Soggetto comune con varianti coordinate, in ordine di menzione.
+  if (sales || /\b(?:prezz\w*|margine|costo|rincaro)\b/u.test(t)) {
+    const words=t.split(' ');
+    const hits=finished.flatMap(r=>{
+      const [head,...tail]=plain(r.name).split(' ');
+      const start=words.findIndex(a=>a===head||sameWord(a,head));
+      if(start<0 || !tail.length) return [];
+      const distinctive=tail.filter(w=>!/^(?:a|al|alla|di|alle|con|per|ai|all|allo)$/u.test(w));
+      const pos=words.findIndex((a,k)=>k>start && distinctive.length && distinctive.every((v,n)=>words[k+n]===v));
+      return pos<0 || pos-start>12 ? [] : [{r,pos}];
+    });
+    const coordinated=hits.filter(h=>hits.filter(o=>o.pos===h.pos).length===1).sort((a,b)=>a.pos-b.pos);
+    if (coordinated.length>=2 && coordinated.length<=8 && recipes.ids.every(id=>coordinated.some(h=>h.r.id===id))
+        && /\b(?:fra|tra|confront\w*|entrambi|due|tre|quale|chi vince)\b/u.test(t))
+      recipes.ids=coordinated.map(h=>h.r.id);
+  }
   if (sales && !recipes.ambiguous && !recipes.ids.length) {
     // Solo un nome abbreviato riconoscibile in modo univoco. Nessuna correzione automatica del gusto.
     const short = findMentions(tokenize(body), finished);
@@ -120,6 +196,24 @@ export function planQuery(body:string, calendar:QueryPeriod, catalog:Catalog, ol
     if (short.ambiguous.length || short.mentions.some(m=>m.qualifier)) recipes.ambiguous=true;
   }
   const supplier = supplierQuery || previous?.topic==='purchases' ? named(t,catalog.suppliers,true) : undefined;
+  if (!calendar.explicit && !previous && /\b(?:preventivi chiusi|acconti)\b/u.test(t)
+      && /\b(?:quanti euro|che percentuale|totale|quanto)\b/u.test(t) && !recipes.ids.length && !ingredients.ids.length)
+    return {ask:'Quale periodo di emissione dei preventivi vuoi considerare?'};
+  const periods=calendar.periods.length ? calendar.periods : previous?.periods ?? [];
+  if (/\b(?:prezz\w*|costa\w*|rincar\w*)\b/u.test(t) && ingredients.ambiguous && !recipes.ids.length)
+    return {ask:'Quale articolo intendi? Specifica la variante o il marchio.'};
+  const input={body,t,calendar,catalog,previous,periods,recipeIds:[...new Set([...recipes.ids,...named(t,catalog.recipes.filter(r=>r.preparation)).ids])],
+    ingredientProductIds:ingredients.ids,supplierId:supplier?.ids[0]};
+  if ((!calendar.issue || (calendar.issue===PERIOD_REFERENCE && previous)) && !ingredients.ambiguous && !supplier?.ambiguous) {
+    const read=dedicated(input);
+    if (read) {
+      if ('ask' in read) return read;
+      const used=read.periods??periods;
+      if (used.length>2 || used.some(p=>!periodSchema.safeParse(p).success)) return {ask:tooWide};
+      return {read,limit:read.limit,plan:{topic:read.topic,metrics:read.metrics??[],periods:used,
+        recipeIds:read.recipeIds,ingredientProductIds:read.ingredientProductIds}};
+    }
+  }
   const oldArticle = previous?.pending==='article';
   const resolving = previous?.pending && (calendar.explicit || ingredients.ids.length || recipes.ids.length || supplier?.ids.length);
   if (previous?.pending==='article' && /^\d+\b/u.test(t) && !calendar.explicit) return null;
@@ -127,6 +221,7 @@ export function planQuery(body:string, calendar:QueryPeriod, catalog:Catalog, ol
   let topic: QueryPlan['topic'] | undefined;
   if (/\bpreventi?v[oi]\b/u.test(t)) topic='quotes';
   else if (supplierQuery && (!/\bfatturato\b/u.test(t) || /\b(?:acquisti|imponibile fatturato)\b/u.test(t))) topic='purchases';
+  else if (previous?.pending==='article' && ingredients.ids.length && !sales && !usage && !waste && !preparation) topic=previous.topic;
   else if ((physical || ingredients.ids.length && calendar.explicit && /(?:^e di|\bal \d{1,2}\b|\balla fine (?:del|di)) /u.test(t)) &&
       !sales && !waste && !usage && !/\b(?:prezz\w*|cost\w*|fatturato)\b/u.test(t)) topic='stock';
   else if ((waste || usage) && !wantsMoney && !recipes.ids.length && !sales) topic='movements';
@@ -176,19 +271,25 @@ export function planQuery(body:string, calendar:QueryPeriod, catalog:Catalog, ol
     if (topic==='movements') plan.kind = waste ? 'waste' : usage && !/moviment/u.test(t) ? 'usage' : related?.kind ?? 'all';
   }
   if (topic==='products' || topic==='production') plan.recipeIds = recipes.ids.length ? recipes.ids : replacesArticle ? undefined : related?.recipeIds;
+  if (topic==='quotes' && /\b(?:apert\w*|in sospeso)\b/u.test(t) && /\bal(?:la)? (?:fine |\d)/u.test(t) && !related)
+    return {ask:'Lo stato attuale delle offerte non dimostra quali fossero aperte a quella data. La data di emissione non è la data del saldo e il valore di una proposta non prova un incasso.'};
   if (topic==='quotes' && /\b(?:rimast\w*|apert\w*|ancora|in sospeso)\b.*\bal(?:la)? \d/u.test(t) &&
       plan.periods.length===1 && plan.periods[0].from===plan.periods[0].to) {
     const range=related?.periods[0];
     if (!range || range.from>plan.periods[0].to) return {ask:'Da quale data devo contare le offerte emesse? Posso verificarne lo stato attuale.'};
     plan.periods=[{from:range.from,to:plan.periods[0].to}];
   }
+  if (topic==='quotes' && recipes.ids.length) plan.recipeIds=recipes.ids;
+  else if (topic==='quotes' && related?.recipeIds && hasBackRef) plan.recipeIds=related.recipeIds;
+  if (topic==='quotes' && !recipes.ids.length && /\b(?:per (?:le|i|gli) |tort[ae] |del prodotto |per il prodotto )/u.test(t) && !/per (?:le|i|gli) (?:preventivi|offerte|stati|mesi|giorni)/u.test(t))
+    return {ask:needArticle};
   if (topic==='quotes') plan.closedOnly = /\b(?:chiusi|chiuse|tolgo gli aperti|senza (?:gli )?aperti)\b/u.test(t) || related?.closedOnly;
   if (topic==='purchases') {
     const bills = /\b(?:fattur[ae]|imponibile fatturato)\b/u.test(t);
     const deliveries = /\b(?:ddt|bolle|consegne|consegna)\b/u.test(t);
     plan.basis = bills ? deliveries ? 'both':'invoice' : deliveries ? 'delivery' : related?.basis ?? 'delivery';
     plan.supplierId = supplier?.ids[0] ?? (replacesArticle ? undefined : related?.supplierId);
-    if ((replacesArticle && !plan.supplierId) || supplier?.ambiguous || (supplier?.ids.length ?? 0)>1 || (!supplier?.ids.length && (/\b(?:fornitore|ditta|azienda) \w+/u.test(t)
+    if ((replacesArticle && !/^(?:e |invece )(?:le |i )?(?:fatture(?: di acquisto)?|ddt|consegne)$/u.test(t) && !plan.supplierId) || supplier?.ambiguous || (supplier?.ids.length ?? 0)>1 || (!supplier?.ids.length && (/\b(?:fornitore|ditta|azienda) \w+/u.test(t)
         || /^(?:e )?per (?!il |lo |i |gli |le |la |data |mese |giorno |ogni |ciascun|quanto |quale |quest|tutt|consegna |fattur|imponibile |\d)\p{L}+/u.test(t)
         || /\b(?:acquist\w*|fatture|ddt|consegne) (?:da|di|della) (?!ieri|oggi|quest|gennaio|febbraio|marzo|aprile|maggio|giugno|luglio|agosto|settembre|ottobre|novembre|dicembre|tutt|acquisto|vendita|trasporto|\d)\p{L}/u.test(t))))
       return {ask:'Per quale fornitore? Scrivi la denominazione completa.',plan:{...plan,pending:'supplier'}};
@@ -251,7 +352,7 @@ export function callsFor(p:QueryPlan,today?:string) {
       case 'movements':return call('inventory.movements',{...range,label,kind:p.kind,ingredientProductIds:p.ingredientProductIds});
       case 'products':return call('sales.top_products',{...range,label,recipeIds:p.recipeIds});
       case 'production':return call('analytics.telegram_production',{...range,recipeIds:p.recipeIds});
-      case 'quotes':return call('analytics.telegram_quotes',{...range,closedOnly:p.closedOnly});
+      case 'quotes':return call('analytics.telegram_quotes',{...range,closedOnly:p.closedOnly,recipeIds:p.recipeIds});
       case 'purchases':return call('purchases.history',{...range,basis:p.basis,supplierId:p.supplierId});
       default: throw new Error('Tipo di lettura non supportato');
     }

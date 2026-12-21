@@ -52,7 +52,16 @@ import { planCheck, simulateRead } from './handlers/simulation';
 import { ovenAvailability, ovenCheckRead, ovenSave } from './handlers/oven';
 import { ingredientInfo, movements, recipeMargin, recipeView } from './handlers/lookup';
 
+import { grouped } from './handlers/telegram-groups';
+import { receiptReads } from './handlers/telegram-receipts';
+import { recipeReads } from './handlers/telegram-recipe';
+import { scenarioReads } from './handlers/telegram-scenario';
+import { historicalPrice } from './handlers/telegram-history';
+
 const LIST: Action[] = [
+  ...recipeReads,
+  ...scenarioReads,
+  historicalPrice, grouped, ...receiptReads,
   periodResult, productionNeed, stockValue,
   telegramReport, telegramSales, telegramQuotes, telegramProduction, telegramStockDelta, purchaseHistory,
   production.planView, production.requirements, production.planSet, production.planMove, production.quickProduce, production.planComplete, production.applyTemplate,

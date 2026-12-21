@@ -9,7 +9,9 @@ import type { Inbound } from './meta';
 type Change = { id: string; status: string; revision: number; changed_at: string };
 type Category = 'infrastructure' | 'business' | 'software' | 'model' | 'unknown';
 type Capture = {
-  origin?: Inbound['telegramOrigin']; candidate?: string; pendingInput?: boolean; pilot?: boolean;
+  origin?: Inbound['telegramOrigin']; candidate?: string; pendingInput?: boolean;
+  observationStarted?: number;
+  captureState?: 'excluded' | 'filtered' | 'unavailable' | 'candidate'; pilot?: boolean;
   org: string; event: string | null; changes: Change[]; error?: Category;
   path?: string; attempted?: boolean; attempt: string; started: number; action?: string;
 };
@@ -114,7 +116,10 @@ export function observeTurn<T>(org: string, event: string, run: () => Promise<T>
     const body = origin && process.env.PILOT_TEXTS === 'on' ? input?.trim() : undefined;
     const candidate = body && JSON.stringify(body).length <= 2000 &&
       !/https?:|@|bearer|password|token|secret|api.key|collega\s+\d|\u0000/iu.test(body) ? body : undefined;
-    const scope = { ...capture(org, event), origin, candidate, pilot: true };
+    // Capture before dispatch. Never put the original in the metadata or domain transcript.
+    const captureState: Capture['captureState'] = process.env.PILOT_TEXTS !== 'on' ? 'excluded'
+      : !body ? 'unavailable' : candidate ? 'candidate' : 'filtered';
+    const scope = { ...capture(org, event), origin, candidate, captureState, pilot: true };
     return active.run(scope, async () => {
       try { return await run(); } catch (error) { noteError('unknown'); throw error; }
       finally { scope.candidate = undefined; }
@@ -182,7 +187,9 @@ export async function publishObservation(entity: string, target: string, expecte
     if (batch === null || (batch && !orgs.includes(batch.org))) return;
     const candidate = entity === 'whatsapp_events' && batch?.event === target &&
       process.env.PILOT_TEXTS === 'on' ? batch.candidate : undefined;
+    if (candidate && batch) batch.observationStarted ??= performance.now();
     const h = {
+      capture: entity === 'whatsapp_events' ? batch?.captureState : undefined,
       hasInput: !!candidate,
       telegramDate: batch?.origin?.telegramDate, updateId: batch?.origin?.updateId,
       orgs, org: batch?.org, path: batch?.path, attempted: batch?.attempted, event: batch?.event, action: batch?.action, error: batch?.error, attempt: batch?.attempt,
@@ -201,6 +208,8 @@ export async function publishObservation(entity: string, target: string, expecte
     for (const resume of finalCheck ? [true] : [false, true]) {
       if (resume) {
         if (!resumable || pilotOrgs()?.join() !== orgs.join() || (candidate && !canSend())) break;
+        if (candidate && batch?.observationStarted !== undefined &&
+            performance.now() - batch.observationStarted >= 4500) break;
         diagnostics.retried++;
       }
       const call = async (input?: string) => {
@@ -211,7 +220,7 @@ export async function publishObservation(entity: string, target: string, expecte
             entity, target, expected, ver, h: { ...h, ...(resume ? {resume:true} : {}), ...(input ? {input} : {}) },
           }).abortSignal(signal);
           if (!error) return data;
-          if (signal.aborted || [0, 502, 503, 504].includes(status)) return 'busy';
+          if (signal.aborted || [0, 408, 429, 500, 502, 503, 504].includes(status)) return 'busy';
           return 'error';
         } catch (error) {
           if (signal.aborted) return 'busy';
@@ -234,10 +243,13 @@ export async function publishObservation(entity: string, target: string, expecte
         return;
       }
       if (data === 'saved') {
-        if (resume) diagnostics.recovered++;
+        if (resume) {
+          diagnostics.recovered++;
+          console.info('[pilot] recuperato', phase);
+        }
         // Solo una consegna confermata può sbloccare l'ultima verifica del turno.
         if (entity === 'delivery' && batch?.pendingInput && batch.event === target) {
-          if (batch.candidate && process.env.PILOT_TEXTS === 'on' && performance.now() - batch.started < 4500) {
+          if (batch.candidate && process.env.PILOT_TEXTS === 'on' && batch.observationStarted !== undefined && performance.now() - batch.observationStarted < 4500) {
             await publishObservation('whatsapp_events', target, 'done', null);
           } else batch.pendingInput = false;
         }

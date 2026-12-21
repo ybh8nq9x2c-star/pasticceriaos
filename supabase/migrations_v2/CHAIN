@@ -188,3 +188,4 @@
 157_pilot_telegram_input.sql
 158_channel_private_lookup.sql
 159_pilot_observe_retry.sql
+160_pilot_integrity.sql

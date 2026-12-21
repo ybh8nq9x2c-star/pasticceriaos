@@ -4,7 +4,7 @@ import { addDays } from '@/lib/business-calendar';
 import { fold, numberWord } from './language';
 
 export type Period = { from: string; to: string };
-export type QueryPeriod = { explicit: boolean; periods: Period[]; issue?: string };
+export type QueryPeriod = { explicit: boolean; periods: Period[]; inferred?: boolean; issue?: string };
 
 // Distinguere il rinvio recuperabile da un errore, anche se mancano cifre nel testo.
 export const PERIOD_REFERENCE = 'A quale periodo ti riferisci? Indicami il giorno o le date di inizio e fine.';
@@ -163,6 +163,12 @@ export function queryPeriod(body: string, today: string): QueryPeriod {
   if (!hits.length) {
     const missing = /\b(?:semestre|trimestre|bimestre|nel periodo|dei mesi|(?:nei|in) (?:\d+|[a-z]+) mesi|fine mese|in quell anno|mese prima|periodo precedente|anno precedente|ultimi mesi|ultime settimane|ultimi giorni)\b/u;
     if (dateReference.test(text)) return invalid(PERIOD_REFERENCE);
+    // Per un resoconto senza estremi espliciti dichiarare i mesi civili conclusi.
+    // Una semplice risposta "nel semestre" non basta a identificare il periodo.
+    if (/\b(?:nel|del|al|il|tutto il|durante il) semestre\b|\b(?:nei|dei|in|sui) (?:sei|6) mesi\b/u.test(text)
+        && /\b(?:quant\w*|vendut\w*|ricav\w*|produ\w*|ddt|scontrin\w*|margine|preventiv\w*|scart\w*|incass\w*)\b/u.test(text)
+        && !/\b(?:prossim\w*|primo|secondo|precedente|fino|a partire|futur\w*)\b/u.test(text))
+      return {explicit:true,inferred:true,periods:[{from:startMonth(year,month-6),to:addDays(startMonth(year,month),-1)}]};
     if (missing.test(text)) return invalid();
     const namedWeekdays = [...text.matchAll(/\b(lunedi|martedi|mercoledi|giovedi|venerdi|sabato|domenica)\b/gu)];
     if (namedWeekdays.length) {
@@ -250,6 +256,9 @@ export function queryPeriod(body: string, today: string): QueryPeriod {
       if (!Number.isInteger(n) || n < 1 || n > 120) return invalid();
       period.from = startMonth(+period.to.slice(0, 4), +period.to.slice(5, 7) - n + 1);
     }
+    if (hits.length===1 && !ending && /\bfino (?:a|al|alla|all) $/u.test(before)
+        && !/\b(?:saldo|giacenz\w*|prezz\w*|rincar\w*|aument\w*|magazzino|scort\w*|residu\w*)\b/u.test(text))
+      return invalid('Da quale data devo iniziare il conteggio?');
     if (hits.length === 1 && /\b(?:dal|da|dall) $/u.test(before) && period.from <= today) period.to = today;
     if (/\bda (?:inizio|principio) (?:di |del |dell )?$/u.test(before) && hits.length === 1 && period.from <= today) period.to = today;
     if (i && range(i - 1)) {

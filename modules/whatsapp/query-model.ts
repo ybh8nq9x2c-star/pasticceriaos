@@ -9,7 +9,7 @@ export const periodSchema = z.object({ from: z.string().date(), to: z.string().d
 export const metric = z.enum(['gross', 'receipts', 'average', 'daily', 'days', 'net', 'result', 'margin',
   'costs', 'staff', 'food', 'waste', 'energy', 'rent', 'other', 'utilities', 'packaging', 'monthly_average']);
 export type Metric = z.infer<typeof metric>;
-export const dayFilter = z.enum(['weekend', 'weekday', 'split']);
+export const dayFilter = z.enum(['weekend', 'weekday', 'split', 'tue_split']);
 export const salesMetrics = new Set<Metric>(['gross', 'receipts', 'average', 'daily', 'days', 'monthly_average']);
 const ids = z.array(z.string().min(1).max(64)).max(8);
 export const dayRank = z.object({ count:z.number().int().min(1).max(10), exclude:z.boolean() }).strict();

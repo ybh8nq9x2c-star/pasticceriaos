@@ -208,6 +208,8 @@ export const recipeMargin: ReadAction<{ recipeId?: string }> = {
       }
       return [
         `${cost.name}: costo ingredienti ${euro(cost.costPerPortion)} a porzione, prezzo di vendita ${euro(cost.sellPricePerPortion)} → margine ${formatQty(Math.round(cost.marginPct * 10) / 10)}%.`,
+        ...(cost.revenuePerPortion != null && cost.marginCostPerPortion != null
+          ? ['Margine per porzione ' + euro(cost.revenuePerPortion - cost.marginCostPerPortion) + '.'] : []),
         MARGIN_NOTE,
         ...source,
         basis ?? await marginVat(),
