@@ -93,6 +93,9 @@ export async function POST(request: Request) {
       const job = accepted.job;
       if (job) afterResponse(() => runTelegramJob(config, job));
       afterResponse(() => sweepTelegramSoon(config));
+      // Telegram esegue sendMessage dalla risposta HTTP. Il 200 non attesta la consegna.
+      // Solo un avviso di servizio privo di codici, mai una seconda elaborazione.
+      if (accepted.notice) return Response.json(accepted.notice, { headers: { 'Cache-Control': 'no-store' } });
       return reply(accepted.outcome === 'done' ? 200 : 503);
     } catch (error) {
       const now = Date.now();

@@ -6,6 +6,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { expect } from 'vitest';
 import { POST } from '@/app/api/webhooks/telegram/route';
+import { captureNotice } from './telegram-notice';
 import { startLink } from '../link';
 import { drainTelegramBackground } from '../telegram-updates';
 import type { World } from './world';
@@ -62,6 +63,7 @@ export function fakeTelegram(token: string, secret: string, bot: string) {
       const headers: Record<string, string> = { 'content-type': 'application/json' };
       if (withSecret !== null) headers['x-telegram-bot-api-secret-token'] = withSecret;
       const response = await POST(new Request('http://localhost/api/webhooks/telegram', { method: 'POST', headers, body: JSON.stringify(update) }));
+      await captureNotice(response, sent);
       await drainTelegramBackground();
       const replies = sent.slice(from);
       return { status: response.status, replies, text: replies.map((r) => r.text).join('\n---\n') };

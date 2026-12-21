@@ -12,6 +12,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/webhooks/telegram/route';
+import { captureNotice } from './telegram-notice';
 import * as catalog from '@/modules/catalog/service';
 import * as inventory from '@/modules/inventory/service';
 import * as production from '@/modules/production/service';
@@ -477,6 +478,7 @@ async function post(update: unknown, secret: string | null = SECRET): Promise<{ 
   const headers: Record<string, string> = { 'content-type': 'application/json' };
   if (secret !== null) headers['x-telegram-bot-api-secret-token'] = secret;
   const response = await POST(new Request('http://localhost/api/webhooks/telegram', { method: 'POST', headers, body: JSON.stringify(update) }));
+  await captureNotice(response, sent);
   await drainTelegramBackground();
   const replies = sent.slice(from);
   return { status: response.status, replies, text: replies.map((r) => r.text).join('\n---\n') };

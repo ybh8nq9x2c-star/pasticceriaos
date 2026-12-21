@@ -607,23 +607,7 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
   }
 
   const tooMany = `Troppi tentativi con codici non validi. Riprova tra dieci minuti con un codice nuovo, generato dal sito in ${words.settings}.`;
-  const key = `${channel}:${message.userId ?? message.phone ?? ''}`;
-  const nowMs = deps.now().getTime();
-  const attempt = claimAttempts.get(key);
-  if (attempt && attempt.resetAt > nowMs && attempt.count >= 5) {
-    await deps.transport.send(recipient, text(tooMany));
-    return;
-  }
-  claimAttempts.set(key, attempt && attempt.resetAt > nowMs ? { ...attempt, count: attempt.count + 1 } : { count: 1, resetAt: nowMs + 600_000 });
-
-  // Mai il numero o l'identificativo interi: solo un'etichetta per riconoscere il collegamento nelle Impostazioni.
-  const hint = channel === 'telegram'
-    ? `Telegram •••• ${(message.userId ?? '').replace(/\D/gu, '').slice(-4)}`
-    : message.phone ? `•••• ${message.phone.slice(-4)}` : (message.profileName?.slice(0, 40) ?? 'WhatsApp');
-  const result = await repo.claimLink({
-    channel, codeHash: createHash('sha256').update(`${code[1]}${code[2]}`).digest('hex'),
-    waUserId: message.userId, waPhone: message.phone, phoneNumberId: message.phoneNumberId, displayHint: hint,
-  });
+  const result = await claimChannelCode(message, channel, code[1] + code[2], deps.now());
   const replies: Record<string, string> = {
     linked: 'Collegamento riuscito: da adesso puoi scrivermi le operazioni della pasticceria, con il tuo account e il tuo ruolo. Le modifiche partono solo dopo il tuo tap di conferma.',
     unknown_code: `Codice non valido. Generane uno nuovo dal sito, in ${words.settings}.`,
@@ -634,7 +618,6 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
     too_many_attempts: tooMany,
   };
   if (result.outcome === 'linked') {
-    claimAttempts.delete(key);
     const link = result.link_id ? await repo.getLink(result.link_id).catch(() => null) : null;
     if (link && link.status === 'active' && link.channel === channel) {
       const role = await repo.getMembershipRole(link.user_id, link.organization_id).catch(() => null);
@@ -643,6 +626,28 @@ async function handleUnlinked(message: Inbound, deps: EngineDeps): Promise<void>
     }
   }
   await deps.transport.send(recipient, text(replies[result.outcome] ?? replies.unknown_code));
+}
+
+// I due canali condividono il limite locale e la verifica atomica in PostgreSQL.
+export async function claimChannelCode(message: Inbound, channel: ChannelName, digits: string, now: Date): ReturnType<typeof repo.claimLink> {
+  const key = `${channel}:${message.userId ?? message.phone ?? ''}`;
+  const nowMs = now.getTime();
+  const attempt = claimAttempts.get(key);
+  if (attempt && attempt.resetAt > nowMs && attempt.count >= 5) {
+    return { outcome: 'too_many_attempts' };
+  }
+  claimAttempts.set(key, attempt && attempt.resetAt > nowMs ? { ...attempt, count: attempt.count + 1 } : { count: 1, resetAt: nowMs + 600_000 });
+
+  // Mai il numero o l'identificativo interi: solo un'etichetta per riconoscere il collegamento nelle Impostazioni.
+  const hint = channel === 'telegram'
+    ? `Telegram •••• ${(message.userId ?? '').replace(/\D/gu, '').slice(-4)}`
+    : message.phone ? `•••• ${message.phone.slice(-4)}` : (message.profileName?.slice(0, 40) ?? 'WhatsApp');
+  const result = await repo.claimLink({
+    channel, codeHash: createHash('sha256').update(digits).digest('hex'),
+    waUserId: message.userId, waPhone: message.phone, phoneNumberId: message.phoneNumberId, displayHint: hint,
+  });
+  if (result.outcome === 'linked') claimAttempts.delete(key);
+  return result;
 }
 
 // ── Smistamento ──────────────────────────────────────────────────────────────

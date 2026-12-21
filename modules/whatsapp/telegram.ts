@@ -38,7 +38,7 @@ export interface TelegramBenchConfig {
   token: string;
   /** API di Telegram: quella ufficiale, oppure un finto server LOCALE nei collaudi. */
   apiUrl: string;
-  /** Default 'bench'. Decide solo le parole di presentazione (/start), mai le regole. */
+  /** Default 'bench'. Distingue il polling locale dal webhook e la presentazione (/start). */
   mode?: TelegramMode;
   /** Nome pubblico del bot (senza @): noto solo in produzione. */
   botUsername?: string | null;

@@ -22,6 +22,7 @@ import * as http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { POST } from '@/app/api/webhooks/telegram/route';
+import { captureNotice } from './telegram-notice';
 import * as team from '@/modules/identity/team';
 import * as engine from '../engine';
 import { revokeLink, startLink } from '../link';
@@ -145,6 +146,7 @@ async function post(update: unknown): Promise<{ status: number; ms: number }> {
   const response = await POST(new Request('http://localhost/api/webhooks/telegram', {
     method: 'POST', headers: { 'content-type': 'application/json', 'x-telegram-bot-api-secret-token': SECRET }, body: JSON.stringify(update),
   }));
+  await captureNotice(response, sent);
   return { status: response.status, ms: performance.now() - started };
 }
 /** POST e lavoro dopo la risposta concluso; le risposte arrivate a QUELLA chat. */

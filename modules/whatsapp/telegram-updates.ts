@@ -2,7 +2,7 @@
 // modules/whatsapp/telegram-updates.ts — un aggiornamento Telegram nel motore.
 //
 // Usato dalla route quando `readTelegramChannel` dice «produzione» o «banco di
-// prova» (vedi telegram.ts): le regole sono le stesse, cambiano solo le parole di
+// prova» (vedi telegram.ts): le regole sono le stesse, cambiano la consegna degli avvisi e le parole di
 // presentazione. Prima di chiamare il motore:
 //   1. solo chat PRIVATE (gruppi e canali: nessuna risposta, nessun dato);
 //   2. il mittente è risolto dal PROPRIO collegamento verificato sul canale
@@ -28,6 +28,7 @@ import { mimoDepsFromEnv, type MimoDeps } from './mimo';
 import { claudeDepsFromEnv, type ClaudeDeps } from './claude';
 import { CHANNEL_WORDS, notMemberNotice, revokedByOwnerNotice } from './render';
 import * as repo from './repository';
+import { linkIntent, linkNotice, LINK_UNCERTAIN } from './telegram-link';
 import { createTelegramTransport, telegramParts, type TelegramAttempt, telegramPrivateSender, telegramSender, telegramToInbound, type TelegramBenchConfig } from './telegram';
 
 /** Tutto ciò che riceve chi non è collegato: come collegarsi. Nessun dato. */
@@ -55,9 +56,13 @@ export type TelegramOutcome = 'done' | 'retry';
 
 /** Media acquisito da elaborare dopo la risposta HTTP. */
 export interface TelegramJob { eventId: string; chatId: number; message: Inbound }
-export interface TelegramAccepted { outcome: TelegramOutcome; job: TelegramJob | null }
+export interface TelegramAccepted {
+  outcome: TelegramOutcome;
+  job: TelegramJob | null;
+  /** Unica richiesta di invio, senza ricevuta da Telegram. Solo per avvisi senza dati gestionali. */
+  notice?: { method: 'sendMessage'; chat_id: number; text: string };
+}
 
-const LINK_CODE = /^\s*collega\s+\d{4}\s?\d{4}\s*$/iu;
 const COMMAND = /^\/(?:start|help)(?:@\w+)?\s*$/iu;
 /** Ciò che chiede un download e, per foto e vocali, una lettura MiMo: non si fa aspettare il webhook. */
 const ACQUIRED_KINDS: ReadonlySet<Inbound['kind']> = new Set(['audio', 'image', 'document']);
@@ -96,36 +101,67 @@ export async function acceptTelegramUpdate(config: TelegramBenchConfig, update: 
 
   const now = deps.now ?? (() => new Date());
   const isText = inbound.kind === 'text';
-  const link = await repo.findActiveLink({ channel: 'telegram', waUserId: telegramSender(chatId), waPhone: null });
+  // Un solo mittente per avviso. Prima riserviamo l'update con la stessa chiave del
+  // motore, senza testo, allegati o sede. Se il database non risponde, la route
+  // chiede la riconsegna senza inviare nulla e senza consumare il codice.
+  const notice = async (render: () => Promise<string | null>): Promise<TelegramAccepted> => {
+    const { duplicate } = await repo.insertEvent({
+      wamid: inbound.wamid, linkId: null, organizationId: null, kind: 'text',
+    });
+    if (duplicate) return done;
+    let body;
+    try {
+      body = await render();
+    } catch {
+      // Il collegamento può essere già riuscito. Non ripeterlo e non dichiararne l'esito.
+      console.warn('[telegram] collegamento non verificabile');
+      body = LINK_UNCERTAIN;
+    }
+    if (!body) return done;
+    if (config.mode === 'production') {
+      return { ...done, notice: { method: 'sendMessage', chat_id: chatId, text: body } };
+    }
+    // Il banco locale usa il polling e non esegue il corpo della risposta HTTP.
+    if (!await client.send(chatId, body)) {
+      instructed.delete(chatId);
+      console.warn('[telegram] avviso del banco non confermato');
+    }
+    return done;
+  };
 
-  if (!link) {
-    // Mittente sconosciuto: l'unica cosa che passa al motore è un codice di collegamento.
-    // Vale anche per vecchi pulsanti e conferme di un altro ambiente: qui non toccano nulla.
-    if (!(isText && LINK_CODE.test(inbound.text ?? ''))) {
-      const nowMs = now().getTime();
-      const command = isText && COMMAND.test(inbound.text ?? '');
-      if (command || (instructed.get(chatId) ?? 0) <= nowMs) {
-        if (instructed.size > 1000) instructed.clear();
-        instructed.set(chatId, nowMs + 600_000);
-        console.info('[telegram] chat_non_collegata');
-        // Se il collegamento di questa chat è stato chiuso da altri lo si dice, come su WhatsApp: mai un dato.
-        const last = await repo.findLastRevokedLink({ channel: 'telegram', waUserId: telegramSender(chatId), waPhone: null });
-        await client.send(chatId, last?.revoked_reason === 'member_removed' ? notMemberNotice('telegram')
-          : last?.revoked_reason === 'owner' ? revokedByOwnerNotice('telegram') : BENCH_UNLINKED);
-      }
-      return done;
-    }
-  } else {
-    // Chat collegata: se più tardi il collegamento viene chiuso, il primo messaggio riceve subito l'avviso.
-    instructed.delete(chatId);
-    if (isText && COMMAND.test(inbound.text ?? '')) {
-      await client.send(chatId, (config.mode ?? 'bench') === 'production' ? PRODUCTION_START : BENCH_START);
-      return done;
-    }
+  // Le riconsegne dopo un collegamento riuscito passano qui, prima di Learning.
+  // Una didascalia o un nome file non possono autorizzare il collegamento.
+  const intent = isText ? linkIntent(inbound.text) : null;
+  if (intent || linkIntent(update.message?.caption) || linkIntent(inbound.media?.filename)) {
+    return notice(() => linkNotice(inbound, intent ?? { digits: null }, now()));
   }
 
+  const sender = { channel: 'telegram' as const, waUserId: telegramSender(chatId), waPhone: null };
+  const command = isText && COMMAND.test(inbound.text ?? '');
+  const instructions = async () => {
+    // Solo un limite per gli avvisi generici, mai una conferma di consegna.
+    const nowMs = now().getTime();
+    const explicit = command || (isText && /^\s*\//u.test(inbound.text ?? ''));
+    if (!explicit && (instructed.get(chatId) ?? 0) > nowMs) return null;
+    if (instructed.size > 1000) instructed.clear();
+    instructed.set(chatId, nowMs + 600_000);
+    console.info('[telegram] chat_non_collegata');
+    const last = await repo.findLastRevokedLink(sender).catch(() => null);
+    return last?.revoked_reason === 'member_removed' ? notMemberNotice('telegram')
+      : last?.revoked_reason === 'owner' ? revokedByOwnerNotice('telegram') : BENCH_UNLINKED;
+  };
+  if (command) {
+    return notice(async () => {
+      if (!await repo.findActiveLink(sender)) return instructions();
+      instructed.delete(chatId);
+      return config.mode === 'production' ? PRODUCTION_START : BENCH_START;
+    });
+  }
+  if (!await repo.findActiveLink(sender)) return notice(instructions);
+  instructed.delete(chatId);
+
   const engine = engineDeps(client, chatId, deps);
-  if (link && ACQUIRED_KINDS.has(inbound.kind)) {
+  if (ACQUIRED_KINDS.has(inbound.kind)) {
     const acquired = await acquireInbound(inbound, engine);
     return {
       outcome: acquired.outcome === 'handled' ? 'done' : 'retry',
